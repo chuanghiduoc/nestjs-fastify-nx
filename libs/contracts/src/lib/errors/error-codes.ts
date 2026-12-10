@@ -43,6 +43,7 @@ export const ERROR_CODES = {
   ORGANIZATION_ROLE_NOT_FOUND: 'organization_role_not_found',
   ORGANIZATION_ROLE_ALREADY_EXISTS: 'organization_role_already_exists',
   ORGANIZATION_ROLE_IN_USE: 'organization_role_in_use',
+  ORGANIZATION_OWNER_REQUIRED: 'organization_owner_required',
   TEAM_NOT_FOUND: 'team_not_found',
   TEAM_NAME_TAKEN: 'team_name_taken',
   INVITATION_NOT_FOUND: 'invitation_not_found',

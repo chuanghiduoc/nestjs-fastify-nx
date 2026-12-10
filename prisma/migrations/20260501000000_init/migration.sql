@@ -8,6 +8,7 @@ CREATE TABLE "users" (
     "image" TEXT,
     "role" TEXT NOT NULL DEFAULT 'USER',
     "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "statusChangedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -275,7 +276,7 @@ CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 CREATE INDEX "users_role_idx" ON "users"("role");
 CREATE INDEX "users_status_idx" ON "users"("status");
 CREATE INDEX "users_createdAt_idx" ON "users"("createdAt");
-CREATE INDEX "users_status_updatedAt_idx" ON "users"("status", "updatedAt");
+CREATE INDEX "users_status_statusChangedAt_idx" ON "users"("status", "statusChangedAt");
 
 -- Pin role/status to their domain enum values at the DB layer.
 ALTER TABLE "users" ADD CONSTRAINT "users_role_chk" CHECK ("role" IN ('ADMIN', 'USER'));
@@ -812,3 +813,55 @@ BEGIN
 END; $$ LANGUAGE plpgsql;
 CREATE TRIGGER organization_roles_version BEFORE UPDATE ON "organization_roles" FOR EACH ROW WHEN (OLD."role" IS DISTINCT FROM NEW."role" OR OLD."permission" IS DISTINCT FROM NEW."permission") EXECUTE FUNCTION bump_row_version();
 CREATE TRIGGER teams_version BEFORE UPDATE ON "teams" FOR EACH ROW WHEN (OLD."name" IS DISTINCT FROM NEW."name") EXECUTE FUNCTION bump_row_version();
+
+CREATE OR REPLACE FUNCTION stamp_user_status_change() RETURNS TRIGGER AS $$
+BEGIN
+  NEW."statusChangedAt" := CURRENT_TIMESTAMP AT TIME ZONE 'UTC';
+  RETURN NEW;
+END; $$ LANGUAGE plpgsql;
+CREATE TRIGGER users_status_changed BEFORE UPDATE ON "users" FOR EACH ROW WHEN (OLD."status" IS DISTINCT FROM NEW."status") EXECUTE FUNCTION stamp_user_status_change();
+
+CREATE OR REPLACE FUNCTION public.assert_organization_owner_retained()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  organization_id UUID := OLD."organizationId";
+  subject_id UUID := OLD."userId";
+BEGIN
+  IF NOT ('owner' = ANY (parse_member_roles(OLD."role"))) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' AND 'owner' = ANY (parse_member_roles(NEW."role")) THEN
+    RETURN NULL;
+  END IF;
+  PERFORM 1 FROM "organizations" WHERE "id" = organization_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM "members"
+     WHERE "organizationId" = organization_id
+       AND 'owner' = ANY (parse_member_roles("role"))
+  ) THEN
+    RETURN NULL;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+      FROM "members"
+     WHERE "organizationId" = organization_id
+       AND "userId" <> subject_id
+  ) THEN
+    IF TG_OP = 'DELETE' THEN
+      DELETE FROM "invitations" WHERE "organizationId" = organization_id AND "status" = 'pending';
+    END IF;
+    RETURN NULL;
+  END IF;
+  RAISE EXCEPTION 'organization % would keep members without an owner', organization_id
+    USING ERRCODE = 'restrict_violation', CONSTRAINT = 'members_owner_retained';
+END;
+$$;
+CREATE CONSTRAINT TRIGGER members_owner_retained AFTER DELETE OR UPDATE OF "role" ON "members" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.assert_organization_owner_retained();

@@ -15,6 +15,7 @@ the old file stays for the reasoning trail.
 | [0007](0007-api-key-authentication.md)          | API keys are hashed bearer credentials, and routes opt into them                     | Accepted |
 | [0008](0008-session-organization-policy.md)     | Session organization provisioning belongs to Organizations                           | Proposed |
 | [0009](0009-bundled-object-storage-garage.md)   | The bundled object store is Garage                                                   | Accepted |
+| [0011](0011-organization-owner-retention.md)    | Owner retention and account status are enforced outside the Better Auth endpoints    | Accepted |
 
 ## Template
 

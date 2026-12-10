@@ -188,7 +188,7 @@ Two-tier auth rate limit (Auth0/Cognito pattern). STRICT bucket guards
 credential endpoints (`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`)
 keyed by IP + email. `change-password` and `change-email` use the STRICT per-IP
 limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
-`list-sessions`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
+`revoke-session`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
 because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 
 | Variable                            | Default    | Required | Description                                                                                                       |
@@ -282,23 +282,23 @@ safe because command handlers roll back their transaction on error.
 
 ## Scheduler cleanup
 
-| Variable                               | Default | Description                                      |
-| -------------------------------------- | ------- | ------------------------------------------------ |
-| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions kept before DROP |
-| `DLQ_ALERT_THRESHOLD`                  | `10`    | Alert threshold per dead-letter queue            |
-| `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Age before inactive users are purged             |
-| `USER_PURGE_BATCH_SIZE`                | `500`   | Users deleted per cleanup batch                  |
-| `USER_PURGE_MAX_BATCHES`               | `200`   | Maximum user cleanup batches per run             |
-| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Stored-file lifecycle records scanned per hour   |
-| `STORED_FILE_FINALIZING_STALE_MINUTES` | `60`    | FINALIZING age considered abandoned              |
-| `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | VERIFYING age considered abandoned               |
-| `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | REJECTED row retained after its bytes are purged |
-| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before an owner-deleted file is reclaimed  |
-| `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window before a soft-deleted file dies  |
-| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Maximum retention purge batches per run          |
-| `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Age past `expiresAt` before a token is deleted   |
-| `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Verification rows deleted per batch              |
-| `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   | Maximum verification purge batches per run       |
+| Variable                               | Default | Description                                                         |
+| -------------------------------------- | ------- | ------------------------------------------------------------------- |
+| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions kept before DROP                    |
+| `DLQ_ALERT_THRESHOLD`                  | `10`    | Alert threshold per dead-letter queue                               |
+| `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change before an inactive user is purged |
+| `USER_PURGE_BATCH_SIZE`                | `500`   | Users deleted per cleanup batch                                     |
+| `USER_PURGE_MAX_BATCHES`               | `200`   | Maximum user cleanup batches per run                                |
+| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Stored-file lifecycle records scanned per hour                      |
+| `STORED_FILE_FINALIZING_STALE_MINUTES` | `60`    | FINALIZING age considered abandoned                                 |
+| `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | VERIFYING age considered abandoned                                  |
+| `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | REJECTED row retained after its bytes are purged                    |
+| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before an owner-deleted file is reclaimed                     |
+| `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window before a soft-deleted file dies                     |
+| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Maximum retention purge batches per run                             |
+| `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Age past `expiresAt` before a token is deleted                      |
+| `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Verification rows deleted per batch                                 |
+| `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   | Maximum verification purge batches per run                          |
 
 ## Bull Board
 

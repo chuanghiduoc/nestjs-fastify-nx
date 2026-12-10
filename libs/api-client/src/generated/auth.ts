@@ -106,7 +106,6 @@ import type {
   RevokeSessionsBody,
   SendVerificationEmail200,
   SendVerificationEmailBody,
-  Session,
   SetActiveOrganizationBody,
   SignInEmail200,
   SignInEmailBody,
@@ -337,12 +336,6 @@ export const getAuth = () => {
       method: 'GET',
       params,
     });
-  };
-  /**
-   * List all active sessions for the user
-   */
-  const listUserSessions = () => {
-    return customAxiosInstance<Session[]>({ url: `/api/auth/list-sessions`, method: 'GET' });
   };
   /**
    * Revoke a single session
@@ -839,7 +832,6 @@ export const getAuth = () => {
     deleteUser,
     requestPasswordReset,
     resetPasswordCallback,
-    listUserSessions,
     revokeSession,
     revokeSessions,
     revokeOtherSessions,
@@ -944,9 +936,6 @@ export type RequestPasswordResetResult = NonNullable<
 >;
 export type ResetPasswordCallbackResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['resetPasswordCallback']>>
->;
-export type ListUserSessionsResult = NonNullable<
-  Awaited<ReturnType<ReturnType<typeof getAuth>['listUserSessions']>>
 >;
 export type RevokeSessionResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['revokeSession']>>

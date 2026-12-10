@@ -139,21 +139,21 @@ router default and this project does not override it.
 `GET /errors/<slug>` — the same URI the `type` member points at — and `error-catalog.spec.ts` fails
 if a code exists without a doc entry or the other way round.
 
-| Area             | Codes                                                                                                                   |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Users            | `user_not_found`, `user_already_exists`, `organization_context_required`                                                |
-| Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_in_use` |
-| Teams            | `team_not_found`, `team_name_taken`                                                                                     |
-| Invitations      | `invitation_not_found`, `invitation_not_pending`                                                                        |
-| API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`                                        |
-| Notifications    | `notification_not_found`                                                                                                |
-| Feature flags    | `feature_flag_not_found`, `feature_flag_key_taken`                                                                      |
-| Terms            | `term_not_found`, `term_not_published`, `term_version_taken`                                                            |
-| Sessions         | `session_not_found`                                                                                                     |
-| Audit log        | `invalid_audit_log_id`                                                                                                  |
-| Pagination       | `invalid_cursor`                                                                                                        |
-| Upload / storage | `upload_*`, `storage_*`                                                                                                 |
-| Idempotency      | `idempotency_key_invalid`, `idempotency_key_conflict`, `idempotency_key_mismatch`                                       |
+| Area             | Codes                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Users            | `user_not_found`, `user_already_exists`, `organization_context_required`                                                                               |
+| Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_in_use`, `organization_owner_required` |
+| Teams            | `team_not_found`, `team_name_taken`                                                                                                                    |
+| Invitations      | `invitation_not_found`, `invitation_not_pending`                                                                                                       |
+| API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`                                                                       |
+| Notifications    | `notification_not_found`                                                                                                                               |
+| Feature flags    | `feature_flag_not_found`, `feature_flag_key_taken`                                                                                                     |
+| Terms            | `term_not_found`, `term_not_published`, `term_version_taken`                                                                                           |
+| Sessions         | `session_not_found`                                                                                                                                    |
+| Audit log        | `invalid_audit_log_id`                                                                                                                                 |
+| Pagination       | `invalid_cursor`                                                                                                                                       |
+| Upload / storage | `upload_*`, `storage_*`                                                                                                                                |
+| Idempotency      | `idempotency_key_invalid`, `idempotency_key_conflict`, `idempotency_key_mismatch`                                                                      |
 
 Two of these carry a decision worth knowing:
 

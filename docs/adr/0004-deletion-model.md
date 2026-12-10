@@ -65,6 +65,10 @@ mechanisms.
   reversibility and should be stated in customer-facing docs.
 - Every future tenant-owned table repeats this shape. A table that opts out must
   say why.
+- A deactivated account is purged `INACTIVE_USER_RETENTION_DAYS` after its
+  status last changed (`users.statusChangedAt`), never by `updatedAt`. An account
+  that is still the only owner of an organization with other members is kept —
+  see ADR-0011.
 - **Known edge:** `stored_files.sourceKey` keeps a full unique index (rule 6), so
   re-confirming the _same_ presigned key after its file was soft-deleted hits the
   unique constraint and answers `409` from the Prisma mapping rather than a

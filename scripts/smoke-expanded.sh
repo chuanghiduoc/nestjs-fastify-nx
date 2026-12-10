@@ -89,8 +89,10 @@ if grep -qi '^set-cookie:' "$TMP_DIR/cp-headers.txt"; then
   COOKIE=$(grep -i '^set-cookie:' "$TMP_DIR/cp-headers.txt" | sed -E 's/^[Ss]et-[Cc]ookie: ([^;]+);.*/\1/' | paste -sd ';' - | sed 's/;/; /g')
 fi
 
-LS=$(curl -s -o "$TMP_DIR/ls.json" --max-time 10 -w '%{http_code}' -H "Cookie: $COOKIE" "$BASE/api/auth/list-sessions")
-check "GET /api/auth/list-sessions" "200" "$LS"
+LS=$(curl -s -o "$TMP_DIR/ls.json" --max-time 10 -w '%{http_code}' -H "Cookie: $COOKIE" "$BASE/api/v1/sessions")
+check "GET /api/v1/sessions" "200" "$LS"
+LS_RAW=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' -H "Cookie: $COOKIE" "$BASE/api/auth/list-sessions")
+check "GET /api/auth/list-sessions (disabled)" "404" "$LS_RAW"
 
 UU=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' -X POST "$BASE/api/auth/update-user" \
   -H "Content-Type: application/json" -H "Origin: $BASE" -H "Cookie: $COOKIE" \
