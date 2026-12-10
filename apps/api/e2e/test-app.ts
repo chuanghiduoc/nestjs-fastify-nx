@@ -19,7 +19,7 @@ import { GLOBAL_PREFIX, GLOBAL_PREFIX_EXCLUDES } from '../src/common/http/global
 import { registerOriginCheck } from '../src/common/http/register-origin-check';
 import { requestReceiveTimeoutMs } from '../src/common/http/request-receive-timeout';
 import {
-  STRICT_AUTH_PATHS,
+  STRICT_RATE_LIMITED_AUTH_PATHS,
   registerAuthRateLimits,
 } from '../src/common/auth-http/auth-rate-limits';
 import { createBetterAuthRouteHandler } from '../src/common/auth-http/better-auth-route-handler';
@@ -238,27 +238,29 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
     return closeQuietly(rateLimitRedis);
   });
   const logger = app.get(Logger);
-  const { strictAuthRouteConfig, looseAuthRouteConfig } = await registerAuthRateLimits(
-    fastify,
-    rateLimitRedis,
-    {
-      authRateLimitMax: Number(process.env['AUTH_RATE_LIMIT_MAX']),
-      authIpRateLimitMax: Number(process.env['AUTH_IP_RATE_LIMIT_MAX']),
-      authRateLimitWindowMs: Number(process.env['AUTH_RATE_LIMIT_WINDOW_MS']),
-      authRateLimitFailOpen: false,
-      authSessionRateLimitMax: Number(process.env['AUTH_SESSION_RATE_LIMIT_MAX']),
-      authSessionRateLimitWindowMs: Number(process.env['AUTH_SESSION_RATE_LIMIT_WINDOW_MS']),
-    },
-    logger,
-  );
+  const { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt } =
+    await registerAuthRateLimits(
+      fastify,
+      rateLimitRedis,
+      {
+        authRateLimitMax: Number(process.env['AUTH_RATE_LIMIT_MAX']),
+        authIpRateLimitMax: Number(process.env['AUTH_IP_RATE_LIMIT_MAX']),
+        authRateLimitWindowMs: Number(process.env['AUTH_RATE_LIMIT_WINDOW_MS']),
+        authRateLimitFailOpen: false,
+        authSessionRateLimitMax: Number(process.env['AUTH_SESSION_RATE_LIMIT_MAX']),
+        authSessionRateLimitWindowMs: Number(process.env['AUTH_SESSION_RATE_LIMIT_WINDOW_MS']),
+      },
+      logger,
+    );
 
   const auth = app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
   const authRouteHandler = createBetterAuthRouteHandler(auth, {
     timeoutMs: Number(process.env['HTTP_REQUEST_TIMEOUT_MS'] ?? 30_000),
     logger,
+    settleAuthAttempt,
   });
 
-  for (const path of STRICT_AUTH_PATHS) {
+  for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {
     fastify.all(path, strictAuthRouteConfig, authRouteHandler);
   }
   fastify.all('/api/auth/*', looseAuthRouteConfig, authRouteHandler);

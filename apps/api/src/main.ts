@@ -28,7 +28,10 @@ import { GLOBAL_PREFIX, GLOBAL_PREFIX_EXCLUDES } from './common/http/global-pref
 import { applyFastifyProblemDetailsHook } from './common/filters/fastify-error-handler';
 import { sendProblem } from './common/filters/problem-details.helper';
 import { registerDevRequestLogger } from './common/logging/dev-request-logger';
-import { STRICT_AUTH_PATHS, registerAuthRateLimits } from './common/auth-http/auth-rate-limits';
+import {
+  STRICT_RATE_LIMITED_AUTH_PATHS,
+  registerAuthRateLimits,
+} from './common/auth-http/auth-rate-limits';
 import { createBetterAuthRouteHandler } from './common/auth-http/better-auth-route-handler';
 import type { EnvConfig } from './config/env.validation';
 
@@ -220,29 +223,31 @@ async function bootstrap() {
     label: 'Rate-limit',
   });
 
-  const { strictAuthRouteConfig, looseAuthRouteConfig } = await registerAuthRateLimits(
-    fastify,
-    rateLimitRedis,
-    {
-      authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
-      authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
-      authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
-      authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
-      authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
-      authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
-        infer: true,
-      }),
-    },
-    app.get(Logger),
-  );
+  const { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt } =
+    await registerAuthRateLimits(
+      fastify,
+      rateLimitRedis,
+      {
+        authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
+        authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
+        authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
+        authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
+        authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
+        authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
+          infer: true,
+        }),
+      },
+      app.get(Logger),
+    );
 
   const auth = app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
   const authRouteHandler = createBetterAuthRouteHandler(auth, {
     timeoutMs: config.get('HTTP_REQUEST_TIMEOUT_MS', { infer: true }),
     logger: app.get(Logger),
+    settleAuthAttempt,
   });
 
-  for (const path of STRICT_AUTH_PATHS) {
+  for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {
     fastify.all(path, strictAuthRouteConfig, authRouteHandler);
   }
   fastify.all('/api/auth/*', looseAuthRouteConfig, authRouteHandler);

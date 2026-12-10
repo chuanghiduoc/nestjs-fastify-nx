@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Redis } from 'ioredis';
-import { FIXED_WINDOW_INCR_SCRIPT, redisFixedWindowIncr } from './redis-fixed-window';
+import {
+  FIXED_WINDOW_INCR_SCRIPT,
+  FIXED_WINDOW_REFUND_SCRIPT,
+  redisFixedWindowIncr,
+  redisFixedWindowRefund,
+} from './redis-fixed-window';
 
 function makeRedis(evalResult: unknown): Redis {
   return { eval: vi.fn().mockResolvedValue(evalResult) } as unknown as Redis;
@@ -31,5 +36,13 @@ describe('redisFixedWindowIncr', () => {
     await expect(redisFixedWindowIncr(redis, 'k', 60_000)).rejects.toThrow(
       /Unexpected fixed-window counter reply/,
     );
+  });
+});
+
+describe('redisFixedWindowRefund', () => {
+  it('passes the refund script, key and the remaining window of the charge to EVAL', async () => {
+    const redis = makeRedis(0);
+    await redisFixedWindowRefund(redis, 'k', { count: 2, ttlMs: 45_000 });
+    expect(redis.eval).toHaveBeenCalledWith(FIXED_WINDOW_REFUND_SCRIPT, 1, 'k', '45000');
   });
 });
