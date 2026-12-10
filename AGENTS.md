@@ -26,7 +26,7 @@
 
 # Project: nestjs-fastify-nx
 
-> `CLAUDE.md` and `AGENTS.md` are kept byte-identical below the Nx block. Edit one, copy to the other.
+> This file is the single source of agent instructions. `CLAUDE.md` only imports it with `@AGENTS.md`. Edit this file, not `CLAUDE.md`.
 
 Production-grade NestJS + Fastify + Nx monorepo. DDD/CQRS, Better Auth (cookie sessions), GraphQL (Mercurius), Socket.io, BullMQ, OpenTelemetry, Sentry. Four runnable apps: `api`, `worker`, `scheduler`, `migration`.
 
@@ -132,7 +132,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 4. **e2e lives at `apps/api/e2e/`**, never `apps/api/test/`. Use `createTestApp()`.
 5. **Conventional Commits** (lefthook + commitlint): `feat|fix|chore|test|docs|refactor|ci|perf|build|revert|style`, subject lowercase, ≤100 chars.
 6. **Validation is declarative.** Pipes and decorators, not hand-rolled `if`/regex. Id path params MUST be `@Param('id', new ParseUUIDPipe({ version: '7' }))` — a bare `ParseUUIDPipe` accepts any version. Read the caller via `@CurrentUser() user: AuthenticatedSession` from `@nestjs-fastify-nx/infra/auth` — never `@Req() req: FastifyRequest & { user }`, and never a per-module copy of that decorator. Reserve `if`/`else` for authorization logic no decorator can express.
-7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. Locally, lefthook runs lint+typecheck on staged files and the same origin/main-scoped lint+typecheck on pre-push; the full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`; the only carve-out is `libs/testing`, whose Testcontainers harness cannot be unit-tested (its helpers and `DatabaseCleaner` are covered).
+7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. Locally, lefthook runs on pre-commit lint-staged (staged files), `nx affected -t typecheck --uncommitted` and a staged secret scan (all three skipped on merge/rebase); on pre-push the origin/main-scoped lint+typecheck and a full-history gitleaks scan. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
 8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/agent-gotchas.md`.
 
 ### API contract (fixed)
@@ -167,4 +167,4 @@ Full guides: `docs/error-handling.md`, `docs/code-standards.md`.
 
 ## Knowledge graph (code-review-graph MCP)
 
-Prefer the graph over Grep/Glob/Read when exploring: `semantic_search_nodes` / `query_graph` to find code and trace callers, callees, imports and tests; `get_impact_radius` and `get_affected_flows` for blast radius; `detect_changes` + `get_review_context` for reviews; `get_architecture_overview` for structure. It auto-updates on file changes. Fall back to file scanning only where the graph does not reach.
+Only when the `code-review-graph` MCP server is configured locally (`.mcp.json` is gitignored as machine-specific). Prefer the graph over Grep/Glob/Read when exploring: `semantic_search_nodes` / `query_graph` to find code and trace callers, callees, imports and tests; `get_impact_radius` and `get_affected_flows` for blast radius; `detect_changes` + `get_review_context` for reviews; `get_architecture_overview` for structure. It auto-updates on file changes. Fall back to file scanning only where the graph does not reach.
