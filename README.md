@@ -1,11 +1,11 @@
 <div align="center">
-  <img src=".github/assets/banner.png" alt="nestjs-fastify-nx — Production-grade NestJS + Fastify + Nx 23 monorepo boilerplate" width="100%" />
+  <img src=".github/assets/banner.png" alt="nestjs-fastify-nx — Production-grade NestJS + Fastify + Nx 24 monorepo boilerplate" width="100%" />
 </div>
 
 <h1 align="center">nestjs-fastify-nx</h1>
 
 <p align="center">
-  <strong>Production-grade NestJS 12 + Fastify 5 + Nx 23 monorepo boilerplate.</strong><br/>
+  <strong>Production-grade NestJS 12 + Fastify 5 + Nx 24 monorepo boilerplate.</strong><br/>
   DDD · CQRS · Better Auth · GraphQL · Socket.io · BullMQ · OpenTelemetry · Sentry — wired and tested.
 </p>
 
@@ -113,7 +113,7 @@ If you've ever shipped a Node service to production, you've written this code al
 | Observability  | OpenTelemetry SDK + Sentry NestJS + Prometheus (`@prometheus-io/client`) |
 | Logging        | nestjs-pino (structured JSON, pino-http)                                 |
 | Scheduling     | `@nestjs/schedule` + cron in the dedicated `scheduler` app               |
-| Monorepo       | Nx 23 (`@nx/nest`, `@nx/webpack`, `@nx/vite`, `@nx/vitest`)              |
+| Monorepo       | Nx 24 (`@nx/nest`, `@nx/webpack`, `@nx/vite`, `@nx/vitest`)              |
 | Bundler        | Webpack 5 (NestJS-correct decorator metadata via `tsc` compiler)         |
 | Test runner    | Vitest 5 + Testcontainers + Supertest                                    |
 | API codegen    | Orval 8 → `libs/api-client`                                              |
