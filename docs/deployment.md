@@ -250,6 +250,24 @@ the box. This image is deploy-agnostic — pick whichever fits, nothing else cha
 > network. `db-grants` retries because Swarm ignores
 > `depends_on` conditions; do not remove that one-shot service or start workers
 > before it has completed successfully.
+>
+> Swarm also starts the api, worker and scheduler together with the `migration`
+> task, and the liveness probe that gates the rolling update does not query the
+> database. For a release that changes the schema, run `migration` and
+> `db-grants` to completion before `docker stack deploy` — the commands are in
+> the header of `compose.swarm.yml`. Until the deploy the running release serves
+> on the new schema, so the migration has to be additive.
+>
+> The routing mesh source-NATs every connection, so the api sees an address of
+> the `ingress` network (inside `10.0.0.0/8` unless the swarm was initialised
+> with another address pool) as the peer for the proxy and for a client that
+> reaches the published port directly alike. Put that range in
+> `TRUST_PROXY_CIDRS` (`.env.api`) only when the published port is closed to
+> everything but the proxy. Otherwise run the proxy as a service on an overlay
+> network of its own that only the proxy and the api join, give that network a
+> pinned subnet, drop the api's published port, and trust the subnet: a service
+> task gets a new address whenever it is rescheduled, so a single address cannot
+> be listed.
 
 See also `TRUST_PROXY_CIDRS` under [Scaling](#scaling) — list the proxy addresses
 so Fastify resolves `req.ip` from `X-Forwarded-For` correctly.
@@ -372,7 +390,7 @@ Worker and scheduler use file-based liveness probes (`/tmp/worker-alive`, `/tmp/
 | `WORKER_EMAIL_CONCURRENCY`  | `5`     | Per-queue parallelism inside each worker replica for email jobs. Effective throughput = concurrency × replicas.               |
 | `WORKER_UPLOAD_CONCURRENCY` | `5`     | Per-queue parallelism inside each worker replica for upload-verification jobs.                                                |
 
-Place any L7 reverse proxy in front of the api service that forwards `X-Forwarded-For` and proxies WebSocket upgrades. Set `TRUST_PROXY_CIDRS` to the addresses or CIDR ranges those proxies connect from (e.g. `10.0.0.0/8`) so Fastify and the WebSocket connection limiter resolve the client IP consistently — an address outside the list is treated as the client, so a proxy left out of it makes `req.ip` the proxy itself. The metrics allowlist intentionally uses the raw TCP peer address because scrapers are expected to connect from the trusted internal network.
+Place any L7 reverse proxy in front of the api service that appends the connecting peer's address to `X-Forwarded-For` (or overwrites the header) and proxies WebSocket upgrades. Set `TRUST_PROXY_CIDRS` to the addresses those proxies connect from — the proxy's own address where it is fixed (e.g. `10.0.1.5`), a CIDR range only when nothing but proxies can connect from it — so Fastify and the WebSocket connection limiter resolve the client IP consistently. An address outside the list is treated as the client, so a proxy left out of it makes `req.ip` the proxy itself. An address inside the list has its `X-Forwarded-For` believed, so a range that clients can also connect from lets each of them choose its own `req.ip` and step around every IP-keyed limit. The metrics allowlist intentionally uses the raw TCP peer address because scrapers are expected to connect from the trusted internal network.
 
 > **Important**: Throttler limits (`THROTTLER_LIMIT`, `AUTH_RATE_LIMIT_MAX`) are cluster-wide counters backed by Redis shared state — set them for **total** expected traffic, not per-replica. With `API_REPLICAS=5` and `THROTTLER_LIMIT=100`, each IP is limited to 100 req/min total, not 500.
 >

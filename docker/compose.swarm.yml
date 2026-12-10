@@ -52,6 +52,28 @@
 # start before Postgres accepts connections — the bounded retry rides out a
 # cold boot without spinning forever on a real misconfiguration.
 #
+# For the same reason Swarm starts api, worker and scheduler together with the
+# migration task, and the liveness probe that gates the rolling update does
+# not query the database. A release that changes the schema therefore serves
+# requests on the old schema until the migration task finishes, and a
+# migration that fails does not roll the application services back. For such
+# a release run the one-shots to completion from a manager node first — the
+# overlay is attachable — and deploy the stack only when both succeeded. Run
+# them from the new release's checkout, so the grants script is the new one;
+# `MIGRATION_IMAGE` is the new release's image, exported in the shell the way
+# `docker stack deploy` needs it:
+#
+#   docker run --rm --network app_app-net --env-file .env.migration "$MIGRATION_IMAGE"
+#   docker run --rm --network app_app-net --env-file .env \
+#     -v "$PWD/docker/postgres/provision-runtime-roles.sh:/provision-runtime-roles.sh:ro" \
+#     --entrypoint /bin/sh postgres:19-alpine /provision-runtime-roles.sh
+#
+# The `db-grants` service of the stack does not help here: it runs again only
+# when its service spec changes, and then with the script already on the
+# database node. Between the migration and the deploy the running release serves on the new
+# schema, so the migration has to be additive (docs/runbook.md, section 5); a
+# breaking change needs the application services scaled to zero first.
+#
 # ─── Hardening notes ────────────────────────────────────────────────────────
 #
 # - Postgres / Redis / Garage ports are reset (`!override []`) so they only
@@ -59,6 +81,12 @@
 # - `api` publishes via `mode: ingress` so any node IP routes to a healthy
 #   replica via Swarm's L4 routing mesh. Terminate TLS in front of it with
 #   whatever the deployment uses (host proxy, tunnel, or a cloud L4 LB).
+# - The routing mesh source-NATs every connection, so the api sees an address
+#   of the `ingress` network as the peer for the proxy and for a client that
+#   reaches the published port directly alike. Put that range in
+#   `TRUST_PROXY_CIDRS` (`.env.api`) only when the published port is closed to
+#   everything but the proxy; otherwise every client picks its own address
+#   through `X-Forwarded-For` and steps around the IP-keyed limits.
 # - For full secret-management, promote `POSTGRES_PASSWORD`,
 #   `BETTER_AUTH_SECRET`, etc. to `docker secret` and switch the postgres
 #   image to `POSTGRES_PASSWORD_FILE`. Out of scope here to keep .env-based

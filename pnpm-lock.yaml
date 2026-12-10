@@ -396,6 +396,9 @@ importers:
       '@nestjs-fastify-nx/shared':
         specifier: workspace:*
         version: link:../../libs/shared
+      '@nestjs-fastify-nx/testing':
+        specifier: workspace:*
+        version: link:../../libs/testing
 
   apps/worker:
     devDependencies:

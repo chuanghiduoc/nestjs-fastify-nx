@@ -168,7 +168,7 @@ export class CleanupTask {
     try {
       for (const offset of [0, 1, 2]) {
         await this.prisma.db
-          .$queryRaw`SELECT ensure_audit_log_partition(NOW() + (${offset} || ' months')::interval)`;
+          .$executeRaw`SELECT ensure_audit_log_partition(NOW() + (${offset} || ' months')::interval)`;
       }
       this.logger.log('Ensured audit_logs partitions for current + next 2 months');
     } catch (error) {

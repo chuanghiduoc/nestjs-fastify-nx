@@ -26,6 +26,7 @@ function makePrismaMock() {
         deleteMany: vi.fn(),
       },
       $executeRawUnsafe: vi.fn(),
+      $executeRaw: vi.fn(),
       $queryRaw: vi.fn(),
     },
   } as unknown as PrismaService;
@@ -198,15 +199,16 @@ describe('CleanupTask', () => {
 
   describe('ensureAuditLogPartitions', () => {
     it('invokes ensure_audit_log_partition for current and next two months', async () => {
-      vi.mocked(prisma.db.$queryRaw).mockResolvedValue([]);
+      vi.mocked(prisma.db.$executeRaw).mockResolvedValue(1);
 
       await task.ensureAuditLogPartitions();
 
-      expect(prisma.db.$queryRaw).toHaveBeenCalledTimes(3);
+      expect(prisma.db.$executeRaw).toHaveBeenCalledTimes(3);
+      expect(prisma.db.$queryRaw).not.toHaveBeenCalled();
     });
 
-    it('does not throw when $queryRaw fails (error is only logged)', async () => {
-      vi.mocked(prisma.db.$queryRaw).mockRejectedValue(new Error('partition create failed'));
+    it('does not throw when $executeRaw fails (error is only logged)', async () => {
+      vi.mocked(prisma.db.$executeRaw).mockRejectedValue(new Error('partition create failed'));
 
       await expect(task.ensureAuditLogPartitions()).resolves.toBeUndefined();
     });
