@@ -1,11 +1,7 @@
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 
@@ -15,7 +11,7 @@ const PURGE_ROLE = 'purge_probe';
 const PURGE_PASSWORD = 'purge-probe-password';
 
 describe('organization owner invariant (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
   let cleaner: DatabaseCleaner;
   let databaseUrl: string;
@@ -48,10 +44,9 @@ describe('organization owner invariant (integration)', () => {
   };
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    databaseUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    databaseUrl = database.url;
     process.env['DATABASE_URL'] = databaseUrl;
-    deployTestMigrations(databaseUrl);
     prisma = new PrismaService();
     await prisma.onModuleInit();
     cleaner = new DatabaseCleaner(prisma.db);
@@ -72,7 +67,7 @@ describe('organization owner invariant (integration)', () => {
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {
@@ -240,21 +235,20 @@ describe('organization owner invariant (integration)', () => {
 });
 
 describe('user status timestamp (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const databaseUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const databaseUrl = database.url;
     process.env['DATABASE_URL'] = databaseUrl;
-    deployTestMigrations(databaseUrl);
     prisma = new PrismaService();
     await prisma.onModuleInit();
   }, 90_000);
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   async function backdated(email: string): Promise<{ id: string; stamp: Date }> {

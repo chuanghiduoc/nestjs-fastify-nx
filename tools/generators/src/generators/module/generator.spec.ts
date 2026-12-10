@@ -258,7 +258,7 @@ describe('module generator', () => {
       expect(repo).toContain('takePage');
     });
 
-    it('integration spec colocates with the adapter and uses the Testcontainers harness', async () => {
+    it('integration spec colocates with the adapter and uses the shared test database', async () => {
       await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
 
       const spec =
@@ -266,7 +266,7 @@ describe('module generator', () => {
           'libs/modules/src/orders/prisma-orders.repository.integration.spec.ts',
           'utf-8',
         ) ?? '';
-      expect(spec).toContain('createTestContainers');
+      expect(spec).toContain('createMigratedTestDatabase');
       expect(spec).toContain('DatabaseCleaner');
       expect(spec).toContain('PrismaOrdersRepository');
     });

@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
 import { OutboxPublisher } from './outbox-publisher.service';
@@ -14,7 +10,7 @@ import type { EventBusService } from './event-bus.service';
 const EVENT_ID = '019dd1a5-9235-70db-8d57-540500000001';
 
 describe('Outbox relay and publisher (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
   let cleaner: DatabaseCleaner;
   let relay: OutboxRelayService;
@@ -22,10 +18,9 @@ describe('Outbox relay and publisher (integration)', () => {
   let bus: EventBusService & { publish: ReturnType<typeof vi.fn> };
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
     process.env['DATABASE_URL'] = dbUrl;
-    deployTestMigrations(dbUrl);
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
@@ -38,7 +33,7 @@ describe('Outbox relay and publisher (integration)', () => {
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

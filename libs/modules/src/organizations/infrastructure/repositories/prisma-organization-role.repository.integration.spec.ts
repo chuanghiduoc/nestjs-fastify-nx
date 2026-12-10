@@ -1,11 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from 'pg';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import {
   ALL_PERMISSIONS,
@@ -34,7 +30,7 @@ const FOREIGN_KEY_VIOLATION = 'P2003';
 const outboxEnvelopeSchema = z.object({ payload: z.unknown() });
 
 describe('organization repositories (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
   let cleaner: DatabaseCleaner;
   let roles: PrismaOrganizationRoleRepository;
@@ -45,10 +41,9 @@ describe('organization repositories (integration)', () => {
   let databaseUrl: string;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    databaseUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    databaseUrl = database.url;
     process.env['DATABASE_URL'] = databaseUrl;
-    deployTestMigrations(databaseUrl);
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
@@ -61,7 +56,7 @@ describe('organization repositories (integration)', () => {
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { I18nService } from 'nestjs-i18n';
 import {
-  createTestContainers,
+  createMigratedTestDatabase,
   DatabaseCleaner,
-  deployTestMigrations,
-  provisionRlsRole,
+  rlsRoleUrl,
 } from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { SYSTEM_ROLES, serializePermissionStatements } from '@nestjs-fastify-nx/shared';
@@ -39,7 +38,7 @@ const undefinedRoleRejection = {
 };
 
 describe('Better Auth member role guard (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let admin: PrismaService;
   let tenant: PrismaService;
   let cleaner: DatabaseCleaner;
@@ -89,16 +88,15 @@ describe('Better Auth member role guard (integration)', () => {
   }
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const adminUrl = containers.postgres.getConnectionUri();
-    deployTestMigrations(adminUrl);
+    database = await createMigratedTestDatabase();
+    const adminUrl = database.url;
 
     process.env['DATABASE_URL'] = adminUrl;
     admin = new PrismaService();
     await admin.onModuleInit();
     cleaner = new DatabaseCleaner(admin.db);
 
-    process.env['DATABASE_URL'] = await provisionRlsRole(adminUrl);
+    process.env['DATABASE_URL'] = rlsRoleUrl(adminUrl);
     tenant = new PrismaService();
     await tenant.onModuleInit();
     auth = createBetterAuth(tenant.db, { send: () => Promise.resolve() }, {} as I18nService, {
@@ -109,7 +107,7 @@ describe('Better Auth member role guard (integration)', () => {
   afterAll(async () => {
     await tenant?.onApplicationShutdown();
     await admin?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   let organizationId: string;

@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-  type TestContainers,
-} from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DOMAIN_EVENTS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { z } from 'zod';
@@ -22,17 +18,16 @@ function triggerPayload(envelope: unknown): unknown {
 }
 
 describe('personal organization provisioning (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
   let cleaner: DatabaseCleaner;
   let handler: EnsurePersonalOrganizationHandler;
   let userId: string;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
     process.env['DATABASE_URL'] = dbUrl;
-    deployTestMigrations(dbUrl);
     prisma = new PrismaService();
     await prisma.onModuleInit();
     cleaner = new DatabaseCleaner(prisma.db);
@@ -43,7 +38,7 @@ describe('personal organization provisioning (integration)', () => {
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

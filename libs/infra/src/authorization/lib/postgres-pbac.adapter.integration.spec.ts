@@ -1,6 +1,6 @@
 import { Client } from 'pg';
-import { createTestContainers, deployTestMigrations } from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { PostgresPbacAdapter } from './postgres-pbac.adapter';
@@ -8,15 +8,14 @@ import { describeAuthorizationConformance, CONFORMANCE_IDS } from './authorizati
 
 const NO_PERMISSIONS = '{}';
 
-let containers: TestContainers | undefined;
+let database: TestDatabase | undefined;
 let admin: Client | undefined;
 let prisma: PrismaService | undefined;
 
 async function bootstrap(): Promise<{ admin: Client; prisma: PrismaService }> {
-  if (!containers) {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
-    deployTestMigrations(dbUrl);
+  if (!database) {
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
     process.env['DATABASE_URL'] = dbUrl;
 
     admin = new Client({ connectionString: dbUrl });

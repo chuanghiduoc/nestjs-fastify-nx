@@ -15,49 +15,7 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: nestjs_test_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        # actionlint flags `command` here, but the runner honours it.
-        command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
-
-      redis-cache:
-        image: redis:8-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-
-      redis-queue:
-        image: redis:8-alpine
-        ports:
-          - 6380:6380
-        options: >-
-          --health-cmd "redis-cli -p 6380 ping"
-          --health-interval 10s
-        command: redis-server --port 6380
-
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nestjs_test_db
-      REDIS_CACHE_HOST: localhost
-      REDIS_CACHE_PORT: 6379
-      REDIS_QUEUE_HOST: localhost
-      REDIS_QUEUE_PORT: 6380
-      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nestjs_test_db
-      E2E_REDIS_HOST: localhost
-      E2E_REDIS_PORT: 6379
       BETTER_AUTH_SECRET: integration-better-auth-secret-min-32-chars-long
       STORAGE_ENDPOINT: http://localhost:9000
       STORAGE_ACCESS_KEY: minioadmin
@@ -85,13 +43,10 @@ jobs:
       - name: Sync Nx workspace
         run: pnpm nx sync:check
 
-      - name: Run database migrations
-        run: pnpm prisma migrate deploy
-
       - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5
 
       - name: Integration tests
-        run: pnpm nx affected --target=test --base="$NX_BASE" --head="$NX_HEAD" --parallel=1 -- integration
+        run: pnpm nx affected --target=test --base="$NX_BASE" --head="$NX_HEAD" --parallel=2 -- integration
 
       - name: E2E tests
         run: pnpm nx affected --target=e2e --base="$NX_BASE" --head="$NX_HEAD" --parallel=1

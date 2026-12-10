@@ -31,6 +31,10 @@ export async function provisionRlsRole(adminDatabaseUrl: string): Promise<string
     await admin.end();
   }
 
+  return rlsRoleUrl(adminDatabaseUrl);
+}
+
+export function rlsRoleUrl(adminDatabaseUrl: string): string {
   const url = new URL(adminDatabaseUrl);
   url.username = RLS_ROLE;
   url.password = RLS_PASSWORD;

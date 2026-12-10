@@ -2,6 +2,7 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import type { StartedRedisContainer } from '@testcontainers/redis';
 import { RedisContainer } from '@testcontainers/redis';
+import { composeServiceImage } from './compose-image';
 
 export interface TestContainers {
   postgres: StartedPostgreSqlContainer;
@@ -9,7 +10,7 @@ export interface TestContainers {
   teardown: () => Promise<void>;
 }
 
-const EPHEMERAL_POSTGRES_COMMAND = [
+export const EPHEMERAL_POSTGRES_COMMAND = [
   'postgres',
   '-c',
   'fsync=off',
@@ -23,10 +24,10 @@ const EPHEMERAL_POSTGRES_COMMAND = [
 export async function createTestContainers(): Promise<TestContainers> {
   const reuse = process.env['TESTCONTAINERS_REUSE'] === 'true';
 
-  const pgContainer = new PostgreSqlContainer('postgres:18-alpine').withCommand(
+  const pgContainer = new PostgreSqlContainer(composeServiceImage('postgres')).withCommand(
     EPHEMERAL_POSTGRES_COMMAND,
   );
-  const redisContainer = new RedisContainer('redis:8-alpine');
+  const redisContainer = new RedisContainer(composeServiceImage('redis-cache'));
 
   const [postgresResult, redisResult] = await Promise.allSettled([
     (reuse ? pgContainer.withReuse() : pgContainer).start(),

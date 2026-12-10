@@ -2,12 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client } from 'pg';
 import { ClsService } from 'nestjs-cls';
-import {
-  createTestContainers,
-  deployTestMigrations,
-  provisionRlsRole,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, rlsRoleUrl } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
 import { Notification } from './notification.entity';
@@ -56,19 +52,18 @@ function notificationFor(id: string, organizationId: string, userId: string): No
 }
 
 describe('notifications tenant isolation (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let admin: Client;
   let tenant: Client;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
-    deployTestMigrations(dbUrl);
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
 
     admin = new Client({ connectionString: dbUrl });
     await admin.connect();
 
-    const url = await provisionRlsRole(dbUrl);
+    const url = rlsRoleUrl(dbUrl);
     tenant = new Client({ connectionString: url });
     await tenant.connect();
   }, 120_000);
@@ -76,7 +71,7 @@ describe('notifications tenant isolation (integration)', () => {
   afterAll(async () => {
     await tenant?.end();
     await admin?.end();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {
@@ -205,7 +200,7 @@ describe('notifications tenant isolation (integration)', () => {
 
     beforeAll(async () => {
       previousDatabaseUrl = process.env['DATABASE_URL'];
-      process.env['DATABASE_URL'] = await provisionRlsRole(containers.postgres.getConnectionUri());
+      process.env['DATABASE_URL'] = rlsRoleUrl(database.url);
 
       cls = new ClsService<RequestContextStore>(new AsyncLocalStorage());
       prisma = new PrismaService(cls);
