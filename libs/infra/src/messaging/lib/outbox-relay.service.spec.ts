@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { OutboxRelayService } from './outbox-relay.service';
+import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { EventBusService } from './event-bus.service';
 
@@ -213,23 +214,77 @@ describe('OutboxRelayService', () => {
     expect(excludedIdsPerClaim).toEqual([[], []]);
   });
 
-  it('re-drives rows parked by a schema-version skew on startup', async () => {
-    const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
-    const relay = new OutboxRelayService(prisma, buildBus());
+  describe('re-driving rows parked by a schema-version skew', () => {
+    it('revives the rows this relay can read before its first claim as leader', async () => {
+      const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+      const relay = new OutboxRelayService(prisma, buildBus());
 
-    relay.onApplicationBootstrap();
-    await vi.waitFor(() => expect(updateManyMock).toHaveBeenCalled());
-    await relay.onModuleDestroy();
+      await relay.tick();
 
-    expect(updateManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
+      expect(updateManyMock).toHaveBeenCalledWith({
+        where: {
           processedAt: null,
+          attempts: { gte: 5 },
           lastError: { startsWith: 'Unsupported outbox schemaVersion' },
-        }),
-        data: expect.objectContaining({ attempts: 0, lastError: null }),
-      }),
-    );
+          payload: { path: ['schemaVersion'], lte: OUTBOX_SCHEMA_VERSION },
+        },
+        data: { attempts: 0, lastError: null, nextAttemptAt: null },
+      });
+      expect(updateManyMock.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(prisma.transaction).mock.invocationCallOrder[0],
+      );
+    });
+
+    it('leaves parked rows alone at bootstrap and while this replica is a follower', async () => {
+      const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+      const relay = new OutboxRelayService(prisma, buildBus(), { isLeader: () => false });
+
+      relay.onApplicationBootstrap();
+      await relay.tick();
+      await relay.onModuleDestroy();
+
+      expect(updateManyMock).not.toHaveBeenCalled();
+    });
+
+    it('revives again as soon as this replica regains the lease', async () => {
+      let leader = true;
+      const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+      const relay = new OutboxRelayService(prisma, buildBus(), { isLeader: () => leader });
+
+      await relay.tick();
+      leader = false;
+      await relay.tick();
+      leader = true;
+      await relay.tick();
+
+      expect(updateManyMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('revives at most once per minute while this replica keeps leading', async () => {
+      vi.useFakeTimers();
+      try {
+        const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+        const relay = new OutboxRelayService(prisma, buildBus());
+
+        await relay.tick();
+        await relay.tick();
+        expect(updateManyMock).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        await relay.tick();
+        expect(updateManyMock).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps draining when the revive statement fails', async () => {
+      const { prisma, updateManyMock } = buildPrisma({ claim: () => [buildRow()] });
+      updateManyMock.mockRejectedValueOnce(new Error('database unavailable'));
+      const relay = new OutboxRelayService(prisma, buildBus());
+
+      expect(await relay.tick()).toBe(1);
+    });
   });
 
   it('skips a row whose schemaVersion is newer than the relay supports and records the error', async () => {

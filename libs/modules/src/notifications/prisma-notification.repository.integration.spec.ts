@@ -68,6 +68,28 @@ describe('PrismaNotificationRepository (integration)', () => {
     expect(await prisma.db.notification.count({ where: { organizationId: ORG_ID } })).toBe(1);
   });
 
+  it('treats a recipient deleted before delivery as a no-op', async () => {
+    await prisma.db.user.delete({ where: { id: USER_ID } });
+
+    await repository.create(notification('019dd1a5-9235-70db-8d57-540200000014', USER_ID));
+
+    expect(await prisma.db.notification.count()).toBe(0);
+  });
+
+  it('treats an organization deleted before delivery as a no-op', async () => {
+    await prisma.db.organization.delete({ where: { id: ORG_ID } });
+
+    await repository.create(notification('019dd1a5-9235-70db-8d57-540200000015', USER_ID));
+
+    expect(await prisma.db.notification.count()).toBe(0);
+  });
+
+  it('still rejects a write the database refuses for any other reason', async () => {
+    await expect(repository.create(notification('not-a-uuid', USER_ID))).rejects.toMatchObject({
+      code: 'P2007',
+    });
+  });
+
   it('scopes the list to the organization and the user', async () => {
     await repository.create(notification('019dd1a5-9235-70db-8d57-54020000000b', USER_ID));
     await repository.create(notification('019dd1a5-9235-70db-8d57-54020000000c', OTHER_USER_ID));

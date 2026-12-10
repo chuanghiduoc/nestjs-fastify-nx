@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { WorkerEnvConfig } from '../../config/env.validation';
 import { MailAdapter } from './mail.adapter';
@@ -35,26 +36,73 @@ describe('MailAdapter', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it('verifies the transport at boot when SMTP is reachable', async () => {
+  it('verifies the transport at boot when SMTP is reachable', () => {
     mocks.verify.mockResolvedValue(true);
     const adapter = new MailAdapter(config());
 
-    await adapter.onModuleInit();
+    adapter.onModuleInit();
 
+    expect(mocks.verify).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes module init while SMTP verification is still pending', () => {
+    mocks.verify.mockReturnValue(new Promise(() => undefined));
+    const adapter = new MailAdapter(config());
+
+    expect(adapter.onModuleInit()).toBeUndefined();
     expect(mocks.verify).toHaveBeenCalledTimes(1);
   });
 
   it('does not crash the worker when SMTP is briefly unreachable', async () => {
     vi.useFakeTimers();
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     mocks.verify.mockRejectedValue(new Error('connection refused'));
     const adapter = new MailAdapter(config());
 
-    const booting = adapter.onModuleInit();
+    adapter.onModuleInit();
     await vi.advanceTimersByTimeAsync(2_500);
 
-    await expect(booting).resolves.toBeUndefined();
     expect(mocks.verify).toHaveBeenCalledTimes(3);
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      { err: expect.any(Error) },
+      expect.stringContaining('SMTP transport verification failed'),
+    );
+  });
+
+  it('stops verifying once the module is destroyed', async () => {
+    vi.useFakeTimers();
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    mocks.verify.mockRejectedValue(new Error('connection refused'));
+    const adapter = new MailAdapter(config());
+
+    adapter.onModuleInit();
+    await vi.advanceTimersByTimeAsync(0);
+    adapter.onModuleDestroy();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(mocks.verify).toHaveBeenCalledTimes(1);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it('schedules no retry when verification fails after shutdown began', async () => {
+    vi.useFakeTimers();
+    let fail: (reason: Error) => void = () => undefined;
+    mocks.verify.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    const adapter = new MailAdapter(config());
+
+    adapter.onModuleInit();
+    adapter.onModuleDestroy();
+    fail(new Error('connection timeout'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(mocks.verify).toHaveBeenCalledTimes(1);
   });
 });

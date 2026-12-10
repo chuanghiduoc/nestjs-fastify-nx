@@ -6,8 +6,14 @@ import type { DomainEvent } from '@nestjs-fastify-nx/core';
 import { OutboxPublisher } from './outbox-publisher.service';
 import { OutboxRelayService } from './outbox-relay.service';
 import type { EventBusService } from './event-bus.service';
+import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 
 const EVENT_ID = '019dd1a5-9235-70db-8d57-540500000001';
+const MAX_ATTEMPTS = 10;
+
+function versionSkewError(rowVersion: number): string {
+  return `Unsupported outbox schemaVersion=${rowVersion} (relay supports up to ${rowVersion - 1}) — producer/consumer deploy skew`;
+}
 
 describe('Outbox relay and publisher (integration)', () => {
   let database: TestDatabase;
@@ -43,7 +49,13 @@ describe('Outbox relay and publisher (integration)', () => {
 
   async function seedEvent(
     id: string,
-    overrides: { attempts?: number; nextAttemptAt?: Date | null; eventId?: string } = {},
+    overrides: {
+      attempts?: number;
+      nextAttemptAt?: Date | null;
+      eventId?: string;
+      lastError?: string;
+      schemaVersion?: number;
+    } = {},
   ): Promise<void> {
     await prisma.db.outboxEvent.create({
       data: {
@@ -52,13 +64,14 @@ describe('Outbox relay and publisher (integration)', () => {
         eventType: 'users.registered',
         aggregateId: '019dd1a5-9235-70db-8d57-540500000010',
         payload: {
-          schemaVersion: 1,
+          schemaVersion: overrides.schemaVersion ?? 1,
           eventId: overrides.eventId ?? EVENT_ID,
           occurredAt: '2026-01-01T00:00:00.000Z',
           payload: { email: 'user@example.com' },
         },
         attempts: overrides.attempts ?? 0,
         nextAttemptAt: overrides.nextAttemptAt ?? null,
+        lastError: overrides.lastError ?? null,
       },
     });
   }
@@ -104,6 +117,96 @@ describe('Outbox relay and publisher (integration)', () => {
     expect(row.attempts).toBe(1);
     expect(row.lastError).toBe('Error');
     expect(row.nextAttemptAt?.getTime() ?? 0).toBeGreaterThan(Date.now());
+  });
+
+  describe('rows an older relay parked for a schema-version skew', () => {
+    const readable = '019dd1a5-9235-70db-8d57-540500000031';
+    const tooNew = '019dd1a5-9235-70db-8d57-540500000032';
+    const poison = '019dd1a5-9235-70db-8d57-540500000033';
+    const backoffStampedByTheParkingClaim = new Date(Date.now() + 60_000);
+
+    beforeEach(async () => {
+      await seedEvent(readable, {
+        eventId: readable,
+        attempts: MAX_ATTEMPTS,
+        lastError: versionSkewError(OUTBOX_SCHEMA_VERSION),
+        nextAttemptAt: backoffStampedByTheParkingClaim,
+      });
+      await seedEvent(tooNew, {
+        eventId: tooNew,
+        schemaVersion: OUTBOX_SCHEMA_VERSION + 1,
+        attempts: MAX_ATTEMPTS,
+        lastError: versionSkewError(OUTBOX_SCHEMA_VERSION + 1),
+      });
+      await seedEvent(poison, {
+        eventId: poison,
+        attempts: MAX_ATTEMPTS,
+        lastError: 'business_rule_violation: Invalid domain event',
+      });
+    });
+
+    it('are delivered by the relay that takes the lease, not by a follower', async () => {
+      let leader = false;
+      const takingOver = new OutboxRelayService(prisma, bus, { isLeader: () => leader });
+
+      expect(await takingOver.tick()).toBe(0);
+      const stillParked = await prisma.db.outboxEvent.findUniqueOrThrow({
+        where: { id: readable },
+      });
+      expect(stillParked.attempts).toBe(MAX_ATTEMPTS);
+
+      leader = true;
+      expect(await takingOver.tick()).toBe(1);
+
+      const delivered = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: readable } });
+      expect(delivered.processedAt).not.toBeNull();
+      expect(delivered.attempts).toBe(1);
+      expect(bus.publish).toHaveBeenCalledTimes(1);
+      expect(bus.publish).toHaveBeenCalledWith(expect.objectContaining({ eventId: readable }));
+    });
+
+    it('are delivered once when two relays both believe they hold the lease', async () => {
+      const first = new OutboxRelayService(prisma, bus);
+      const second = new OutboxRelayService(prisma, bus);
+
+      const [byFirst, bySecond] = await Promise.all([first.tick(), second.tick()]);
+
+      expect(byFirst + bySecond).toBe(1);
+      expect(bus.publish).toHaveBeenCalledTimes(1);
+      const delivered = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: readable } });
+      expect(delivered.processedAt).not.toBeNull();
+      expect(delivered.attempts).toBe(1);
+    });
+
+    it('are never claimed again while the envelope is newer than the leading relay reads', async () => {
+      await new OutboxRelayService(prisma, bus).tick();
+
+      const row = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: tooNew } });
+      expect(row.processedAt).toBeNull();
+      expect(row.attempts).toBe(MAX_ATTEMPTS);
+      expect(row.nextAttemptAt).toBeNull();
+    });
+
+    it('are left out of the manual-intervention warning while a newer relay can still deliver them', async () => {
+      const relayWithWarnings = new OutboxRelayService(prisma, bus);
+      const warn = vi.spyOn(
+        (relayWithWarnings as unknown as { logger: { warn: (message: string) => void } }).logger,
+        'warn',
+      );
+
+      await relayWithWarnings.tick();
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Outbox has 1 permanently-stuck'));
+    });
+
+    it('do not bring rows parked for any other reason back with them', async () => {
+      await new OutboxRelayService(prisma, bus).tick();
+
+      const row = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: poison } });
+      expect(row.processedAt).toBeNull();
+      expect(row.attempts).toBe(MAX_ATTEMPTS);
+      expect(row.nextAttemptAt).toBeNull();
+    });
   });
 
   it('drains more pending rows than one batch in a single tick', async () => {

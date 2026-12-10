@@ -153,11 +153,38 @@ Resolution:
 
 Symptom: jobs appear in the queue UI as failed and never retry.
 
-Diagnostic: check `attemptsMade` against the job's `attempts` setting. If
-`attemptsMade === attempts`, the job has exhausted its retry budget and is now
+Diagnostic: a job in the `failed` set is terminal; BullMQ keeps a job it will
+still retry in `delayed` or `waiting`. It got there by exhausting its retry
+budget (`attemptsMade === attempts`), by throwing `UnrecoverableError` (a
+payload that breaks the wire contract, so `attemptsMade` can be lower than
+`attempts`) or by stalling more often than the worker allows. Each of them is
 the responsibility of the dead-letter queue. Inspect the matching DLQ
 (`<queue>.dlq`, per `dlqNameFor()`) for the envelope. The separator is a dot,
 not a colon: BullMQ reserves `:` for its own Redis key scheme.
+
+### A reset, verification or invitation email never arrives
+
+Symptom: the auth route answered 200 (`request-password-reset`, `change-email`,
+the `verify-email` step that confirms an email change, `delete-user`,
+`organization/invite-member`) but no message reached the mailbox
+and the email queue holds no job for it.
+
+Cause: the enqueue failed. Better Auth swallows what these mail callbacks
+throw, so the response cannot show it. It takes a queue Redis that answers the
+write with an error, for example `READONLY` on a replica after a failover or
+`OOM` at `maxmemory`. An unreachable queue Redis behaves differently: the
+enqueue waits for the connection instead of failing, and the route answers 503
+once `HTTP_REQUEST_TIMEOUT_MS` elapses.
+
+Diagnostic: search the api logs for `Auth email was not queued`. The line
+carries the template and the error class and code, never the recipient or the
+link, and the same failure is reported to Sentry tagged with `queue` and
+`template`. `send-verification-email` awaits its callback, so that route
+answers 500 instead. If the line is absent the job was queued: look at the
+worker logs and the DLQ.
+
+Resolution: repair the queue Redis. The message is not retried; the user has to
+request it again.
 
 ### Welcome email sent twice for the same user
 

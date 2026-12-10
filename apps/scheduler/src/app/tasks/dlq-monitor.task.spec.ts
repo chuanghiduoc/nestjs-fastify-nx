@@ -6,6 +6,7 @@ interface QueueMock {
   getJobCounts: Mock;
   getFailed: Mock;
   getJob: Mock;
+  add: Mock;
   close: Mock;
   disconnect: Mock;
 }
@@ -29,6 +30,7 @@ vi.mock('bullmq', () => ({
       getJobCounts: vi.fn().mockResolvedValue({ waiting: 0, failed: 0 }),
       getFailed: vi.fn().mockResolvedValue([]),
       getJob: vi.fn().mockResolvedValue(undefined),
+      add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
       disconnect: vi.fn().mockResolvedValue(undefined),
     };
@@ -77,6 +79,31 @@ describe('DlqMonitorTask.reconcile', () => {
       dlq,
       expect.objectContaining({ jobId: 'j1' }),
       expect.anything(),
+    );
+  });
+
+  it('dead-letters a job that failed for good before using up its retry budget', async () => {
+    const { task } = build();
+    const actual = await vi.importActual<typeof InfraRedis>('@nestjs-fastify-nx/infra/redis');
+    routeSpy.mockImplementationOnce(actual.routeFailedJobToDlq);
+    const src = q('email-notification');
+    const dlq = q('email-notification.dlq');
+    src.getFailed.mockResolvedValue([{ id: 'j1', failedReason: 'bad payload' }]);
+    src.getJob.mockResolvedValue({
+      id: 'j1',
+      name: 'auth-email',
+      data: {},
+      attemptsMade: 1,
+      opts: { attempts: 3 },
+      isFailed: async () => true,
+    });
+
+    await task.reconcile();
+
+    expect(dlq.add).toHaveBeenCalledExactlyOnceWith(
+      'auth-email',
+      expect.objectContaining({ originalJobId: 'j1', attemptsMade: 1 }),
+      expect.objectContaining({ jobId: 'dlq__j1' }),
     );
   });
 
