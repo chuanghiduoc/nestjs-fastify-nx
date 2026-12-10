@@ -1,13 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  ThrottlerStorageRedisService,
-  type ThrottlerStorageRedis,
-} from '@nest-lab/throttler-storage-redis';
 import type { ThrottlerStorage } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import type { EnvConfig } from '../../config/env.validation';
 import { REDIS_DB, createApiRedis } from '../redis/api-redis.factory';
+import { RedisThrottlerStorage } from './redis-throttler.storage';
 
 // Fail-open: Redis outage issues a permit rather than 500. Auth paths use a separate Fastify limiter (db=4).
 // Set THROTTLER_FAIL_OPEN=false where any lapse is unacceptable.
@@ -15,7 +12,7 @@ import { REDIS_DB, createApiRedis } from '../redis/api-redis.factory';
 export class ThrottlerRedisStorage implements OnModuleDestroy {
   private readonly logger = new Logger('ThrottlerRedis');
   private readonly redis: Redis;
-  private readonly inner: ThrottlerStorageRedis;
+  private readonly inner: ThrottlerStorage;
   private readonly failOpen: boolean;
   readonly storage: ThrottlerStorage;
 
@@ -32,7 +29,7 @@ export class ThrottlerRedisStorage implements OnModuleDestroy {
     this.redis.on('error', (err: Error) => {
       this.logger.error({ err }, 'ioredis error');
     });
-    this.inner = new ThrottlerStorageRedisService(this.redis);
+    this.inner = new RedisThrottlerStorage(this.redis);
 
     this.storage = this.failOpen ? this.wrapFailOpen(this.inner) : this.inner;
 
@@ -41,7 +38,7 @@ export class ThrottlerRedisStorage implements OnModuleDestroy {
     }
   }
 
-  private wrapFailOpen(inner: ThrottlerStorageRedis): ThrottlerStorage {
+  private wrapFailOpen(inner: ThrottlerStorage): ThrottlerStorage {
     const logger = this.logger;
     return {
       increment: async (

@@ -20,9 +20,6 @@ autoInstallPeers: true
 
 peerDependencyRules:
   allowedVersions:
-    # @nest-lab/throttler-storage-redis 1.2.0 (latest) still declares peers up to Nest 11.
-    '@nest-lab/throttler-storage-redis>@nestjs/common': '12'
-    '@nest-lab/throttler-storage-redis>@nestjs/core': '12'
     '@typescript-eslint/typescript-estree>@typescript/native': '7'
 
 # Docker builds run `pnpm install --offline`; verifyDepsBeforeRun would trigger a
