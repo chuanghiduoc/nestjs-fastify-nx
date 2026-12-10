@@ -18,15 +18,16 @@ function build() {
   return { processor, commandBus };
 }
 
-const job = (data: Partial<UploadVerificationRequest> = {}) =>
+const job = (attemptsMade = 0) =>
   ({
     data: {
       key: 'files/u/f.png',
       declaredContentType: 'image/png',
       bucket: 'uploads',
       correlationId: 'corr-1',
-      ...data,
     },
+    attemptsMade,
+    opts: { attempts: 3 },
   }) as Job<UploadVerificationRequest>;
 
 // The lifecycle itself is covered by VerifyUploadHandler's spec; this only pins the transport
@@ -38,7 +39,24 @@ describe('UploadVerificationProcessor', () => {
     await processor.process(job());
 
     expect(commandBus.execute).toHaveBeenCalledWith(
-      new VerifyUploadCommand('files/u/f.png', 'image/png', 'uploads', 'corr-1'),
+      new VerifyUploadCommand('files/u/f.png', 'image/png', 'uploads', 'corr-1', false),
     );
   });
+
+  it.each([
+    [1, false],
+    [2, true],
+    [3, true],
+  ])(
+    'after %i failed attempts of 3 tells the command whether this one is the last: %s',
+    async (attemptsMade, finalAttempt) => {
+      const { processor, commandBus } = build();
+
+      await processor.process(job(attemptsMade));
+
+      expect(commandBus.execute).toHaveBeenCalledWith(
+        new VerifyUploadCommand('files/u/f.png', 'image/png', 'uploads', 'corr-1', finalAttempt),
+      );
+    },
+  );
 });

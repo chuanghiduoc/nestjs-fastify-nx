@@ -105,6 +105,21 @@ describe('S3StorageAdapter', () => {
     expect(body.destroyed).toBe(true);
     storage.onModuleDestroy();
   });
+
+  it('gives up on a storage connection that stays silent instead of waiting forever', async () => {
+    const storage = new S3StorageAdapter(makeConfigService());
+    const { requestHandler } = (
+      storage as unknown as {
+        client: {
+          config: { requestHandler: { configProvider: Promise<{ socketTimeout?: number }> } };
+        };
+      }
+    ).client.config;
+
+    expect((await requestHandler.configProvider).socketTimeout).toBe(120_000);
+    storage.onModuleDestroy();
+  });
+
   let adapter: S3StorageAdapter;
   const originalNodeEnv = process.env['NODE_ENV'];
 
