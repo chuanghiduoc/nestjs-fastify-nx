@@ -273,6 +273,8 @@ safe because command handlers roll back their transaction on error.
 
 > **Prod TLS rule.** In production the env validator requires TLS (`MAIL_IGNORE_TLS=false` **and** one of `MAIL_SECURE`/`MAIL_REQUIRE_TLS`) **only when `MAIL_USER` is set** — the rule protects SMTP credentials, and a no-auth relay (e.g. a local Mailpit in the prod-parity smoke) sends nothing secret in plaintext. Set real credentials + TLS for any production SMTP that authenticates.
 
+> **Unreachable SMTP.** The worker gives each SMTP session 10 seconds to get through the DNS lookup, the TCP connect, the greeting and the STARTTLS upgrade; a relay that needs longer fails the attempt and the job retries through the queue. Startup does not wait for SMTP: the transport is verified in the background and a failure is logged as `SMTP transport verification failed`, so an unreachable relay cannot keep the worker, and the upload scanning it also runs, from starting.
+
 ## Seeding
 
 | Variable                   | Default | Required     | Description                                                                        |
@@ -292,7 +294,7 @@ safe because command handlers roll back their transaction on error.
 | `OUTBOX_POLL_INTERVAL_MS`      | `1000`      | No       | Relay polling cadence                                                                                                                                                                        |
 | `OUTBOX_BATCH_SIZE`            | `50`        | No       | Max events claimed per batch. A full batch makes the relay claim the next batch in the same poll                                                                                             |
 | `OUTBOX_MAX_BATCHES_PER_TICK`  | `20`        | No       | Max batches claimed in one poll. Bounds one drain so shutdown and leadership checks run. The next poll continues the backlog                                                                 |
-| `OUTBOX_MAX_ATTEMPTS`          | `10`        | No       | Retry budget before an event is parked                                                                                                                                                       |
+| `OUTBOX_MAX_ATTEMPTS`          | `10`        | No       | Retry budget before an event is parked. Give the api and the scheduler the same value: the api uses it to report parked rows as `outbox_parked_events` instead of `outbox_lag_seconds`       |
 | `OUTBOX_RETRY_BASE_MS`         | `2000`      | No       | Backoff base. A failed row waits `min(BASE × 2^attempts, MAX)`, where `attempts` is the **pre-increment** count — so the wait after the Nth attempt is `BASE × 2^(N-1)`                      |
 | `OUTBOX_RETRY_MAX_MS`          | `300000`    | No       | Backoff cap (5 min). At the defaults the 1st and 10th attempts are **~13.5 min** apart instead of ~10 s. The delay stamped by the 10th attempt is never consumed — the row is already parked |
 | `OUTBOX_RETENTION_DAYS`        | `7`         | No       | Age after which a **processed** row is hard-deleted (03:15 UTC). Rows still inside their retry budget are never touched by this cron                                                         |

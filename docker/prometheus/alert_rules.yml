@@ -34,7 +34,8 @@ groups:
   - name: outbox
     rules:
       - alert: OutboxLagHigh
-        # outbox_lag_seconds is the age of the oldest unprocessed event. Sustained lag
+        # outbox_lag_seconds is the age of the oldest event still inside its retry budget;
+        # parked events are excluded and reported by OutboxEventsParked. Sustained lag
         # means OutboxRelayService (scheduler process) is behind or dead — no domain
         # events reach listeners. See docs/runbook.md "Outbox stuck".
         expr: max(outbox_lag_seconds) > 60
@@ -43,7 +44,16 @@ groups:
           severity: critical
         annotations:
           summary: 'Outbox lag above 60s'
-          description: 'Oldest unprocessed outbox event is {{ $value | humanizeDuration }} old. Verify the scheduler pod and OUTBOX_* tuning.'
+          description: 'Oldest outbox event still awaiting delivery is {{ $value | humanizeDuration }} old. Verify the scheduler pod and OUTBOX_* tuning.'
+
+      - alert: OutboxEventsParked
+        expr: max(outbox_parked_events) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Outbox has parked events'
+          description: '{{ $value }} outbox event(s) are parked: undelivered and out of retry budget. Inspect lastError, then replay or discard them — docs/runbook.md "Outbox stuck".'
 
   - name: bullmq
     rules:

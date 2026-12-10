@@ -38,7 +38,8 @@ export const TABLE_GRANTS = [
     accessor: 'apps/api',
     model: 'OutboxEvent',
     access: 'read',
-    reason: 'OutboxLagCollector reads the oldest pending row for the outbox_lag_seconds gauge.',
+    reason:
+      'OutboxLagCollector reads the oldest pending row and counts parked rows for the outbox gauges.',
   },
   {
     accessor: 'apps/scheduler',

@@ -9,12 +9,13 @@ interface FakeJob {
   data: Record<string, unknown>;
   attemptsMade: number;
   opts?: { attempts?: number };
+  failed?: boolean;
 }
 
 function buildSource(job: FakeJob | null): Queue {
   return {
     name: 'email-notification',
-    getJob: vi.fn(async () => job),
+    getJob: vi.fn(async () => (job ? { ...job, isFailed: async () => job.failed ?? true } : null)),
   } as unknown as Queue;
 }
 
@@ -48,13 +49,14 @@ describe('routeFailedJobToDlq', () => {
     expect(dlq.add).not.toHaveBeenCalled();
   });
 
-  it('skips routing while attempts remain in the retry budget', async () => {
+  it('skips routing while BullMQ is still retrying the job', async () => {
     const source = buildSource({
       id: 'job-1',
       name: 'welcome-email',
       data: { to: 'a@b.c' },
       attemptsMade: 1,
       opts: { attempts: 3 },
+      failed: false,
     });
     const dlq = buildDlq();
 
@@ -66,6 +68,29 @@ describe('routeFailedJobToDlq', () => {
     );
 
     expect(dlq.add).not.toHaveBeenCalled();
+  });
+
+  it('routes a job that failed for good before using up its retry budget', async () => {
+    const source = buildSource({
+      id: 'job-5',
+      name: 'auth-email',
+      data: { to: 'a@b.c' },
+      attemptsMade: 1,
+      opts: { attempts: 3 },
+    });
+    const dlq = buildDlq();
+
+    await routeFailedJobToDlq(
+      source,
+      dlq,
+      { jobId: 'job-5', failedReason: 'Email job payload does not match the wire contract' },
+      silentLogger(),
+    );
+
+    expect(dlq.add).toHaveBeenCalledOnce();
+    const [, payload, opts] = dlq.add.mock.calls[0];
+    expect((payload as DeadLetterEnvelope).attemptsMade).toBe(1);
+    expect(opts).toMatchObject({ jobId: 'dlq__job-5' });
   });
 
   it('routes to the DLQ once attemptsMade reaches the configured maximum', async () => {
