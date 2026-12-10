@@ -1,0 +1,13 @@
+services:
+  migration:
+    image: nestjs-fastify-nx-ci/migration-dev:smoke
+    pull_policy: never
+  api:
+    image: nestjs-fastify-nx-ci/app-dev:smoke
+    pull_policy: never
+  worker:
+    image: nestjs-fastify-nx-ci/app-dev:smoke
+    pull_policy: never
+  scheduler:
+    image: nestjs-fastify-nx-ci/app-dev:smoke
+    pull_policy: never

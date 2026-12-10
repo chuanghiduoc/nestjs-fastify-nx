@@ -159,6 +159,6 @@
     { "plugin": "@nx/vitest", "options": { "testTargetName": "test" } }
   ],
   "analytics": true,
-  "nxCloudId": "6aaa1610e479c96322018991",
+  "maxCacheSize": "2GB",
   "affected": { "legacy": true }
 }

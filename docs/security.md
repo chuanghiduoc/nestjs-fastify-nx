@@ -13,7 +13,7 @@ and in **CI** (gate). A clean local run mirrors the CI gate.
 | --- | -------------- | ------------- | ---------------------------------- | -------------------------------------- |
 | 1   | Secrets        | Gitleaks      | `scripts/security/scan-secrets.sh` | `ci.yml` (`secret-scan` job, lefthook) |
 | 2   | Dependencies   | OSV-Scanner   | `scripts/security/scan-deps.sh`    | `ci.yml` (`dep-scan` job)              |
-| 3   | SAST           | Semgrep       | `scripts/security/scan-sast.sh`    | `release.yml` (`static-analysis`)      |
+| 3   | SAST           | Semgrep       | `scripts/security/scan-sast.sh`    | `ci.yml` (`sast`)                      |
 | 4   | Container CVEs | Trivy         | `scripts/security/scan-images.sh`  | `release.yml` (`build-and-push`)       |
 | 5   | Supply chain   | Cosign + SLSA | `scripts/security/sign-images.sh`  | `release.yml` (sign step)              |
 
@@ -151,10 +151,14 @@ pnpm exec lefthook run pre-push
 ## CI flow
 
 ```
-PR / push
+pull request
   ├── secret-scan        (gitleaks-action)
   ├── dep-scan           (osv-scanner-action)
+  ├── sast               (Semgrep; skipped for docs-only changes)
   └── main               (sync check, format, lint, typecheck, test, build)
+
+nightly (full-check.yml)
+  └── secret-scan, dep-scan, full-check (all projects)
 
 tag v*.*.*
   ├── prime-build-cache  (shared build-prod stage → gha cache)
@@ -163,7 +167,6 @@ tag v*.*.*
   │     ├── trivy                   SARIF → GitHub Security; fails the job on CRITICAL/HIGH
   │     ├── push                    only if Trivy passed; SBOM + provenance attestations
   │     └── cosign sign             keyless via Fulcio OIDC
-  └── static-analysis    (Semgrep, error-only gate)
 ```
 
 Release stops at signed, scanned images on GHCR. Database migration and rollout

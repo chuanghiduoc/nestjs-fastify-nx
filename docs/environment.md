@@ -340,11 +340,15 @@ few seconds. If that Redis is unreachable the surface fails closed with `503`.
 | `SENTRY_TRACES_SAMPLE_RATE`      | `0.01` (api, scheduler) · `0.1` (worker) | No       | Sentry tracing sample rate. The api default is deliberately 1%: one transaction per request means 0.1 at 1k RPS bills ~8.6M traces/day                                           |
 | `SENTRY_ENVIRONMENT`             | `development`                            | No       | Reported Sentry environment tag                                                                                                                                                  |
 
-## CI / Nx Cloud
+## CI / Nx cache
 
-| Variable              | Default | Required | Description                            |
-| --------------------- | ------- | -------- | -------------------------------------- |
-| `NX_CLOUD_AUTH_TOKEN` | —       | No       | Auth token for Nx Cloud remote caching |
+The workspace does not use Nx Cloud. CI keeps the local Nx cache in `.nx/` and restores it with `actions/cache`.
+
+| Variable                      | Default (CI)         | Required | Description                                       |
+| ----------------------------- | -------------------- | -------- | ------------------------------------------------- |
+| `NX_NO_CLOUD`                 | `true`               | No       | Disables Nx Cloud for every `nx` call             |
+| `NX_CACHE_DIRECTORY`          | `.nx/cache`          | No       | Local task cache that `actions/cache` restores    |
+| `NX_WORKSPACE_DATA_DIRECTORY` | `.nx/workspace-data` | No       | Project graph cache that `actions/cache` restores |
 
 ## Docker images
 
