@@ -23,8 +23,9 @@ interface OutboxRow {
   attempts: number;
 }
 
-const STUCK_CHECK_INTERVAL_MS = 60_000;
+const PARKED_REVIEW_INTERVAL_MS = 60_000;
 const MAX_OUTBOX_ERROR_MESSAGE_LENGTH = 2_000;
+const VERSION_SKEW_ERROR = 'Unsupported outbox schemaVersion';
 
 // Three-stage dispatch: CLAIM tx (FOR UPDATE SKIP LOCKED) → PUBLISH (no tx) → MARK tx (per-row).
 // Lock windows stay short and a poison-pill listener cannot roll back an entire batch.
@@ -53,7 +54,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   private inFlight?: Promise<number>;
   private running = false;
   private stopped = false;
-  private lastStuckCheckAt?: number;
+  private lastParkedReviewAt?: number;
   private readonly listenersStillRunning = new Set<string>();
 
   constructor(
@@ -65,7 +66,6 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   ) {}
 
   onApplicationBootstrap(): void {
-    void this.redriveVersionSkewRows();
     this.timer = setInterval(() => {
       if (this.inFlight) return;
       this.inFlight = this.tick()
@@ -92,15 +92,33 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   async tick(): Promise<number> {
-    if (this.running || !this.mayClaim()) return 0;
+    if (this.running) return 0;
+    if (!this.mayClaim()) {
+      this.lastParkedReviewAt = undefined;
+      return 0;
+    }
     this.running = true;
     try {
+      const reviewParkedRows = this.parkedReviewDue();
+      if (reviewParkedRows) await this.redriveVersionSkewRows();
       const dispatched = await this.drainBacklog();
-      await this.checkStuckRows();
+      if (reviewParkedRows) await this.checkStuckRows();
       return dispatched;
     } finally {
       this.running = false;
     }
+  }
+
+  private parkedReviewDue(): boolean {
+    const now = Date.now();
+    if (
+      this.lastParkedReviewAt !== undefined &&
+      now - this.lastParkedReviewAt < PARKED_REVIEW_INTERVAL_MS
+    ) {
+      return false;
+    }
+    this.lastParkedReviewAt = now;
+    return true;
   }
 
   private mayClaim(): boolean {
@@ -154,18 +172,13 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async checkStuckRows(): Promise<void> {
-    const now = Date.now();
-    if (
-      this.lastStuckCheckAt !== undefined &&
-      now - this.lastStuckCheckAt < STUCK_CHECK_INTERVAL_MS
-    ) {
-      return;
-    }
-    this.lastStuckCheckAt = now;
-
     try {
       const stuck = await this.prisma.db.outboxEvent.count({
-        where: { attempts: { gte: this.maxAttempts }, processedAt: null },
+        where: {
+          attempts: { gte: this.maxAttempts },
+          processedAt: null,
+          OR: [{ lastError: null }, { NOT: { lastError: { startsWith: VERSION_SKEW_ERROR } } }],
+        },
       });
       if (stuck > 0) {
         this.logger.warn(
@@ -186,7 +199,8 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
         where: {
           processedAt: null,
           attempts: { gte: this.maxAttempts },
-          lastError: { startsWith: 'Unsupported outbox schemaVersion' },
+          lastError: { startsWith: VERSION_SKEW_ERROR },
+          payload: { path: ['schemaVersion'], lte: OUTBOX_SCHEMA_VERSION },
         },
         data: { attempts: 0, lastError: null, nextAttemptAt: null },
       });
@@ -251,7 +265,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
     // we cannot interpret. Retrying cannot help — only a relay deploy can — so park it.
     const version = payload.schemaVersion ?? 1;
     if (version > OUTBOX_SCHEMA_VERSION) {
-      const message = `Unsupported outbox schemaVersion=${version} (relay supports up to ${OUTBOX_SCHEMA_VERSION}) — producer/consumer deploy skew`;
+      const message = `${VERSION_SKEW_ERROR}=${version} (relay supports up to ${OUTBOX_SCHEMA_VERSION}) — producer/consumer deploy skew`;
       this.logger.error(`Outbox dispatch skipped for ${row.eventType} (id=${row.id}) — ${message}`);
       await this.parkPermanently(row.id, message);
       return false;

@@ -120,18 +120,20 @@ only for worker/scheduler, which have no `/metrics` endpoint. Key series:
   status_code — the route is `routeOptions.url` (`/api/v1/users/:id`), never the raw path, so
   label cardinality stays bounded)
 - `bullmq_jobs_total`, `bullmq_job_duration_seconds`, `bullmq_queue_depth`
-- `outbox_lag_seconds` — age of the oldest unprocessed outbox event
+- `outbox_lag_seconds` — age of the oldest outbox event still inside its retry budget
+- `outbox_parked_events` — undelivered outbox events that ran out of retry budget (parked rows)
 - `cqrs_commands_total`, `cqrs_queries_total` (labels: name, status), `cqrs_duration_seconds` —
   per-use-case RED metrics recorded by the traced bus above (present only when `ENABLE_METRICS=true`)
 
-**Global-state metrics are single-writer.** `bullmq_*`, `bullmq_queue_depth`, and `outbox_lag_seconds`
-describe one shared truth in Redis/Postgres that every API replica observes (the QueueEvents stream is
-a broadcast). Recording them on every replica would inflate counters by the replica count and set each
-gauge N times to the same value. `MetricsLeaderService` (Redis lease, `SET NX PX` + compare-and-extend)
-elects one collector leader; only the leader records these series. Consequence for PromQL: because
-there is a single writer, aggregate normally — `sum by (queue, status) (rate(bullmq_jobs_total[5m]))`
-for counters, `max by (queue, state) (bullmq_queue_depth)` for the depth gauge. Per-replica series
-(`http_*`, `cqrs_*`) are genuinely local — `sum` across replicas for those.
+**Global-state metrics are single-writer.** `bullmq_*`, `bullmq_queue_depth`, `outbox_lag_seconds`
+and `outbox_parked_events` describe one shared truth in Redis/Postgres that every API replica
+observes (the QueueEvents stream is a broadcast). Recording them on every replica would inflate
+counters by the replica count and set each gauge N times to the same value. `MetricsLeaderService`
+(Redis lease, `SET NX PX` + compare-and-extend) elects one collector leader; only the leader records
+these series. Consequence for PromQL: because there is a single writer, aggregate normally —
+`sum by (queue, status) (rate(bullmq_jobs_total[5m]))` for counters,
+`max by (queue, state) (bullmq_queue_depth)` for the depth gauge. Per-replica series (`http_*`,
+`cqrs_*`) are genuinely local — `sum` across replicas for those.
 
 > **Never label a metric with `requestId`/`userId`/raw path** — unbounded cardinality melts
 > Prometheus. Those identifiers belong in logs and traces, not metric labels.
@@ -251,7 +253,7 @@ UIs (on a remote host, open them through an SSH tunnel, see [Deployment](./deplo
 - **Metrics**: Prometheus → Graph → e.g. `sum by (route) (rate(http_requests_total[5m]))`. Alert
   rules and their state live under `/alerts`.
 - **Dashboards**: Grafana ships **API Overview** (request rate by status, p99 latency per route,
-  5xx ratio, outbox lag) and **Queue Health**, both provisioned from
+  5xx ratio, outbox lag, parked outbox events) and **Queue Health**, both provisioned from
   `docker/grafana/provisioning/`.
 
 ### Add a metric
