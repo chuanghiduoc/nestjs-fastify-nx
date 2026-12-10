@@ -1,12 +1,17 @@
 import '@fastify/multipart';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { readdir, rm, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Transform } from 'node:stream';
+import { finished, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { BadRequestException, HttpException, PayloadTooLargeException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  PayloadTooLargeException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
 import type { AuthenticatedApiKey, AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
@@ -38,8 +43,11 @@ const DEFAULT_TIMEOUT_MS = 900_000;
 const DEFAULT_MAX_CONCURRENT_REQUESTS = 4;
 const DEFAULT_MAX_CONCURRENT_REQUESTS_PER_USER = 2;
 const CAPACITY_RETRY_AFTER_SECONDS = '1';
+const SPOOL_FULL_RETRY_AFTER_SECONDS = '30';
+const SPOOL_FILE_NAME = /^upload-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const prepared = new WeakMap<FastifyRequest, Promise<PreparedMultipartUpload[]>>();
 let activeRequests = 0;
+let spoolSweptAt = 0;
 const activeRequestsByOwner = new Map<string, number>();
 
 export function prepareMultipartUploads(
@@ -65,8 +73,7 @@ export function prepareMultipartUploads(
         }
       });
   };
-  reply.raw.once('finish', cleanup);
-  reply.raw.once('close', cleanup);
+  finished(reply.raw, cleanup);
   return result;
 }
 
@@ -115,7 +122,34 @@ function reserveSlot(request: FastifyRequest, reply: FastifyReply): () => void {
   };
 }
 
+function sweepAbandonedSpoolFiles(request: FastifyRequest, directory: string): void {
+  const maximumAgeMs = 2 * positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS);
+  const now = Date.now();
+  if (now - spoolSweptAt < maximumAgeMs) return;
+  spoolSweptAt = now;
+  void removeSpoolFilesOlderThan(directory, now - maximumAgeMs).catch((error: unknown) =>
+    request.log.error({ err: error }, 'Upload spool sweep failed'),
+  );
+}
+
+export async function removeSpoolFilesOlderThan(
+  directory: string,
+  cutoffMs: number,
+): Promise<void> {
+  for (const name of await readdir(directory)) {
+    if (!SPOOL_FILE_NAME.test(name)) continue;
+    const path = join(directory, name);
+    const entry = await stat(path).catch(() => undefined);
+    if (entry && entry.mtimeMs < cutoffMs) await rm(path, { force: true });
+  }
+}
+
+function isOutOfSpace(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === 'ENOSPC';
+}
+
 function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSignal {
+  if (request.raw.destroyed || reply.raw.destroyed) return AbortSignal.abort();
   const releaseSlot = reserveSlot(request, reply);
   const controller = new AbortController();
   const abort = (): void => controller.abort();
@@ -131,8 +165,7 @@ function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSign
     request.raw.off('aborted', abort);
   };
   request.raw.once('aborted', abort);
-  reply.raw.once('finish', release);
-  reply.raw.once('close', release);
+  finished(reply.raw, release);
   return controller.signal;
 }
 
@@ -143,6 +176,10 @@ async function prepare(
 ): Promise<PreparedMultipartUpload[]> {
   if (!request.isMultipart()) throw new BadRequestException('Expected multipart/form-data.');
   const signal = acquireRequest(request, reply);
+  signal.throwIfAborted();
+  const dedicatedSpool = process.env['UPLOAD_SPOOL_DIR']?.trim();
+  if (dedicatedSpool) sweepAbandonedSpoolFiles(request, dedicatedSpool);
+  const spool = dedicatedSpool || tmpdir();
   const maximum = readUploadLimits().maxFileBytes;
   const maxFiles = positiveIntEnv('UPLOAD_MAX_FILES', 10);
   const budget = { remaining: positiveIntEnv('UPLOAD_MAX_TOTAL_BYTES', DEFAULT_MAX_TOTAL_BYTES) };
@@ -159,13 +196,19 @@ async function prepare(
       if (files.length >= maxFiles)
         throw new PayloadTooLargeException('Upload exceeds the file count limit.');
       assertMimeAllowed(part.mimetype);
-      const filepath = join(tmpdir(), `upload-${randomUUID()}`);
+      const filepath = join(spool, `upload-${randomUUID()}`);
       paths.push(filepath);
       files.push(await saveFile(part, { filepath, maximum, budget, signal }));
     }
     if (files.length === 0) throw new BadRequestException('At least one file is required.');
     return files;
   } catch (error) {
+    if (isOutOfSpace(error)) {
+      void reply.header('retry-after', SPOOL_FULL_RETRY_AFTER_SECONDS);
+      throw new ServiceUnavailableException('Upload spool is full. Retry shortly.', {
+        cause: error,
+      });
+    }
     if (
       error instanceof Error &&
       'statusCode' in error &&

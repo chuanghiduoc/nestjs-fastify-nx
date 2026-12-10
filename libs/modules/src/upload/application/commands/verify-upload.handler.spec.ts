@@ -137,6 +137,63 @@ describe('VerifyUploadHandler', () => {
     expect(storage.delete).toHaveBeenCalledWith(KEY, 'uploads');
   });
 
+  it('fails the job so the queue retries a scan that ran out of time', async () => {
+    const { handler, storage, scanner, files, close } = build();
+    scanner.scan.mockResolvedValue('timed_out');
+
+    await expect(handler.execute(command())).rejects.toMatchObject({
+      kind: 'unavailable',
+      permanent: false,
+    });
+    expect(files.transitionByKey).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('rejects and deletes an object whose scan ran out of time on the last attempt', async () => {
+    const { handler, storage, scanner, files } = build();
+    scanner.scan.mockResolvedValue('timed_out');
+
+    await expect(
+      handler.execute(new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1', true)),
+    ).resolves.toBe('rejected');
+    expect(files.transitionByKey).toHaveBeenCalledWith(
+      KEY,
+      STORED_FILE_STATUS.VERIFYING,
+      STORED_FILE_STATUS.REJECTED,
+      { failureReason: 'Malware scan ran out of time on the last attempt' },
+    );
+    expect(storage.delete).toHaveBeenCalledWith(KEY, 'uploads');
+  });
+
+  it('keeps failing the job on the last attempt when the scanner is unreachable', async () => {
+    const { handler, storage, scanner, files } = build();
+    scanner.scan.mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:3310'));
+
+    await expect(
+      handler.execute(new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1', true)),
+    ).rejects.toThrow('ECONNREFUSED');
+    expect(files.transitionByKey).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps failing the job on the last attempt when storage is unreachable', async () => {
+    const { handler, storage, files } = build();
+    storage.readStream.mockRejectedValue(
+      new DomainException({
+        kind: 'unavailable',
+        code: 'storage_read_failed',
+        violations: [{ path: 'storage', code: 'storage_read_failed', message: 'S3 unreachable' }],
+      }),
+    );
+
+    await expect(
+      handler.execute(new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1', true)),
+    ).rejects.toMatchObject({ kind: 'unavailable' });
+    expect(files.transitionByKey).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
   // A duplicate or retried job must not delete a file another execution already promoted.
   it('skips without deleting when the row is no longer VERIFYING', async () => {
     const { handler, storage, files } = build();

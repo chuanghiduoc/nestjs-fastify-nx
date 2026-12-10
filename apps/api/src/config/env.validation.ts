@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import {
   databaseEnvShape,
@@ -88,6 +89,11 @@ const envSchema = z
     UPLOAD_MAX_CONCURRENT_REQUESTS: uploadConcurrencyEnv(4),
     UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER: uploadConcurrencyEnv(2),
     UPLOAD_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(900_000),
+    UPLOAD_SPOOL_DIR: z
+      .string()
+      .trim()
+      .refine(isAbsolute, { error: 'UPLOAD_SPOOL_DIR must be an absolute path' })
+      .optional(),
 
     // Throttler
     THROTTLER_ENABLED: envFlag(true),

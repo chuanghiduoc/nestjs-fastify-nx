@@ -68,7 +68,7 @@ Copy `.env.example` to `.env` and fill in the values.
 | `MALWARE_SCANNER_ENABLED`              | `false`                      | No                   | Enable ClamAV scanning before an upload can become `READY`. Off by default; `docker/compose.malware-scan.yml` turns it on for api and worker                                                                                                                                                                       |
 | `MALWARE_SCANNER_HOST`                 | `localhost`                  | No                   | ClamAV daemon host (production worker uses the internal `malware-scanner` service)                                                                                                                                                                                                                                 |
 | `MALWARE_SCANNER_PORT`                 | `3310`                       | No                   | ClamAV TCP port                                                                                                                                                                                                                                                                                                    |
-| `MALWARE_SCANNER_TIMEOUT_MS`           | `30000`                      | No                   | Maximum scan duration before the file remains quarantined                                                                                                                                                                                                                                                          |
+| `MALWARE_SCANNER_TIMEOUT_MS`           | `30000`                      | No                   | Idle time on the scanner connection before the job fails and is retried; the file stays quarantined. Keep clamd's `MaxScanTime` below it (scan timeouts, below)                                                                                                                                                    |
 | `MALWARE_SCANNER_MAX_BYTES`            | `2147483648`                 | No                   | Objects of this size or larger are published with `scanOutcome=SKIPPED_TOO_LARGE` instead of being sent to the scanner. The default is ClamAV's internal 2 GiB per-file ceiling, past which it skips the file — and, without `AlertExceedsMax`, reports it clean                                                   |
 
 **Upload pattern** — clients call `POST /api/v1/upload/presign` to receive a
@@ -103,9 +103,20 @@ return it for that reason.
 
 An object within the size ceiling that makes the scanner give up part-way — an archive nested too
 deep, with too many entries, or expanding past the scan limit (`Heuristics.Limits.Exceeded.*`) — is
-rejected and deleted like an infected one. A scan that runs out of time (`MaxScanTime`) is not a
-verdict: the job fails and is retried. Keep `MALWARE_SCANNER_MAX_BYTES` at or below clamd's
+rejected and deleted like an infected one. Keep `MALWARE_SCANNER_MAX_BYTES` at or below clamd's
 `MaxFileSize` and `MaxScanSize`, or a plain file between the two limits is rejected too.
+
+A scan that runs out of time (`MaxScanTime`) is not a verdict: the job fails and is retried. When
+the job's last attempt runs out of time too, the object is rejected with the failure reason
+`Malware scan ran out of time on the last attempt` and deleted, rather than scanned again every
+minute until `STORED_FILE_VERIFYING_STALE_HOURS` expires. The queue counts attempts whatever made
+the earlier ones fail, and a job the scheduler re-drives after they are spent is on its last
+attempt every time. Only clamd's own `MaxScanTime` reply counts. A scanner or storage outage — a
+refused connection, or one that stays silent past `MALWARE_SCANNER_TIMEOUT_MS` — is not a scan
+timeout: the job keeps failing and the scheduler keeps re-driving it, as before. clamd must
+therefore answer before the worker stops waiting: keep `MaxScanTime` a few seconds below
+`MALWARE_SCANNER_TIMEOUT_MS` (the overlay sets 25 s against the 30 s default) and raise the two
+together.
 
 **Which backend to run.** The stack bundles Garage. The adapter is plain S3, so you can point `STORAGE_ENDPOINT` at another backend.
 The backend must implement the three operations that the upload flow uses.
@@ -198,7 +209,19 @@ because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 | `AUTH_RATE_LIMIT_FAIL_OPEN`         | `false`    | No       | Allow credential requests when account-limit Redis is unavailable; default fails closed                           |
 | `HTTP_BODY_LIMIT_BYTES`             | `1048576`  | No       | Max raw JSON request body size (1 MB default)                                                                     |
 | `UPLOAD_MAX_FILE_BYTES`             | `10485760` | No       | Max multipart file size (10 MB default); pinned in S3 presigned-POST policy                                       |
+| `UPLOAD_SPOOL_DIR`                  | _(unset)_  | No       | Absolute directory multipart uploads are spooled to; unset uses the OS temp directory (see below)                 |
 | `HTTP_MAX_EVENT_LOOP_DELAY_MS`      | `1000`     | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503                                      |
+
+**Upload spool.** The api writes each multipart file to disk before streaming it to storage and
+keeps it until the response ends, so the spool must hold `UPLOAD_MAX_FILE_BYTES` ×
+`UPLOAD_MAX_FILES` (10) for every upload an api process admits at once
+(`UPLOAD_MAX_CONCURRENT_REQUESTS`, 4): 400 MiB with the defaults, per replica. `compose.prod.yml`
+mounts the `upload_spool` volume at `UPLOAD_SPOOL_DIR` for this, because the 64 MiB `/tmp` tmpfs
+there is smaller than one batch and counts against the container memory limit. A spool with no
+space left answers `503` with `Retry-After` instead of failing the request with a `500`. The
+directory must exist and be writable by the api process. Files a crashed process left behind are
+removed, when the next upload arrives, once they are older than twice `UPLOAD_REQUEST_TIMEOUT_MS`;
+that sweep runs only when `UPLOAD_SPOOL_DIR` is set.
 
 ## Resilience & Idempotency
 

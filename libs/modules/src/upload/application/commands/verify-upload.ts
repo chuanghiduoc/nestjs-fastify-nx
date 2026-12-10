@@ -1,6 +1,7 @@
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { isDomainException } from '@nestjs-fastify-nx/core';
+import { DomainException, isDomainException } from '@nestjs-fastify-nx/core';
+import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { MALWARE_SCAN_OUTCOME, STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
 import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
 import {
@@ -24,12 +25,25 @@ export class VerifyUploadCommand extends Command<VerifyUploadOutcome> {
     readonly declaredContentType: string,
     readonly bucket: string,
     readonly correlationId?: string,
+    readonly finalAttempt = false,
   ) {
     super();
   }
 }
 
 const SCAN_INCOMPLETE_REASON = 'Malware scan could not inspect the whole object';
+const SCAN_TIMED_OUT_REASON = 'Malware scan ran out of time on the last attempt';
+
+function scanTimedOut(): DomainException {
+  return new DomainException({
+    kind: 'unavailable',
+    code: ERROR_CODES.SERVICE_UNAVAILABLE,
+    title: I18N_KEYS.common.service_unavailable,
+    violations: [
+      { path: 'key', code: 'malware_scan_timed_out', message: 'Malware scanner ran out of time' },
+    ],
+  });
+}
 
 @CommandHandler(VerifyUploadCommand)
 export class VerifyUploadHandler implements ICommandHandler<
@@ -46,7 +60,7 @@ export class VerifyUploadHandler implements ICommandHandler<
   ) {}
 
   async execute(command: VerifyUploadCommand): Promise<VerifyUploadOutcome> {
-    const { key, declaredContentType, bucket, correlationId } = command;
+    const { key, declaredContentType, bucket, correlationId, finalAttempt } = command;
 
     try {
       await readHeadAndAssertMagicBytes(
@@ -90,6 +104,15 @@ export class VerifyUploadHandler implements ICommandHandler<
         'upload-verification: scanner gave up inside the object — rejected and deleted',
       );
       return this.reject(key, bucket, SCAN_INCOMPLETE_REASON);
+    }
+
+    if (verdict === 'timed_out') {
+      if (!finalAttempt) throw scanTimedOut();
+      this.logger.warn(
+        { key, declaredContentType, correlationId },
+        'upload-verification: scan ran out of time on the last attempt — rejected and deleted',
+      );
+      return this.reject(key, bucket, SCAN_TIMED_OUT_REASON);
     }
 
     // ClamAV cannot scan past its own 2 GiB per-file ceiling. The object is published anyway, but
