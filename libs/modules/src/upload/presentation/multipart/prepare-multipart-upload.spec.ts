@@ -61,7 +61,7 @@ async function holdUpload(
   server: Awaited<ReturnType<typeof app>>,
   userId: string,
   body: Buffer,
-): Promise<{ finish: () => Promise<number> }> {
+): Promise<{ finish: () => Promise<number>; cancel: () => void }> {
   await server.listen({ port: 0, host: '127.0.0.1' });
   const { port } = server.server.address() as AddressInfo;
   const outgoing = httpRequest({
@@ -83,6 +83,10 @@ async function holdUpload(
     finish: () => {
       outgoing.end(body.subarray(40));
       return status;
+    },
+    cancel: () => {
+      status.catch(() => undefined);
+      outgoing.destroy();
     },
   };
 }
@@ -186,19 +190,22 @@ describe('prepareMultipartUploads', () => {
       markEntered = resolve;
     });
     const server = await app(() => markEntered());
+    let first: Awaited<ReturnType<typeof holdUpload>> | undefined;
     const body = payload('sample', [PNG]);
     const upload = (userId: string) =>
       server.inject({ method: 'POST', url: '/', headers: uploadHeaders(userId), payload: body });
     try {
-      const first = await holdUpload(server, 'alice', body);
+      first = await holdUpload(server, 'alice', body);
       await entered;
       const blocked = await upload('alice');
       expect(blocked.statusCode).toBe(429);
       expect(blocked.headers['retry-after']).toBe('1');
       expect((await upload('bob')).statusCode).toBe(200);
       expect(await first.finish()).toBe(200);
+      first = undefined;
       expect((await upload('alice')).statusCode).toBe(200);
     } finally {
+      first?.cancel();
       await server.close();
     }
   });
@@ -211,9 +218,10 @@ describe('prepareMultipartUploads', () => {
       markEntered = resolve;
     });
     const server = await app(() => markEntered());
+    let first: Awaited<ReturnType<typeof holdUpload>> | undefined;
     const body = payload('sample', [PNG]);
     try {
-      const first = await holdUpload(server, 'alice', body);
+      first = await holdUpload(server, 'alice', body);
       await entered;
       const blocked = await server.inject({
         method: 'POST',
@@ -223,7 +231,9 @@ describe('prepareMultipartUploads', () => {
       });
       expect(blocked.statusCode).toBe(429);
       expect(await first.finish()).toBe(200);
+      first = undefined;
     } finally {
+      first?.cancel();
       await server.close();
     }
   });
