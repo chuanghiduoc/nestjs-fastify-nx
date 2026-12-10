@@ -250,6 +250,8 @@ safe because command handlers roll back their transaction on error.
 
 > **Prod TLS rule.** In production the env validator requires TLS (`MAIL_IGNORE_TLS=false` **and** one of `MAIL_SECURE`/`MAIL_REQUIRE_TLS`) **only when `MAIL_USER` is set** — the rule protects SMTP credentials, and a no-auth relay (e.g. a local Mailpit in the prod-parity smoke) sends nothing secret in plaintext. Set real credentials + TLS for any production SMTP that authenticates.
 
+> **Unreachable SMTP.** The worker gives each SMTP session 10 seconds to get through the DNS lookup, the TCP connect, the greeting and the STARTTLS upgrade; a relay that needs longer fails the attempt and the job retries through the queue. Startup does not wait for SMTP: the transport is verified in the background and a failure is logged as `SMTP transport verification failed`, so an unreachable relay cannot keep the worker, and the upload scanning it also runs, from starting.
+
 ## Seeding
 
 | Variable                   | Default | Required     | Description                                                                        |
