@@ -1,15 +1,8 @@
-# PR CI runs `nx affected`, which only re-checks projects touched by the diff — a
-# pre-existing lint/type/boundary violation in an untouched project can sit red in
-# the editor while PR checks stay green. This job runs the SAME checks across the
-# WHOLE workspace on a nightly schedule and on every push to main, so drift in
-# untouched code is caught without slowing down PRs.
 name: full-check
 
 on:
   schedule:
-    - cron: '0 2 * * *' # 02:00 UTC daily
-  push:
-    branches: [main]
+    - cron: '0 2 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -20,24 +13,42 @@ permissions:
   contents: read
 
 jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dep-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --recursive
+            --lockfile=./pnpm-lock.yaml
+
   full-check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # SHA-pinned like every other workflow here: a moving tag lets an upstream compromise run
-      # with this job's token without any change landing in the repo.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          # Pinned to match package.json `packageManager` and the Dockerfiles.
           version: 11.14.0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
-          # Matches package.json engines (>=24), the Dockerfile base, and the other workflows.
-          # `engine-strict` is off, so a mismatch here does not fail — it just quietly validates the
-          # whole workspace against a Node major the project does not ship on.
           node-version: 24
           cache: pnpm
 
