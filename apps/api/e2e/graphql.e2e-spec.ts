@@ -1,8 +1,14 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll, beforeEach } from 'vitest';
+import { Redis } from 'ioredis';
 import request from 'supertest';
 import { GRAPHQL_PATH } from '../src/common/http/global-prefix';
-import { GRAPHQL_MAX_QUERY_DEPTH } from '../src/graphql/graphql.module';
-import { createTestApp, cookieHeaderFromSetCookies, type TestAppContext } from './test-app';
+import { GRAPHQL_MAX_QUERY_ALIASES, GRAPHQL_MAX_QUERY_DEPTH } from '../src/graphql/graphql.module';
+import {
+  createTestApp,
+  cookieHeaderFromSetCookies,
+  resetRateLimitBudget,
+  type TestAppContext,
+} from './test-app';
 
 const REQUEST_ID_FORMAT = /^[a-f0-9]{32}$/;
 
@@ -15,10 +21,20 @@ describe('GraphQL E2E', () => {
   let ctx: TestAppContext;
   let cookie: string;
   let userEmail: string;
+  let throttlerRedis: Redis;
 
   beforeAll(async () => {
     ctx = await createTestApp();
+    throttlerRedis = new Redis({
+      host: process.env['E2E_REDIS_HOST'],
+      port: Number(process.env['E2E_REDIS_PORT']),
+      db: 1,
+    });
   }, 60_000);
+
+  afterAll(async () => {
+    await throttlerRedis?.quit();
+  });
 
   beforeEach(async () => {
     await ctx.cleaner.truncateAll();
@@ -54,6 +70,36 @@ describe('GraphQL E2E', () => {
 
     expect(res.body.data).toBeNull();
     expect(res.body.errors[0].message).toMatch(/exceeds the query depth limit/i);
+  });
+
+  it('refuses an alias flood before any guard or resolver runs', async () => {
+    const aliases = Array.from(
+      { length: GRAPHQL_MAX_QUERY_ALIASES + 1 },
+      (_, index) => `a${index}: me { id }`,
+    ).join(' ');
+    await resetRateLimitBudget();
+
+    const res = await request(ctx.app.getHttpServer())
+      .post(GRAPHQL_PATH)
+      .send({ query: `{ ${aliases} }` })
+      .expect(400);
+
+    expect(res.body.data).toBeNull();
+    expect(res.body.errors).toHaveLength(1);
+    expect(res.body.errors[0].message).toBe(
+      `Query uses more than ${GRAPHQL_MAX_QUERY_ALIASES} aliases.`,
+    );
+    expect(await throttlerRedis.dbsize()).toBe(0);
+  });
+
+  it('lets a query within the limits reach the guards', async () => {
+    await resetRateLimitBudget();
+
+    await request(ctx.app.getHttpServer())
+      .post(GRAPHQL_PATH)
+      .send({ query: '{ first: me { id } second: me { id } }' });
+
+    expect(await throttlerRedis.dbsize()).toBeGreaterThan(0);
   });
 
   it('resolves `me` for a signed-in user and stamps the request id', async () => {

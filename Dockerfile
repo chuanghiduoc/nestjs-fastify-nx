@@ -24,7 +24,7 @@ RUN apk upgrade --no-cache \
               /opt/yarn-* \
     && addgroup --system --gid 1001 appgroup \
     && adduser --system --uid 1001 --ingroup appgroup appuser \
-    && install -d -o appuser -g appgroup -m 0750 /var/lib/app/storage
+    && install -d -o appuser -g appgroup -m 0750 /var/lib/app/storage /var/lib/app/upload-spool
 WORKDIR /app
 USER appuser
 STOPSIGNAL SIGTERM

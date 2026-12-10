@@ -26,9 +26,9 @@ x-app-security: &app-security
   cap_drop:
     - ALL
   tmpfs:
-    # /tmp is read-only otherwise; worker/scheduler write liveness probes here,
-    # api uses it for fastify multipart upload spool. noexec/nosuid blocks
-    # arbitrary execution if an attacker writes a binary into the writable mount.
+    # /tmp is read-only otherwise; worker/scheduler write liveness probes here.
+    # noexec/nosuid blocks arbitrary execution if an attacker writes a binary
+    # into the writable mount.
     - /tmp:rw,noexec,nosuid,size=64m
   ulimits:
     nofile:
@@ -219,6 +219,9 @@ services:
       REDIS_QUEUE_PORT: '6380'
       # Durable, crash-safe domain events (required in production — enforced by env validation).
       EVENT_PUBLISHER_DRIVER: outbox
+      UPLOAD_SPOOL_DIR: /var/lib/app/upload-spool
+    volumes:
+      - upload_spool:/var/lib/app/upload-spool
     # Loopback by default — not internet-facing. Set API_BIND_HOST=0.0.0.0 for
     # direct exposure, but Docker's port publishing BYPASSES ufw/firewalld; gate
     # it with a cloud security group or a DOCKER-USER rule, not the host firewall.
@@ -385,3 +388,6 @@ services:
       redis-queue:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  upload_spool:

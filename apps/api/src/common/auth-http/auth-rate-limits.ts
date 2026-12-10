@@ -108,8 +108,7 @@ export async function registerAuthRateLimits(
     // transient Redis reconnect would otherwise 500 every /api/auth/* call. The account bucket below
     // still guards credential paths.
     skipOnError: true,
-    // preHandler (not onRequest) so req.body is parsed before keyGenerator reads the email field.
-    hook: 'preHandler',
+    hook: 'onRequest',
     max: authRateLimitMax,
     timeWindow: authRateLimitWindowMs,
     keyGenerator: keyByClientNetwork,
@@ -181,7 +180,12 @@ export async function registerAuthRateLimits(
       return sendProblem(req, reply, {
         status: HttpStatus.TOO_MANY_REQUESTS,
         detail: `Rate limit exceeded. Try again in ${retryAfter} seconds.`,
-        headers: { 'retry-after': String(retryAfter) },
+        headers: {
+          'retry-after': String(retryAfter),
+          'x-ratelimit-limit': String(authRateLimitMax),
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(retryAfter),
+        },
         extra: { retryAfter },
       });
     } catch (err) {

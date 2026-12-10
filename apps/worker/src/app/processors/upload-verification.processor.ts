@@ -37,9 +37,10 @@ export class UploadVerificationProcessor extends WorkerHost implements OnApplica
 
   async process(job: Job<UploadVerificationRequest>): Promise<void> {
     const { key, declaredContentType, bucket, correlationId } = job.data;
+    const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
 
     await this.commandBus.execute(
-      new VerifyUploadCommand(key, declaredContentType, bucket, correlationId),
+      new VerifyUploadCommand(key, declaredContentType, bucket, correlationId, finalAttempt),
     );
   }
 }

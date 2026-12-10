@@ -117,6 +117,13 @@ It provisions separate database roles after migrations and gives each process
 its own env file, preventing the API, worker, scheduler, and migration
 containers from inheriting one shared secret set.
 
+The app containers run with a read-only root filesystem and a 64 MiB `/tmp` tmpfs, which is
+smaller than one upload batch. The api therefore spools multipart uploads to the `upload_spool`
+named volume, mounted at `UPLOAD_SPOOL_DIR=/var/lib/app/upload-spool`. The volume has no size limit
+of its own: it lives on the Docker data disk, so keep 400 MiB free per api replica with the default
+limits (the formula is under **Upload spool** in [Environment Variables](environment.md)). Nothing
+in it outlives a request, so it needs no backup. On Swarm the volume is local to each node.
+
 ### One image, three processes
 
 `api`, `worker` and `scheduler` already shared one merged `node_modules` layer,
@@ -209,6 +216,13 @@ but budget for it: the scanner alone measured 977 MiB idle, so lite plus scannin
 1.6 GiB before any upload traffic. On a 1 GiB host, either add memory or run clamd on another
 machine instead of adding the overlay: set `MALWARE_SCANNER_ENABLED=true` in `.env.api` and
 `.env.worker`, and `MALWARE_SCANNER_HOST`/`MALWARE_SCANNER_PORT` in `.env.worker`.
+
+The overlay sets clamd's `MaxScanTime` to 25 s, below the worker's `MALWARE_SCANNER_TIMEOUT_MS`
+(30 s by default), so that clamd reports a scan that ran out of time before the worker stops
+waiting. That report is what ends in a rejection once the job's attempts are spent; a connection
+that merely goes silent is treated as an outage and retried. If you raise
+`MALWARE_SCANNER_TIMEOUT_MS`, raise `CLAMD_CONF_MaxScanTime` with it and keep it a few seconds
+lower.
 
 With scanning off, `POST /upload/confirm` and `POST /upload` validate magic bytes inline and
 return `READY` with a download URL in the same response, so clients need no status polling. For

@@ -10,6 +10,8 @@ export const REDIS_DB = {
   IDEMPOTENCY: 5,
 } as const;
 
+export const API_REDIS_REPLY_TIMEOUT_MS = 1_000;
+
 interface ApiRedisConfig {
   readonly host: string;
   readonly port: number;
@@ -25,6 +27,9 @@ export function createApiRedis(config: ApiRedisConfig, db: number): Redis {
     maxRetriesPerRequest: 1,
     retryStrategy: redisReconnectStrategy,
     enableOfflineQueue: false,
+    commandTimeout: API_REDIS_REPLY_TIMEOUT_MS,
+    socketTimeout: API_REDIS_REPLY_TIMEOUT_MS,
+    autoResendUnfulfilledCommands: false,
   });
 }
 

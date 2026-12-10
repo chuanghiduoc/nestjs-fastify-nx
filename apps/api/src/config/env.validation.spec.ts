@@ -68,6 +68,23 @@ describe('validateConfig', () => {
     },
   );
 
+  it('leaves UPLOAD_SPOOL_DIR unset by default and accepts an absolute path', () => {
+    expect(validateConfig(baseDevEnv).UPLOAD_SPOOL_DIR).toBeUndefined();
+    expect(
+      validateConfig({ ...baseDevEnv, UPLOAD_SPOOL_DIR: '' }).UPLOAD_SPOOL_DIR,
+    ).toBeUndefined();
+    expect(
+      validateConfig({ ...baseDevEnv, UPLOAD_SPOOL_DIR: ' /var/lib/app/upload-spool ' })
+        .UPLOAD_SPOOL_DIR,
+    ).toBe('/var/lib/app/upload-spool');
+  });
+
+  it('rejects a relative UPLOAD_SPOOL_DIR that would resolve against the working directory', () => {
+    expect(() => validateConfig({ ...baseDevEnv, UPLOAD_SPOOL_DIR: 'upload-spool' })).toThrow(
+      'UPLOAD_SPOOL_DIR must be an absolute path',
+    );
+  });
+
   it('parses CORS_ORIGINS into string array', () => {
     const result = validateConfig({
       ...baseDevEnv,
