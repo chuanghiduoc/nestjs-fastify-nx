@@ -6,7 +6,7 @@ How this codebase gets split into separately deployed services — and why it is
 
 | Property              | State                                                                                                                  |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Deployable units      | 4 (`api`, `worker`, `scheduler`, `migration`), each with its own Docker target and pruned `package.json`               |
+| Deployable units      | 4 (`api`, `worker`, `scheduler`, `migration`); one `app` image runs the first three, `migration` has its own image     |
 | Bounded contexts      | 9 (`users`, `audit-log`, `upload`, `organizations`, `api-keys`, `notifications`, `feature-flags`, `terms`, `sessions`) |
 | Cross-context imports | Blocked — `libs-groups/no-cross-context-imports`; only a declared edge may import another context's `contract`         |
 | Table ownership       | Enforced by `libs-groups/prisma-table-ownership`: one owner per table, plus named grants for the known exceptions      |
@@ -69,7 +69,7 @@ Cheapest step, fully reversible.
 pnpm gen:app <name>                     # new deployable
 # project.json: tags ["scope:<name>", "type:app"]
 # eslint.config.mjs: allow-list for scope:<name>
-# Dockerfile: new target; docker/compose.*.yml: new service
+# docker/compose.*.yml: new service on the app image (command: dist/apps/<name>/main.js)
 ```
 
 The new app imports the same `libs/modules/src/*` and `libs/infra/src/*`. Webpack's `generatePackageJson`

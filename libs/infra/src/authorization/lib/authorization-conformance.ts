@@ -35,7 +35,7 @@ function userPrincipal(userId: string, organizationId: string): Principal {
 
 /**
  * One behavioural suite every AuthorizationPort implementation must pass. A new engine is "done"
- * when it is green here — that is the guarantee ADR-0002 makes about swapping engines.
+ * when it is green here.
  */
 export function describeAuthorizationConformance(harness: ConformanceHarness): void {
   describe(`AuthorizationPort conformance — ${harness.name}`, () => {

@@ -153,92 +153,17 @@ the integration lane).
 5. **Wire into AppModule**: add `ProductsModule` to `apps/api/src/app/app.module.ts`
 6. **Run tests**: `pnpm nx test modules`
 
-## Example: Domain Entity with Business Rules
+## Entities and controllers
 
-Throw `DomainException` (from `@nestjs-fastify-nx/core`) for domain violations — the global
-filter renders them as RFC 9457 Problem Details so the frontend handles schema and business failures
-through one rendering path.
+For a domain entity that throws `DomainException`, and for a controller that dispatches through
+`CommandBus` / `QueryBus` with `@ApiCommonErrors` and `@ApiPaginatedResponse`, read these sections of
+[Domain Module Anatomy](./domain-module-anatomy.md):
 
-```typescript
-import { generateId } from '@nestjs-fastify-nx/shared';
-import { DomainException } from '@nestjs-fastify-nx/core';
+- [`<ctx>.entity.ts` — aggregate roots](./domain-module-anatomy.md#ctxentityts--aggregate-roots)
+- [`<ctx>.controller.ts` — HTTP handlers](./domain-module-anatomy.md#ctxcontrollerts--http-handlers)
 
-export class Product {
-  private constructor(
-    readonly id: string,
-    readonly name: string,
-    readonly price: number,
-    readonly createdAt: Date,
-    readonly updatedAt: Date,
-  ) {}
-
-  static create(name: string, price: number): Product {
-    if (price < 0) {
-      throw new DomainException({
-        // kind defaults to 'validation' → 422; permanent defaults to true.
-        violations: [
-          {
-            path: 'price',
-            code: 'out_of_range',
-            message: 'price must be >= 0',
-            constraint: { min: 0 },
-          },
-        ],
-      });
-    }
-    return new Product(generateId(), name, price, new Date(), new Date());
-  }
-
-  static reconstitute(raw: {
-    id: string;
-    name: string;
-    price: number;
-    createdAt: Date;
-    updatedAt: Date;
-  }): Product {
-    return new Product(raw.id, raw.name, raw.price, raw.createdAt, raw.updatedAt);
-  }
-}
-```
-
-## Example: Controller Wiring
-
-Apply `@ApiCommonErrors` for the error envelope and `@ApiPaginatedResponse` when returning a list —
-both from `@nestjs-fastify-nx/contracts`.
-
-```typescript
-import { ApiCommonErrors, ApiPaginatedResponse } from '@nestjs-fastify-nx/contracts';
-import { ApiTags } from '@nestjs/swagger';
-import { CommandBus, QueryBus } from '@nestjs/cqrs';
-
-@ApiTags('products')
-@Controller('products')
-export class ProductsController {
-  // Inject the buses, never the handlers — CqrsModule.forRoot() registers handlers globally.
-  constructor(
-    private readonly queryBus: QueryBus,
-    private readonly commandBus: CommandBus,
-  ) {}
-
-  @Get()
-  @ApiPaginatedResponse(ProductResponseDto)
-  @ApiCommonErrors({ auth: true, validation: true })
-  list(@Query() query: ListProductsDto) {
-    return this.queryBus.execute(new ListProductsQuery(query.limit, query.startingAfter));
-  }
-
-  @Post()
-  @ApiCreatedResponse({ type: ProductResponseDto })
-  @ApiCommonErrors({ auth: true, validation: true, conflict: true })
-  create(@Body() dto: CreateProductDto) {
-    return this.commandBus.execute(new CreateProductCommand(dto.name, dto.price));
-  }
-}
-```
-
-`ProblemDetailsValidationPipe` is wired globally — no extra setup needed for 422 validation envelopes.
-
-**Register handlers**: add each `@QueryHandler`/`@CommandHandler` to the module's `providers` array (they do not need to be exported). The `CqrsModule.forRoot()` explorer in each runnable app (`api`, `worker`, `scheduler`) and the `codegen-app` module used for spec export discovers them across all loaded modules — no manual bus registration.
+Register each `@QueryHandler` and `@CommandHandler` in the `providers` array of the module. You do
+not need to export them. The `CqrsModule.forRoot()` explorer in each runnable app finds them.
 
 ## Testing Pattern
 

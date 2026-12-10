@@ -16,7 +16,7 @@ stay double-quoted — unquoted, Postgres folds it to lowercase and answers
 `column "event_type" does not exist`.
 
 ```sql
--- Find events that have exhausted retry attempts
+-- Find events that have exhausted retry attempts (10 is the default OUTBOX_MAX_ATTEMPTS)
 SELECT id, "eventType", "aggregateId", attempts, "createdAt", "lastError"
 FROM outbox_events
 WHERE "processedAt" IS NULL
@@ -61,7 +61,7 @@ resetting `attempts` alone still leaves the row invisible until the last-stamped
    `SELECT "nextAttemptAt" FROM outbox_events WHERE id = …` before resetting anything.
 4. Monitor `"processedAt"` population over the next minute.
 
-**Escalation:** If events are still stuck after reset, check `OUTBOX_TX_TIMEOUT_MS` (default 30 s) — a too-short timeout causes P2028 rollback loops. Increase and redeploy.
+**Escalation:** If events are still stuck after the reset, read the scheduler logs for `Outbox dispatch` errors. `OUTBOX_DISPATCH_TIMEOUT_MS` (default 30 s) bounds each listener dispatch. `OUTBOX_TX_TIMEOUT_MS` (default 30 s) bounds only the claim transaction. If the claim times out (Prisma `P2028`), reduce `OUTBOX_BATCH_SIZE` or increase `OUTBOX_TX_TIMEOUT_MS`, then redeploy.
 
 ---
 
@@ -271,7 +271,7 @@ docker compose exec postgres psql -U postgres -d nestjs_db
 DELETE FROM _prisma_migrations WHERE migration_name = '20260516_failing_migration';
 ```
 
-5. Fix the migration file, commit, redeploy.
+5. Fix the failed migration file, commit, and redeploy. A migration that failed did not apply, so you can edit it. Never edit a migration that applied successfully: write a new migration instead (see 5a).
 
 **Prevention:**
 
@@ -281,30 +281,33 @@ DELETE FROM _prisma_migrations WHERE migration_name = '20260516_failing_migratio
 
 **Escalation:** If the schema is in an unknown state and the DB cannot be brought back online, restore the backup taken before the migration run with `./scripts/pg-backup.sh restore <dump-file>`. This assumes such a backup exists — the repo ships the script but does NOT schedule it; if your deployment has no pre-migration backup, there is nothing to restore from, so wire the backup into your rollout before relying on this step. Engage the DBA team and document the incident timeline.
 
-### 5a. Migration "drift detected" after pulling boilerplate updates
+### 5a. Checksum drift on an applied migration
 
-**Symptom:** `prisma migrate deploy` aborts with `P3017 / drift detected` immediately after pulling a new release. The `_prisma_migrations` checksum for `20260501000000_init` no longer matches the on-disk migration file.
+**Symptom:** `prisma migrate deploy` or `prisma migrate status` reports that an applied migration was modified. The checksum in `_prisma_migrations` does not match the `migration.sql` file on disk.
 
-**Root cause:** This boilerplate occasionally extends the `init` migration (e.g. squashing follow-up PR migrations into it) to keep first-boot deployments clean. Forks that already applied the previous shape of `init` will detect the checksum drift and refuse to proceed. The DB schema is fine — only the recorded checksum is stale.
+**Root cause:** Someone edited a migration after a database applied it. The migration policy forbids this: every schema change is a new migration, and `20260501000000_init` is the frozen baseline.
 
 **Diagnostic:**
 
 ```bash
-# Confirm the only drifted migration is the init folder
+# Show the recorded checksums
 docker compose exec postgres psql -U postgres -d nestjs_db \
-  -c "SELECT migration_name, checksum FROM _prisma_migrations
-      WHERE migration_name = '20260501000000_init';"
+  -c "SELECT migration_name, checksum FROM _prisma_migrations ORDER BY started_at;"
+
+# Compute the checksum of the file on disk (Prisma stores the SHA-256 hex digest)
+sha256sum prisma/migrations/<migration_name>/migration.sql | cut -d ' ' -f 1
 ```
 
-Prisma stores the SHA-256 hex digest of the bytes of `migration.sql` in the `checksum` column. Compute the digest of the file in a checkout of the deployed commit, and compare it with the recorded value:
+**Action:**
 
-```bash
-sha256sum prisma/migrations/20260501000000_init/migration.sql | cut -d ' ' -f 1
-```
+1. Restore the edited `migration.sql` to the content of the release that the database applied.
+2. Move the intended change into a new migration: `pnpm db:migrate --name <slug>`.
+3. Re-run deploy: `docker compose run --rm migration`.
 
-Then run `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. If it prints an empty migration, the tables, columns, indexes and constraints are identical.
+**Legacy forks only.** Before the baseline was frozen, the project changed `init` in place. A fork that deployed an older `init` can show drift on `20260501000000_init` even though nobody in the fork edited it. In that case only:
 
-`prisma migrate diff` does not compare functions or triggers. The `init` migration also creates functions and triggers (the outbox triggers and the member role integrity triggers). Compare them separately. Run this query on the live database, and on a scratch database that applied the new `init`:
+1. Run `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. If it prints an empty migration, the tables, columns, indexes and constraints match.
+2. Compare functions and triggers separately, because `prisma migrate diff` does not compare them. Run this query on the live database and on a scratch database that applied the current `init`:
 
 ```sql
 SELECT 'function' AS kind, p.proname AS name
@@ -317,48 +320,41 @@ SELECT 'trigger', t.tgname
 ORDER BY 1, 2;
 ```
 
-If the live database has fewer rows, run the missing `CREATE OR REPLACE FUNCTION` and `CREATE TRIGGER` statements from the new `migration.sql` before you update the checksum. A checksum update does not run any DDL.
-
-**Action (only when the schema, the functions and the triggers match — verify with `prisma migrate status` first):**
+3. If the live database has fewer rows, run the missing `CREATE OR REPLACE FUNCTION` and `CREATE TRIGGER` statements from the current `migration.sql`. A checksum update does not run DDL.
+4. When the schema, the functions and the triggers match, store the new checksum:
 
 ```bash
-# Recompute and store the current checksum without re-applying DDL
 docker compose exec postgres psql -U postgres -d nestjs_db <<'SQL'
 UPDATE _prisma_migrations
-   SET checksum = '<the 64-character digest printed by the sha256sum command above>'
+   SET checksum = '<the 64-character digest printed by sha256sum>'
  WHERE migration_name = '20260501000000_init';
 SQL
-
-# Re-run deploy — drift should clear, subsequent migrations apply normally.
 docker compose run --rm migration
 ```
 
-Faster alternative for staging / sandbox: `prisma migrate resolve --applied 20260501000000_init` (requires Prisma CLI access). Production should prefer the explicit UPDATE so the change is reviewable.
-
-**Escalation:** If `prisma migrate diff` shows ACTUAL schema differences (not just metadata), treat as a real migration mismatch — restore a pre-change backup (`./scripts/pg-backup.sh restore <dump-file>`) or manually apply the missing DDL before resolving the checksum. Never resolve drift on a DB whose schema you have not personally verified.
+**Escalation:** If `prisma migrate diff` shows real schema differences, do not update the checksum. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first. Never resolve drift on a database whose schema you did not verify.
 
 ---
 
-### 5b. "Applied migration missing from local directory" after a squash
+### 5b. "Applied migration missing from local directory"
 
-**Symptom:** `prisma migrate deploy`/`dev` reports a migration that is recorded in `_prisma_migrations` but no longer exists on disk (e.g. a follow-up migration was folded into `20260501000000_init` and its folder removed to keep the boilerplate at a single init migration).
+**Symptom:** `prisma migrate deploy` or `prisma migrate dev` reports a migration that `_prisma_migrations` records but that does not exist on disk.
 
-**Root cause:** The folded DDL now lives inside `init`, and a fork that already applied the standalone follow-up migration has a phantom ledger row pointing at a deleted folder. The DB schema is correct — the squashed DDL is already present — only the ledger references a file that is gone.
+**Root cause:** Someone deleted or renamed an applied migration folder. Do not do this: keep every applied migration folder. A legacy fork can also see this for a follow-up migration that the project folded into `init` before the baseline was frozen.
 
-**Action (dev / sandbox):** `prisma migrate reset` rebuilds the DB from the single init migration (drops data — dev only).
+**Action:**
 
-**Action (preserve data — verify schema first with `prisma migrate status`):**
+1. If the folder was deleted or renamed in your branch, restore it.
+2. On a dev or sandbox database only, `prisma migrate reset` rebuilds the database. It deletes all data.
+3. Legacy forks only: confirm that the live database already contains the DDL of the missing migration. Run `prisma migrate diff --from-config-datasource --to-migrations prisma/migrations --script`. An empty output means that they match. Then delete the ledger row and re-run deploy:
 
 ```bash
-# Drop the phantom ledger row; its DDL is already applied and now lives inside init.
 docker compose exec postgres psql -U postgres -d nestjs_db \
-  -c "DELETE FROM _prisma_migrations WHERE migration_name = '20260601000000_indexes_hardening';"
-
-# Re-run deploy — the ledger now matches the on-disk single init migration.
+  -c "DELETE FROM _prisma_migrations WHERE migration_name = '<missing_migration_name>';"
 docker compose run --rm migration
 ```
 
-**Escalation:** Only delete a ledger row after confirming the folded DDL is genuinely present in the live database — `prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-migrations prisma/migrations` diffs the live DB against the on-disk migrations; an empty diff means they match. Never drop a ledger row on a DB whose schema you have not verified.
+**Escalation:** Do not delete a ledger row until you have verified the live schema.
 
 ---
 

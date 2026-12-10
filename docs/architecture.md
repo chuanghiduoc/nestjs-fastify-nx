@@ -16,7 +16,7 @@ nestjs-fastify-nx/
 │   │       ├── audit-log/       # event listener writes rows; RLS-bound read API
 │   │       ├── upload/          # multipart handler, file processing
 │   │       ├── organizations/   # custom roles, teams, invitations, current org
-│   │       ├── api-keys/        # machine credentials (ADR-0007)
+│   │       ├── api-keys/        # machine credentials
 │   │       ├── notifications/   # in-app notifications fed by domain events
 │   │       ├── feature-flags/   # per-organization flags, deterministic rollout
 │   │       ├── terms/           # legal documents + per-user acceptance
@@ -121,37 +121,12 @@ whole group is one Nx project (`modules`, tag `scope:modules`) and one workspace
 package whose `exports` map resolves `@nestjs-fastify-nx/modules/<ctx>` to the
 folder's `index.ts`. Two tiers share that folder shape:
 
-**Leaf** (default) — flat folder, DDD layers as file roles:
-
-```
-libs/modules/src/<context>/                # flat folder
-  <context>.entity.ts                      # aggregate root (when invariants demand it)
-  <context>-repository.port.ts             # repository port + DI token
-  create-<context>.ts                      # colocated: Command + @CommandHandler
-  list-<context>.ts                        # colocated: Query + @QueryHandler
-  <context>.controller.ts                  # HTTP surface (buses only, never handlers)
-  <context>.dto.ts                         # presentation DTOs (class-validator; @ApiProperty replies)
-  prisma-<context>.repository.ts           # Prisma adapter + colocated .integration.spec.ts
-  <context>.module.ts                      # wiring: port→adapter, handlers, controller
-  index.ts                                 # public barrel — commands/queries + result types, never handlers
-```
-
-**Engine** (promoted) — same context folder, which **may** grow DDD subfolders.
-Nothing requires the full set: a context keeps only the folders it needs
-(`upload` has `application/ports/` + `infrastructure/dispatchers/` +
-`presentation/multipart/`, `users` has `domain/value-objects/`, several engines
-ship no `application/dto/`). Command/query files stay colocated and specs stay
-next to sources:
-
-```
-libs/modules/src/<context>/
-  domain/{entities,value-objects,ports}/                # optional
-  application/{commands,queries,listeners,ports,dto}/   # optional
-  infrastructure/{repositories,dispatchers}/            # optional
-  presentation/{controllers,dto}/                       # optional, context subfolders allowed
-  testing/                                              # optional
-  <context>.module.ts  <context>-listeners.module.ts (optional)  index.ts    # context root
-```
+A context starts as a **leaf**: a flat folder where each DDD layer is a file role (entity, repository
+port, one colocated command or query file per operation, controller, DTO, Prisma adapter, module,
+barrel). A context that grows real invariants or listeners is promoted to an **engine**: the same
+folder grows only the DDD subfolders it needs (`domain/`, `application/`, `infrastructure/`,
+`presentation/`, `testing/`). Command and query files stay colocated, and specs stay next to their
+sources.
 
 **New to the codebase?** [`domain-module-anatomy.md`](./domain-module-anatomy.md)
 walks through every file role one-by-one — what it is, why it exists, when you
@@ -265,13 +240,15 @@ cookie issuance. The full endpoint catalogue is published at
 
 ```
 POST /api/auth/sign-up/email → Better Auth
-  → creates User row + Session row (via Prisma direct INSERT)
-  → Postgres trigger fires on user table
-    → writes UserRegistered event row to outbox_events (same schema transaction)
-    → EventBusService.publish() (in-process, EVENT_PUBLISHER_DRIVER=inprocess default)
-    → UserRegisteredListener dispatches EMAIL_NOTIFICATION job to BullMQ
-    → worker process consumes job, sends welcome email
+  → creates the User row
+    → Postgres trigger writes users.registered to outbox_events (same transaction)
+  → session policy dispatches EnsurePersonalOrganizationCommand (personal workspace + owner)
+  → creates the Session row with activeOrganizationId
   → sets `better-auth.session_token` cookie
+later, in the scheduler:
+  → OutboxRelayService claims the row and publishes it
+    → UserRegisteredListener enqueues an EMAIL_NOTIFICATION job
+    → worker process consumes the job and sends the welcome email
 
 POST /api/auth/sign-in/email → Better Auth
   → verifies password, rotates session, sets cookie
@@ -327,7 +304,7 @@ sequenceDiagram
     BA->>PG: INSERT User + Session
     PG-->>OB: trigger writes UserRegistered (same tx)
     BA-->>U: 200 · Set-Cookie better-auth.session_token
-    OB->>Q: UserRegisteredListener enqueues EMAIL_NOTIFICATION
+    OB-->>Q: relay publishes, UserRegisteredListener enqueues EMAIL_NOTIFICATION
     Q->>W: deliver job
     W->>U: welcome email (SMTP)
 
@@ -581,32 +558,37 @@ Controllers wire the contract through three decorators from
 
 ## Eventing
 
-Event flow is **transactional**:
+Domain events are durable. The outbox table `outbox_events` holds every event, and the
+`OutboxRelayService` in the scheduler delivers them at least once.
 
-1. **Domain mutation** writes aggregate change to Postgres
-2. **Postgres trigger** fires (e.g. `sql_events.users.created`) and writes event row to `outbox_events` **in the same transaction**
-3. **EventBusService.publish()** publishes event to in-process listeners immediately (not durable; DEFAULT)
-4. **Listeners** run synchronously; durable side-effects (email, audit) dispatch **BullMQ jobs** which survive process crashes
-5. **Worker process** consumes BullMQ jobs and executes side-effects (send email, write audit log)
+1. A write produces an outbox row **in the same transaction** as the state change. There are two
+   producer paths:
+   - A Postgres trigger writes the row for tables that Better Auth writes (for example
+     `users.registered` when a user row is inserted).
+   - A command handler calls `OutboxPublisher.publishAll()` inside `prisma.transaction()`.
+2. The relay claims pending rows and rebuilds each event as a plain `DomainEvent`.
+3. The relay publishes the event through `EventBusService` to the listeners in its process.
+4. A listener with a durable side effect (email, upload verification) enqueues a **BullMQ job**
+   with a deterministic job id.
+5. The **worker** process consumes the job and runs the side effect.
 
-The outbox pattern guarantees atomicity: either both the domain row and the event row commit together, or both roll back. `EVENT_PUBLISHER_DRIVER=outbox` is mandatory in production for the api and scheduler (env validation refuses to boot otherwise); the in-process driver exists only for local development and tests.
-
-Listeners are NestJS event subscribers; durable side-effects (email, audit)
-always go through BullMQ so retries and dead-letter routing are uniform.
+Either the state change and the outbox row commit together, or both roll back.
+`EVENT_PUBLISHER_DRIVER=outbox` is mandatory in production for the api and the scheduler: env
+validation refuses to boot without it. The `inprocess` driver publishes directly to in-process
+listeners. Use it only in local development and tests, because it loses events on a crash or a
+rollback.
 
 ```mermaid
 flowchart LR
     A["Domain mutation"] --> PG[("Postgres<br/>aggregate row")]
-    PG -- "trigger · same tx" --> OB[("outbox_events")]
-    OB --> EB["EventBusService.publish<br/>(in-process · default)"]
-    EB --> L["Listeners (sync)"]
+    PG -- "trigger or publishAll · same tx" --> OB[("outbox_events")]
+    OB --> RL["OutboxRelayService<br/>(scheduler · claims + publishes)"]
+    RL --> EB["EventBusService"]
+    EB --> L["Listeners"]
     L --> Q["BullMQ durable job"]
     Q --> W["worker process"]
     W --> S1["send email"]
-    W --> S2["write audit log"]
-
-    OB -. "EVENT_PUBLISHER_DRIVER=outbox" .-> RL["OutboxRelayService<br/>polls + publishes durably"]
-    RL --> EB
+    W --> S2["verify upload"]
 
     classDef store fill:#7c2d12,stroke:#9a3412,color:#fff;
     classDef proc fill:#065f46,stroke:#047857,color:#fff;
@@ -634,119 +616,9 @@ pnpm codegen:full
 
 ## Connection Pooling
 
-The app does not hard-wire a pooler — boilerplate consumers pick the option
-that matches their infra. Four options are enumerated below in order of
-operational complexity.
-
-```text
-┌──────────────────── Option A: direct (boilerplate default) ────────────────────┐
-│  api / scheduler ──────────────────────────────────▶ postgres:5432             │
-│  DATABASE_URL = postgresql://...@postgres:5432/...                             │
-│  Constraint: (API_REPLICAS + 1) × DATABASE_POOL_MAX ≤ max_connections (≈100)  │
-└────────────────────────────────────────────────────────────────────────────────┘
-
-┌──────────────────── Option B: single pgbouncer (opt-in overlay) ───────────────┐
-│  api / scheduler ──▶ pgbouncer:6432 (tx mode) ─────▶ postgres:5432            │
-│  migration ─────────────────────────────────────────▶ postgres:5432 (direct)  │
-│  DATABASE_URL = postgresql://...@pgbouncer:6432/...                            │
-│  DATABASE_DIRECT_URL = postgresql://...@postgres:5432/...                      │
-│  See: examples/pgbouncer/                                                      │
-└────────────────────────────────────────────────────────────────────────────────┘
-
-┌──────────────────── Option C: HA pgbouncer (2× + HAProxy) ────────────────────┐
-│  api / scheduler ──▶ haproxy:6432 ──┬──▶ pgbouncer-1 ──┐                     │
-│                                     └──▶ pgbouncer-2 ──┴──▶ postgres:5432    │
-│  Eliminates pooler as SPOF. HAProxy detects failure in 4-6 s (fall=3×2s).   │
-│  DATABASE_URL = postgresql://...@haproxy:6432/...                             │
-│  See: examples/pgbouncer-ha/                                                  │
-└────────────────────────────────────────────────────────────────────────────────┘
-
-┌──────────────────── Option D: managed pooler ──────────────────────────────────┐
-│  AWS RDS Proxy, GCP AlloyDB, Supabase Supavisor, Neon serverless pooler       │
-│  DATABASE_URL = pooler endpoint                                                │
-│  DATABASE_DIRECT_URL = direct RDS / instance endpoint                         │
-│  No extra compose service needed — provider manages the pooler.               │
-└────────────────────────────────────────────────────────────────────────────────┘
-```
-
-### When to add a pooler
-
-Add a pooler when:
-
-```text
-(API_REPLICAS + 1 scheduler) × DATABASE_POOL_MAX > Postgres max_connections
-```
-
-The worker contributes **zero** database connections and is excluded from this
-formula. With a default Postgres install (`max_connections=100`) and
-`DATABASE_POOL_MAX=20`, you hit the limit at 5 API replicas.
-
-### HA topology detail (Option C)
-
-When uptime SLO ≥ 99.9 %, the single pgbouncer becomes the weakest link — a
-crash takes down every API replica simultaneously. The HA overlay addresses this
-by adding a second pgbouncer instance and placing HAProxy in front of both:
-
-```text
-                   ┌──────────────────────────┐
-                   │   api  /  scheduler       │
-                   └────────────┬─────────────┘
-                                │ @haproxy:6432
-                                ▼
-                   ┌──────────────────────────┐
-                   │         HAProxy           │
-                   │  TCP mode · leastconn     │
-                   │  pgsql-aware healthcheck  │
-                   └──────┬───────────┬────────┘
-                          │           │
-               ┌──────────┘           └──────────┐
-               ▼                                  ▼
-  ┌────────────────────┐             ┌────────────────────┐
-  │    pgbouncer-1      │             │    pgbouncer-2      │
-  │  (transaction mode) │             │  (transaction mode) │
-  └──────────┬─────────┘             └──────────┬─────────┘
-             └─────────────┬─────────────────────┘
-                           ▼
-                  ┌─────────────────┐
-                  │    Postgres      │
-                  └─────────────────┘
-```
-
-Failover timing: `fall=3 × inter=2s = 6 s` to mark a backend DOWN; `rise=2 ×
-inter=2s = 4 s` to bring it back UP. Existing connections to a downed backend are
-closed; Prisma re-establishes on the next query (brief connection-setup latency
-spike expected, no data loss).
-
-HAProxy itself is the remaining SPOF in this template. For multi-host production
-deployments, run one HAProxy per app node (sidecar) or front two HAProxy containers
-with a cloud TCP load-balancer. See
-[`examples/pgbouncer-ha/README.md`](../examples/pgbouncer-ha/README.md) for options.
-
-> This overlay addresses **pooler availability only** — not Postgres availability.
-> For HA Postgres, use Patroni, Stolon, or a managed service.
-
-### How app code interacts with poolers
-
-- `DATABASE_URL` — runtime connection string for api, scheduler, worker. Points
-  at the pooler when one is configured.
-- `DATABASE_DIRECT_URL` — bypasses the pooler. Used by:
-  - `prisma.config.ts` — Prisma CLI (`migrate dev`, `generate`, `format`).
-  - `apps/migration/src/main.ts` (built into the `Dockerfile --target migration` image) — `prisma migrate deploy`.
-  - `PgBouncerHealthIndicator` — uses `DATABASE_URL` to probe the pooler; the
-    indicator is a no-op (returns `skipped`) when `DATABASE_DIRECT_URL` is unset.
-
-### Transaction-mode restrictions
-
-pgbouncer in transaction mode is **incompatible** with:
-
-- `pg_advisory_lock` / `pg_advisory_unlock` — locks are session-scoped.
-- `LISTEN` / `NOTIFY` — subscription is session-scoped.
-- `SET LOCAL` / `SET` (session parameters) — lost between statements.
-- Temporary tables — dropped when the server connection is returned.
-
-None of these are used in this codebase. The `max_prepared_statements=200`
-pgbouncer setting enables Prisma's prepared-statement cache in transaction mode
-(requires pgbouncer ≥ 1.21).
+The app does not require a pooler. The default is a direct connection to Postgres. For the
+pooler options (single pgbouncer, HA pgbouncer, managed pooler), the sizing formula and the
+transaction-mode rules, read [Deployment → Connection Pooling](./deployment.md#connection-pooling).
 
 ## Database Topology — Write/Read Split
 
@@ -790,7 +662,7 @@ flowchart TD
 | Consumer                                    | Reason                                                                                                                                                                                                  |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Better Auth (`prismaAdapter`)               | `getSession` does a read immediately after sign-in — replication lag would produce a 401. Both reads and writes must stay on the same primary connection.                                               |
-| Outbox relay (`OutboxRelayService`)         | Claim + publish + mark-processed runs inside a single interactive transaction.                                                                                                                          |
+| Outbox relay (`OutboxRelayService`)         | The claim transaction (`FOR UPDATE SKIP LOCKED`) and the mark-processed write must see the latest rows.                                                                                                 |
 | Command handlers (`prisma.transaction(fn)`) | Aggregate write + outbox row must commit atomically on the primary.                                                                                                                                     |
 | `PrismaUserRepository.findById`             | Serves `/users/me` immediately after sign-up — routing to a replica would surface a 404 on any non-zero replication lag. Point-lookup cost on primary is negligible vs. the read-your-writes guarantee. |
 | `PrismaUserRepository.findByEmail`          | Same rationale as `findById` — UK point lookup that may follow a write on the same request.                                                                                                             |

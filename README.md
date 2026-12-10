@@ -39,7 +39,6 @@
   <a href="#why-this-boilerplate">Why this boilerplate?</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="docs/getting-started.md">Documentation</a> ·
-  <a href="docs/fork-guide.md">Fork guide</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -85,7 +84,7 @@ If you've ever shipped a Node service to production, you've written this code al
 - **DDD + CQRS layout** with bounded contexts as folders in the `libs/modules` group project, infrastructure adapters as folders in the `libs/infra` group project, cross-cutting plumbing under `libs/core/*`.
 - **Better Auth (cookie sessions, scrypt hashing)** with WebSocket session reuse via a custom Socket.io adapter.
 - **Tenant self-service out of the box** — custom roles, teams, invitations, in-app notifications, feature flags with deterministic rollout, legal-terms acceptance, and session/device revocation, all behind the same permission model.
-- **API keys for machine-to-machine access** — SHA-256 digest at rest, scopes that can never exceed the issuer's own permissions, and routes that opt in explicitly ([ADR-0007](docs/adr/0007-api-key-authentication.md)).
+- **API keys for machine-to-machine access** — SHA-256 digest at rest, scopes that can never exceed the issuer's own permissions, and routes that opt in explicitly.
 - **REST (OpenAPI/Swagger) + GraphQL (Mercurius) + Socket.io** all running on the same Fastify instance, with Redis pub/sub for cross-pod broadcast.
 - **BullMQ + Bull Board** UI mounted behind admin auth; transactional outbox pattern wires domain events to durable jobs.
 - **OpenTelemetry + Sentry + Prometheus `/metrics`** — traces, errors, and Prometheus-scrapeable metrics out of the box.
@@ -343,8 +342,7 @@ Full flow: [docs/deployment.md](docs/deployment.md).
 
 ## Documentation
 
-- [Fork guide](docs/fork-guide.md) — env separation, endpoint examples, and code map
-- [Getting Started](docs/getting-started.md) — local setup, tooling, common gotchas
+- [Getting Started](docs/getting-started.md) — local setup, production env files, endpoint map, and code map
 - [Architecture](docs/architecture.md) — module map, boundaries, dataflow
 - [Domain Module Anatomy](docs/domain-module-anatomy.md) — every file in a module explained file-by-file (beginner-friendly)
 - [Creating a Module](docs/creating-a-module.md) — DDD/CQRS scaffold walkthrough
@@ -356,7 +354,6 @@ Full flow: [docs/deployment.md](docs/deployment.md).
 - [Runbook](docs/runbook.md) — ops runbook: outbox, DLQ, leaked API keys, missing notifications, backups
 - [Code Standards](docs/code-standards.md) — logging, error handling, DTOs, boundary rules
 - [Scaling to services](docs/scaling-to-services.md) — what is ready to split out, and in what order
-- [Architecture Decisions](docs/adr/README.md) — the decisions that are expensive to reverse
 - [API Reference](http://localhost:3000/docs) (Scalar, dev only)
 
 ## Contributing

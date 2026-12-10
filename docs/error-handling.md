@@ -52,6 +52,17 @@ knows what "not found" means on the wire.
 
 Verified by `apps/api/src/common/filters/global-exception-filter-redaction.spec.ts`.
 
+Three status distinctions are often chosen wrong:
+
+- **401 vs 403** — ask whether authenticating again would help. It cannot help a banned account, so
+  that is `403`. Answering `401` traps any client that reacts to it by redirecting to login: it gets
+  a fresh valid session and the very next request `401`s again, forever.
+- **400 vs 422** — ask whether the server understood the request. `{"key":"uploads/a.png"}` is
+  understood perfectly; refusing it because the stored object is oversized is `422`. A cursor that
+  will not base64-decode was never understood at all: `400`.
+- **413 describes the request payload**, nothing the request refers to. A 40-byte confirm call that
+  names an oversized S3 object is `422` — answering `413` tells the client to shrink the wrong thing.
+
 ## `permanent` — the flag consumers outside HTTP rely on
 
 ```ts

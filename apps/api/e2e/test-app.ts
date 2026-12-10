@@ -100,8 +100,6 @@ export interface TestAppContext {
   prisma: PrismaService;
 }
 
-// See docs/adr/0006-shared-e2e-application-instance.md for why the app is shared across specs
-// and how it is torn down.
 let sharedApp: Promise<TestAppContext> | undefined;
 let closingSharedApp: Promise<void> | undefined;
 let throttlerRedis: Redis | undefined;

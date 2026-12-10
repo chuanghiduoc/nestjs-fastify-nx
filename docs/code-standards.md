@@ -19,111 +19,17 @@ Pino logs are structured JSON, correlated with `X-Request-Id`, and automatically
 
 ## Error Handling
 
-### Choosing a status code
+Read [error-handling.md](./error-handling.md) for the full rules: which `kind` to throw, which
+status the client gets, the `ERROR_CODES` catalog, and the masking of every `5xx`.
 
-The status is part of the API contract — clients branch on it. Pick by what the caller can _do_
-about the answer, not by what is nearest to hand. `400` and `500` are not defaults.
+The short version:
 
-| Situation                                                                                           | Status | How                                                                                          |
-| --------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------- |
-| Request is malformed — bad JSON, an opaque cursor/token that will not decode, an unparseable header | `400`  | `DomainException({ kind: 'malformed' })`                                                     |
-| Body or query failed `class-validator`                                                              | `422`  | Nothing — `ProblemDetailsValidationPipe` owns it                                             |
-| Request understood, but a domain rule says no, or the state it references violates policy           | `422`  | `DomainException({ kind: 'validation' })` (its default)                                      |
-| No session, or the session expired — re-authenticating would fix it                                 | `401`  | `UnauthorizedException`                                                                      |
-| Session is valid, but this principal may not do this — wrong role, deactivated/banned account       | `403`  | `ForbiddenException`                                                                         |
-| Resource does not exist — or exists, but the caller must not learn that it does                     | `404`  | `DomainException({ kind: 'not_found' })` / `NotFoundException`                               |
-| State conflict a retry could resolve — duplicate key, concurrent update, work still in flight       | `409`  | `DomainException({ kind: 'conflict' })` (use `permanent: false` only when a retry could win) |
-| The **request body itself** is over the size limit                                                  | `413`  | Fastify body limit — never hand-rolled                                                       |
-| Rate limit hit                                                                                      | `429`  | `@fastify/rate-limit` / `ThrottlerGuard`                                                     |
-| A downstream dependency is unreachable or unhealthy (DB, S3, authorization engine)                  | `503`  | `DomainException({ kind: 'unavailable' })` — retryable                                       |
-| The server broke for an unknown reason                                                              | `500`  | `InternalServerErrorException`, with no specific `code`                                      |
-
-The three distinctions that actually get chosen wrong:
-
-- **401 vs 403** — ask whether authenticating again would help. It cannot help a banned account, so
-  that is `403`. Answering `401` traps any client that reacts to it by redirecting to login: it gets
-  a fresh valid session and the very next request `401`s again, forever.
-- **400 vs 422** — ask whether the server understood the request. `{"key":"uploads/a.png"}` is
-  understood perfectly; refusing it because the stored object is oversized is `422`. A cursor that
-  will not base64-decode was never understood at all: `400`.
-- **413 describes the request payload**, nothing the request refers to. A 40-byte confirm call that
-  names an oversized S3 object is `422` — answering `413` tells the client to shrink the wrong thing.
-
-`5xx` responses carry the generic code for their status. Never attach a specific one: the internal
-failure taxonomy is not the client's business.
-
-All `5xx` details are always masked on REST, direct Fastify routes, Better Auth, GraphQL, WebSocket
-handshakes, and admin surfaces, regardless of `NODE_ENV`. A `messageKey` does not bypass this rule:
-its interpolation arguments are runtime data and therefore are not a security boundary. Local
-development is not an exception: database/driver messages
-can contain credentials, topology, SQL, table names, or personal data copied from bound values.
-Debug through structured logs and Sentry using `requestId`; never make a client response more
-verbose to improve developer diagnostics.
-
-Expected database conditions must be translated at the repository/application boundary (for
-example, Prisma `P2002` to a domain conflict). The global exception filter is only the final
-defense-in-depth layer: it maps a small set of known Prisma codes and turns every other
-`PrismaClient*` error into a generic internal failure.
-
-### Error codes
-
-`code` is what clients branch on programmatically. Set it explicitly whenever the caller could
-reasonably act differently per cause (`invalid_cursor`, `user_not_found`, `idempotency_key_mismatch`).
-Leave it unset when the status alone says everything — the filter then fills in the generic code for
-that status (`unauthorized`, `conflict`, …). Codes are `snake_case`; see `ERROR_CODES`.
-
-### Domain & application violations
-
-Throw `DomainException` from `@nestjs-fastify-nx/core` for domain violations. It is a plain `Error`
-carrying **no HTTP status** — the same handlers run under REST, GraphQL and the scheduler, so the
-transport derives the status from `kind`. Its `errors[]` shape matches validation failures so the
-frontend renders both through one path. Full guide: [error-handling.md](./error-handling.md).
-
-```typescript
-if (await this.users.exists(email)) {
-  throw new DomainException({
-    // `kind` is the only decision this layer makes; the filter maps conflict → 409. Pass `title`
-    // whenever the kind is not 'validation', because the default title only reads right there.
-    kind: 'conflict',
-    // A duplicate can disappear before the next attempt, so this one is worth retrying.
-    permanent: false,
-    title: I18N_KEYS.common.conflict,
-    code: ERROR_CODES.USER_ALREADY_EXISTS,
-    messageKey: I18N_KEYS.errors.users.already_exists,
-    violations: [
-      {
-        path: 'email',
-        code: 'already_exists',
-        message: 'That email is already registered',
-        messageKey: I18N_KEYS.errors.users.already_exists,
-      },
-    ],
-  });
-}
-```
-
-Pass `messageKey`/`title` as i18n keys, not literals: `GlobalExceptionFilter` only translates dotted
-strings, so a literal silently ships English to every locale.
-
-**Collect a module's exceptions in one file when more than one handler raises the same failure.**
-A module with several handlers that each answer `not_found` for the same aggregate ends up with the
-same twenty-line literal repeated, and the copies drift. Put small factories in
-`<context>-errors.ts` and import them:
-
-```typescript
-// libs/modules/src/organizations/application/organization-errors.ts
-export const roleInUse = () =>
-  conflict(
-    'role',
-    ERROR_CODES.ORGANIZATION_ROLE_IN_USE,
-    'Role is still assigned to at least one member',
-    I18N_KEYS.errors.organizations.role_in_use,
-  );
-```
-
-Keep the exception inline when exactly one handler raises it — a factory with one caller is
-indirection without a payoff. Examples: `organization-errors.ts`, `feature-flag-errors.ts`,
-`term-errors.ts`.
+- Throw `DomainException` from `@nestjs-fastify-nx/core` and pick a `kind`, never a status.
+- Do not hand-roll a validation error: `ProblemDetailsValidationPipe` owns `422` for DTO failures.
+- Translate expected database conditions (for example Prisma `P2002`) at the repository or
+  application boundary. The global exception filter is only the last line of defence.
+- Never make a client response more verbose to help debugging. Use structured logs and Sentry
+  with the `requestId`.
 
 ### Input Validation
 
@@ -198,58 +104,61 @@ export {
 
 ## Module Boundaries
 
-**Enforce strict DDD boundaries** via `@nx/enforce-module-boundaries` plus the custom `libs-groups/no-cross-context-imports` rule in `eslint.config.mjs`. The rule forbids every sibling-folder import between contexts in `libs/modules/src/`, and inside `libs/infra/src/` it allows only the documented adapter DAG — `auth → database, i18n`, `authorization → auth, database`, `messaging → database`. In the modules group, a lint error on an import must be fixed by extracting to a composition lib — never relax the rule.
+**Enforce strict DDD boundaries** via `@nx/enforce-module-boundaries` plus the custom `libs-groups/no-cross-context-imports` rule in `eslint.config.mjs`. The rule forbids every sibling-folder import between contexts in `libs/modules/src/`. Inside `libs/infra/src/` it allows only the documented adapter DAG: `auth → database, i18n`, `authorization → auth, database`, `messaging → database`. If lint rejects an import in the modules group, move the orchestration to a composition lib. Never relax the rule.
 
 ```typescript
-// DO: composition lib aggregates
-// libs/composition/admin/src/presentation/controllers/admin-users.controller.ts
-export class AdminUsersController {
-  constructor(
-    private readonly usersModule: UsersModule,
-    private readonly auditModule: AuditLogModule,
-  ) {}
-}
+// DO: a composition controller imports context barrels and dispatches through the buses
+import { ListUsersCursorQuery } from '@nestjs-fastify-nx/modules/users';
 
-// DON'T: direct cross-context imports
-// libs/modules/src/users/… → libs/modules/src/audit-log/…
+// DON'T: one context imports another
+// libs/modules/src/users/… → @nestjs-fastify-nx/modules/audit-log
 ```
 
-See `docs/architecture.md` → Module Boundary Rules for the full dependency matrix.
+For the full dependency matrix, read [architecture.md → Module Boundary Rules](./architecture.md#module-boundary-rules).
 
 ## Testing
 
 **Ratio: integration > e2e > unit.**
 
-- **Integration**: Test business logic with real Postgres (Testcontainers). This is the primary test type.
-- **E2E**: Test full HTTP stacks with Supertest and `createTestApp()`.
-- **Unit**: Test pure logic (utilities, value objects) without I/O.
+- **Integration**: test repositories and business logic against real Postgres (Testcontainers). This is the primary test type.
+- **E2E**: test the full HTTP stack with `createTestApp()` in `apps/api/e2e/`.
+- **Unit**: test pure logic (utilities, value objects, entities) without I/O.
 
-**Never mock the database.** Use Testcontainers (see `libs/testing/src/lib/database-cleaner.ts`).
+**Never mock the database.** `@nestjs-fastify-nx/testing` gives each integration spec a migrated database and a cleaner. This is the shape of `prisma-api-key.repository.integration.spec.ts`:
 
 ```typescript
-describe('CreateUserHandler', () => {
-  let handler: CreateUserHandler;
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { PrismaApiKeyRepository } from './prisma-api-key.repository';
+
+describe('PrismaApiKeyRepository (integration)', () => {
+  let database: TestDatabase;
   let prisma: PrismaService;
+  let repository: PrismaApiKeyRepository;
+  let cleaner: DatabaseCleaner;
 
-  beforeEach(async () => {
-    const module = await Test.createTestingModule({
-      providers: [
-        CreateUserHandler,
-        { provide: PrismaService, useValue: TestcontainersPrisma.client },
-      ],
-    }).compile();
+  beforeAll(async () => {
+    database = await createMigratedTestDatabase();
+    process.env['DATABASE_URL'] = database.url;
+    prisma = new PrismaService();
+    await prisma.onModuleInit();
+    repository = new PrismaApiKeyRepository(prisma);
+    cleaner = new DatabaseCleaner(prisma.db);
+  }, 90_000);
 
-    handler = module.get(CreateUserHandler);
-    prisma = module.get(PrismaService);
+  afterAll(async () => {
+    await prisma?.onApplicationShutdown();
+    await database?.drop();
   });
 
-  it('creates a user and publishes domain event', async () => {
-    const result = await handler.execute(new CreateUserCommand('user@example.com', 'password'));
-    expect(result.id).toBeDefined();
+  beforeEach(async () => {
+    await cleaner.truncateAll();
+  });
 
-    // Query real Postgres
-    const user = await prisma.user.findUnique({ where: { id: result.id } });
-    expect(user.email).toBe('user@example.com');
+  it('persists only the digest of an issued key', async () => {
+    // arrange rows with prisma.db, act through repository, assert on real rows
   });
 });
 ```
@@ -268,7 +177,7 @@ describe('CreateUserHandler', () => {
 
 ## Comments
 
-**Zero comments in new code.** Not "few" — zero, including JSDoc and `TODO`. Meaning is carried by naming, small functions, explicit types, and tests. A decision that cannot be expressed that way belongs in `docs/adr/`. Pre-existing comments stay; never run a comment-stripping sweep as a side effect.
+**Zero comments in new code.** Not "few" — zero, including JSDoc and `TODO`. Meaning is carried by naming, small functions, explicit types, and tests. A decision that cannot be expressed that way goes in the relevant guide under `docs/`. Pre-existing comments stay; never run a comment-stripping sweep as a side effect.
 
 ## Email Job Idempotency
 
@@ -340,7 +249,7 @@ bypasses the AsyncLocalStorage transaction and silently loses outbox atomicity.
 ## Production Quality
 
 - No half-finished code on main
-- No `TODO` comments without a task ID and plan to fix
+- No `TODO` comments (new code has zero comments, see [Comments](#comments))
 - No temporary solutions or hacks
 - All code paths tested (including error paths)
 - All breaking changes documented in `CHANGELOG.md`

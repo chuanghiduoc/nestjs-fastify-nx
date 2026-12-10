@@ -43,13 +43,24 @@ The wrapper uses the same Bake graph and optionally boots the prod-parity stack:
 
 ## Database Migrations
 
-The migration history is consolidated into `20260501000000_init` for fresh
-databases, including custom SQL for row-level security, partitions and triggers.
-Databases that already applied the previous migration history require a reviewed
-baseline reconciliation before adopting this history. Do not reset a database
-with retained data or edit its migration records as part of routine deployment.
+`20260501000000_init` is the frozen baseline. It creates the full schema, including the custom
+SQL for row-level security, partitions and triggers. Every later schema change is a new migration:
 
-Run migrations **before** starting the API:
+1. Change `prisma/schema.prisma`.
+2. Run `pnpm db:migrate --name <slug>`. Prisma creates `prisma/migrations/<timestamp>_<slug>/`.
+3. Add any custom SQL (RLS policies, triggers, grants) to that new `migration.sql`.
+4. Commit the new folder together with the schema change.
+
+Do not edit a migration that a database has applied, and do not fold changes into
+`20260501000000_init`. Prisma stores a checksum for each applied migration, so a changed file
+causes drift on every database that applied the old version. If a migration is wrong, write a new
+migration that corrects it.
+
+Make each migration additive where possible. To change a column on a live table, expand first,
+backfill the data, and then contract in a later release. Do not reset a database that holds data,
+and do not edit its `_prisma_migrations` records as part of a routine deploy.
+
+Run migrations **before** you start the API:
 
 ```bash
 docker run --rm \
@@ -154,7 +165,7 @@ processes plus the data tier. Measured idle with `docker stats` on the productio
 The scanner is the single largest consumer, which is why it is no longer part of the default stack.
 Merging api, worker and scheduler into one _process_ would save roughly one Node baseline
 (~150 MiB) but would put the RLS-bypassing worker/scheduler database roles inside the request
-path — see `docs/agent-gotchas.md` on per-process credentials — so the processes stay separate.
+path — see `docs/contributor-gotchas.md` on per-process credentials — so the processes stay separate.
 They already share one _image_ (see "One image, three processes").
 
 `compose.lite.yml` is for a single host with 1–2 GiB of RAM:
@@ -243,46 +254,12 @@ the box. This image is deploy-agnostic — pick whichever fits, nothing else cha
 See also `TRUST_PROXY_CIDRS` under [Scaling](#scaling) — list the proxy addresses
 so Fastify resolves `req.ip` from `X-Forwarded-For` correctly.
 
-## Local Observability Stack (opt-in)
+## Observability
 
-The `docker/compose.observability.yml` overlay starts Prometheus, Grafana, Jaeger, Loki, Alloy, and
-an OTel collector alongside the dev stack. It is intentionally excluded from the base compose files
-to keep the default stack lightweight. Alloy's read-only Docker socket is for local Compose log
-discovery; production platforms should use their native node/pod log agent.
-
-```bash
-# Start dev stack + observability
-./scripts/build-dev.sh --with-obs
-
-# Or manually
-docker compose --env-file .env \
-  -f docker/compose.yml \
-  -f docker/compose.dev.yml \
-  -f docker/compose.observability.yml \
-  up -d
-```
-
-Enable instrumentation in `.env`:
-
-```bash
-OTEL_ENABLED=true
-OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-ENABLE_METRICS=true
-# Allow the Prometheus container (Docker bridge) to scrape /metrics
-METRICS_ALLOW_CIDRS=172.16.0.0/12
-```
-
-| Service    | URL                    | Notes                 |
-| ---------- | ---------------------- | --------------------- |
-| Grafana    | http://localhost:3001  | admin / admin         |
-| Jaeger UI  | http://localhost:16686 | Trace explorer        |
-| Prometheus | http://localhost:9090  | Metrics scrape target |
-| OTel gRPC  | localhost:4317         | OTLP receiver         |
-| OTel HTTP  | localhost:4318         | OTLP receiver         |
-
-Config files live under `docker/prometheus/`, `docker/otel-collector/`, and `docker/grafana/provisioning/`. The observability stack is for local development and demos — production observability should use a managed service or a dedicated cluster.
-
-The overlay binds every port to `127.0.0.1` only, so none of these UIs are reachable from the internet even on a public host — reach them with an SSH tunnel (see below).
+The local observability stack (Prometheus, Grafana, Jaeger, Loki, Alloy and an OTel collector) is an
+opt-in overlay. To start it and enable the instrumentation, read
+[Observability → Enable the local stack](./observability.md#enable-the-local-stack). The overlay binds
+every port to `127.0.0.1` only. On a remote host, use an SSH tunnel (see below).
 
 ### Viewing logs & errors on a headless server
 
@@ -362,10 +339,9 @@ to verify a signed tag locally with `cosign verify`.
 
 **Prerequisites:**
 
-- **First release** — Nx resolves the current version from the last `v*` tag, so
-  the very first release must be seeded once. Tag the current baseline and push it:
-  `git tag v1.1.0 && git push origin v1.1.0`. That tag also triggers `release.yml`,
-  publishing the `1.1.0` images. Every later release is fully derived from commits.
+- **First release in a fork** — Nx resolves the current version from the last `v*` tag. If your
+  fork has no `v*` tag, seed one once: `git tag v0.1.0 && git push origin v0.1.0`. Use the version
+  that you want as your baseline. Every later release comes from the commits.
 - **No release PAT is needed.** The release path goes through a pull request, so the default
   `GITHUB_TOKEN` is sufficient: `version.yml` needs `contents: write` + `pull-requests: write`
   to open and auto-merge the release PR, and `tag-release.yml` needs `contents: write` to tag
@@ -435,6 +411,31 @@ required = (10 + 1) × 5 = 55
 → set PGBOUNCER_POOL_SIZE=55, Postgres max_connections ≥ 65
 ```
 
+### How the app uses the connection strings
+
+- `DATABASE_URL` is the runtime connection string for the api, the scheduler and the worker. It
+  points at the pooler when you deploy one.
+- `DATABASE_DIRECT_URL` bypasses the pooler. These consumers use it:
+  - `prisma.config.ts`: the Prisma CLI (`migrate dev`, `generate`, `format`).
+  - `apps/migration`, in the `migration` image: `prisma migrate deploy`.
+  - The weekly `VACUUM ANALYZE` in the scheduler, which needs `SET statement_timeout` and
+    `VACUUM` on the same backend. It uses `DATABASE_URL` when `DATABASE_DIRECT_URL` is not set.
+- `PgBouncerHealthIndicator` probes the pooler through `DATABASE_URL`. It returns `skipped`
+  when `DATABASE_DIRECT_URL` is not set.
+
+### Transaction-mode rules
+
+pgbouncer in transaction mode gives each transaction a server connection and takes it back at the
+end of the transaction. Do not use session-scoped state through the pooler:
+
+- session-level `SET`, `pg_advisory_lock` / `pg_advisory_unlock`
+- `LISTEN` / `NOTIFY`
+- temporary tables
+
+Transaction-scoped state is safe. The tenant binding uses `set_config(..., true)`, which has the
+same scope as `SET LOCAL`. Personal-workspace provisioning uses `pg_advisory_xact_lock`. Both end
+with the transaction. The `max_prepared_statements` setting in the example `pgbouncer.ini` enables the Prisma prepared-statement cache in transaction mode (pgbouncer 1.21 or later).
+
 ### Option A — Direct connection (boilerplate default)
 
 No extra service. Set only `DATABASE_URL`. Works until the formula above
@@ -466,8 +467,21 @@ PGBOUNCER_MAX_CLIENT_CONN=500   # client-side cap
 
 ### Option C — HA pgbouncer (2× + HAProxy)
 
-Two pgbouncer instances behind HAProxy eliminates the pooler as a SPOF.
-Required for 99.9 %+ uptime SLO. See [`examples/pgbouncer-ha/`](../examples/pgbouncer-ha/) for
+Choose the topology that matches your uptime SLO and operational budget:
+
+| Topology                       | Uptime expectation | Memory cost | When to use                           |
+| ------------------------------ | ------------------ | ----------- | ------------------------------------- |
+| Direct to Postgres (no pooler) | ~99 %              | 0           | Single replica, dev, very low traffic |
+| Single pgbouncer               | ~99.5 %            | ~50 MB      | Most production deployments           |
+| 2× pgbouncer + HAProxy         | 99.9 %+            | ~150 MB     | Production with strict SLO            |
+| Managed (RDS Proxy, Supavisor) | Provider SLO       | $           | Hosted on the same cloud              |
+
+A single pgbouncer is a single point of failure: if it stops, every API replica loses its database
+connection at the same time. HAProxy marks a failed pgbouncer DOWN in 4–6 s and sends new
+connections to the other one. Apps see a brief connection reset and no data loss.
+
+Two pgbouncer instances behind HAProxy remove the pooler as a single point of failure. Use this
+option for an uptime SLO of 99.9 % or more. See [`examples/pgbouncer-ha/`](../examples/pgbouncer-ha/) for
 the full walkthrough, failover verification steps, and production secrets pattern.
 
 ```bash
@@ -511,25 +525,3 @@ ops step is required.
 
 For self-hosted Postgres, see [`examples/postgres-with-stats/`](../examples/postgres-with-stats/)
 for the opt-in compose overlay that enables `shared_preload_libraries` + slow query log.
-
-## High-availability pooling
-
-Choose the topology that matches your uptime SLO and operational budget:
-
-| Topology                       | Uptime expectation | Memory cost | When to use                           |
-| ------------------------------ | ------------------ | ----------- | ------------------------------------- |
-| Direct to Postgres (no pooler) | ~99 %              | 0           | Single replica, dev, very low traffic |
-| Single pgbouncer               | ~99.5 %            | ~50 MB      | Most production deployments           |
-| 2× pgbouncer + HAProxy         | 99.9 %+            | ~150 MB     | Production with strict SLO            |
-| Managed (RDS Proxy, Supavisor) | Provider SLO       | $$          | Hosted on the same cloud              |
-
-The single pgbouncer option (`examples/pgbouncer/`) is a SPOF: if the pooler
-container crashes, every API replica loses its database connection simultaneously.
-The HA overlay (`examples/pgbouncer-ha/`) adds a second pgbouncer and an HAProxy
-TCP load-balancer in front of both. HAProxy detects a failed backend within 4-6 s
-and drains it from the rotation — apps see a brief connection reset, then
-pgbouncer-2 takes over with no operator intervention.
-
-See [`examples/pgbouncer-ha/README.md`](../examples/pgbouncer-ha/README.md) for
-setup steps, failover verification, Docker secrets pattern, and guidance on
-eliminating HAProxy as the remaining SPOF (app-node sidecar, cloud NLB, Keepalived).
