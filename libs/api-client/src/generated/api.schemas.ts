@@ -1945,22 +1945,6 @@ export type ResetPasswordCallback404 = {
   message?: string;
 };
 
-export type ListUserSessions400 = {
-  message: string;
-};
-
-export type ListUserSessions401 = {
-  message: string;
-};
-
-export type ListUserSessions403 = {
-  message?: string;
-};
-
-export type ListUserSessions404 = {
-  message?: string;
-};
-
 export type RevokeSessionBody = {
   /** The token to revoke */
   token: string;

@@ -1,10 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Client as PgClient } from 'pg';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { PrismaService, isOwnerRetainedViolation } from '@nestjs-fastify-nx/infra/database';
 import { injectDatabasePassword, positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import { UserStatus } from '@nestjs-fastify-nx/modules/users';
 import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
+
+type WriteConflict = { meta?: { driverAdapterError?: { cause?: { kind?: string } } } };
+
+function isSkippable(error: unknown): boolean {
+  const conflict = error as WriteConflict | null;
+  return (
+    isOwnerRetainedViolation(error) ||
+    conflict?.meta?.driverAdapterError?.cause?.kind === 'TransactionWriteConflict'
+  );
+}
 
 @Injectable()
 export class CleanupTask {
@@ -36,40 +46,80 @@ export class CleanupTask {
     const cutoff = new Date(Date.now() - this.inactiveUserRetentionDays * 86_400_000);
 
     let totalPurged = 0;
+    let totalRetained = 0;
+    let lastSeenId: string | undefined;
     try {
       for (let batch = 0; batch < this.userPurgeMaxBatches; batch++) {
         const candidates = await this.prisma.db.user.findMany({
           where: {
             status: UserStatus.INACTIVE,
-            updatedAt: { lt: cutoff },
+            statusChangedAt: { lt: cutoff },
+            ...(lastSeenId ? { id: { gt: lastSeenId } } : {}),
           },
           select: { id: true },
+          orderBy: { id: 'asc' },
           take: this.userPurgeBatchSize,
         });
 
         if (candidates.length === 0) break;
 
-        const { count } = await this.prisma.db.user.deleteMany({
-          where: {
-            id: { in: candidates.map((u) => u.id) },
-            status: UserStatus.INACTIVE,
-            updatedAt: { lt: cutoff },
-          },
+        const ids = candidates.map((u) => u.id);
+        lastSeenId = ids[ids.length - 1];
+        const purgedBefore = totalPurged;
+        await this.purgeUsers(ids, cutoff, (count) => {
+          totalPurged += count;
         });
-
-        totalPurged += count;
+        totalRetained += ids.length - (totalPurged - purgedBefore);
 
         if (candidates.length < this.userPurgeBatchSize) break;
       }
 
       this.logger.log(
-        `Purged ${totalPurged} inactive user(s) updated before ${cutoff.toISOString()}`,
+        `Purged ${totalPurged} inactive user(s) whose status changed before ${cutoff.toISOString()}`,
       );
+      if (totalRetained > 0) {
+        this.logger.warn(
+          { totalRetained },
+          'Kept inactive user(s) that changed status meanwhile or are the only owner of an organization with other members',
+        );
+      }
     } catch (error) {
       this.logger.error({ err: error, totalPurged }, 'Inactive-user purge failed');
     } finally {
       this.purgeUsersRunning = false;
     }
+  }
+
+  private async purgeUsers(
+    ids: readonly string[],
+    cutoff: Date,
+    onPurged: (count: number) => void,
+  ): Promise<void> {
+    try {
+      onPurged(await this.deleteInactiveUsers(ids, cutoff));
+      return;
+    } catch (error) {
+      if (!isSkippable(error)) throw error;
+    }
+
+    for (const id of ids) {
+      try {
+        onPurged(await this.deleteInactiveUsers([id], cutoff));
+      } catch (error) {
+        if (!isSkippable(error)) throw error;
+      }
+    }
+  }
+
+  private async deleteInactiveUsers(ids: readonly string[], cutoff: Date): Promise<number> {
+    const { count } = await this.prisma.db.user.deleteMany({
+      where: {
+        id: { in: [...ids] },
+        status: UserStatus.INACTIVE,
+        statusChangedAt: { lt: cutoff },
+      },
+    });
+    return count;
   }
 
   @Cron('0 3 * * 0', { timeZone: 'UTC' }) // Sunday 03:00 UTC

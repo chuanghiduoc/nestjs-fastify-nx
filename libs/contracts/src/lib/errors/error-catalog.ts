@@ -308,6 +308,15 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Reassign every member holding the role, then delete it.',
   },
   {
+    code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
+    status: 409,
+    title: 'Organization needs an owner',
+    meaning:
+      'The account is the only owner of an organization that still has other members, so deleting it would leave them with nobody able to administer the organization.',
+    resolution:
+      'Give another member the owner role, or remove the other members, then delete the account.',
+  },
+  {
     code: ERROR_CODES.TEAM_NOT_FOUND,
     status: 404,
     title: 'Team not found',

@@ -1,7 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { betterAuth } from 'better-auth';
 import type { BetterAuthOptions } from 'better-auth';
-import { APIError, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
+import {
+  APIError,
+  createAuthMiddleware,
+  dispatchAuthEndpoint,
+  getAuthoritativeSessionFromCtx,
+  getSession,
+} from 'better-auth/api';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { bearer, openAPI, organization } from 'better-auth/plugins';
 import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
@@ -11,6 +17,7 @@ import type { AuthSessionPolicy } from './auth-session-policy';
 import { usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { assertMemberRolesDefined } from './member-role-guard';
+import { assertOwnershipTransferred, releaseMemberships } from './organization-ownership';
 import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
   EMAIL_TEMPLATES,
@@ -34,6 +41,27 @@ const INVITATION_EXPIRES_IN_SECONDS = 60 * 60 * 48;
 const SESSION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
 const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 60;
+
+const DISABLED_AUTH_PATHS = ['/list-sessions'];
+const DELETE_USER_PATH = '/delete-user';
+
+type SessionResolutionContext = Parameters<typeof getAuthoritativeSessionFromCtx>[0];
+
+interface RequestSession {
+  user: { id: string };
+}
+
+async function resolveRequestSession(
+  ctx: SessionResolutionContext,
+): Promise<RequestSession | null> {
+  if (!ctx.headers?.has('authorization')) return getAuthoritativeSessionFromCtx(ctx);
+  const resolved = await dispatchAuthEndpoint(getSession(), {
+    context: { ...ctx.context, session: null },
+    headers: ctx.headers,
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
+  return resolved as RequestSession | null;
+}
 
 type OAuthCredentials = { clientId: string; clientSecret: string };
 
@@ -110,8 +138,11 @@ export function createBetterAuth(
         // Server-side guards need the session status to render their own transport-specific
         // denial. HTTP get-session still enforces status here, including cached cookies.
         if (ctx.path === '/get-session' && !ctx.request) return;
-        const session = await getAuthoritativeSessionFromCtx(ctx);
-        if (session) await assertActiveUser(session.user.id);
+        const session = await resolveRequestSession(ctx);
+        if (!session) return;
+        await assertActiveUser(session.user.id);
+        if (ctx.path === DELETE_USER_PATH)
+          await assertOwnershipTransferred(prisma, session.user.id);
       }),
     },
     ...(secret ? { secret } : {}),
@@ -219,6 +250,7 @@ export function createBetterAuth(
       // Email confirmation required — without it a stolen cookie deletes the account in one POST.
       deleteUser: {
         enabled: true,
+        beforeDelete: (user) => releaseMemberships(prisma, user.id),
         sendDeleteAccountVerification: async ({ user, token }, request) => {
           const lang = resolveRequestLocale(request);
           const link = `${frontendBase}/delete-account?token=${encodeURIComponent(token)}`;
@@ -253,6 +285,7 @@ export function createBetterAuth(
       },
     },
     trustedOrigins,
+    disabledPaths: DISABLED_AUTH_PATHS,
     advanced: {
       database: { generateId: false }, // Postgres owns PKs via uuidv7() — B-tree friendly.
       // Secure whenever the app is served over HTTPS — keyed on the baseURL protocol, NOT NODE_ENV

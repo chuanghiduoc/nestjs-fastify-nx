@@ -12,10 +12,23 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { SYSTEM_ROLES, serializePermissionStatements } from '@nestjs-fastify-nx/shared';
 import { createBetterAuth, type BetterAuthInstance } from './better-auth.config';
 import { MEMBER_ROLE_NOT_DEFINED_MESSAGE } from './member-role-guard';
+import {
+  OWNERSHIP_NOT_TRANSFERRED_MESSAGE,
+  assertOwnershipTransferred,
+  releaseMemberships,
+} from './organization-ownership';
 
 const PASSWORD = 'correct-horse-battery-staple';
 const ANALYST_ROLE = 'analyst';
 const INVITEE_EMAIL = 'invitee@roles.test';
+
+const ownershipRejection = {
+  statusCode: 409,
+  body: {
+    code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
+    message: OWNERSHIP_NOT_TRANSFERRED_MESSAGE,
+  },
+};
 
 const undefinedRoleRejection = {
   statusCode: 404,
@@ -170,5 +183,59 @@ describe('Better Auth member role guard (integration)', () => {
     expect(await memberRole(organizationId, colleague.userId)).toBe(
       `${SYSTEM_ROLES.MEMBER},${ANALYST_ROLE}`,
     );
+  });
+
+  describe('account deletion', () => {
+    it('refuses while the account is the only owner of an organization with other members', async () => {
+      const colleague = await signUp('colleague@roles.test');
+      await admin.db.member.create({
+        data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.ADMIN },
+      });
+
+      await expect(assertOwnershipTransferred(tenant.db, owner.userId)).rejects.toMatchObject(
+        ownershipRejection,
+      );
+    });
+
+    it('allows it once another member owns the organization', async () => {
+      const colleague = await signUp('colleague@roles.test');
+      await admin.db.member.create({
+        data: {
+          organizationId,
+          userId: colleague.userId,
+          role: `${SYSTEM_ROLES.ADMIN}, ${SYSTEM_ROLES.OWNER}`,
+        },
+      });
+
+      await expect(assertOwnershipTransferred(tenant.db, owner.userId)).resolves.toBeUndefined();
+    });
+
+    it('keeps every membership when releasing them would leave members without an owner', async () => {
+      const colleague = await signUp('colleague@roles.test');
+      await admin.db.member.create({
+        data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.ADMIN },
+      });
+      const memberships = await admin.db.member.count({ where: { userId: owner.userId } });
+
+      await expect(releaseMemberships(tenant.db, owner.userId)).rejects.toMatchObject(
+        ownershipRejection,
+      );
+      expect(await admin.db.member.count({ where: { userId: owner.userId } })).toBe(memberships);
+    });
+
+    it('releases the memberships of an account that strands nobody', async () => {
+      await releaseMemberships(tenant.db, owner.userId);
+
+      expect(await admin.db.member.count({ where: { userId: owner.userId } })).toBe(0);
+    });
+
+    it('allows it for the only member of an organization and for a member who owns nothing', async () => {
+      const colleague = await signUp('colleague@roles.test');
+
+      await expect(assertOwnershipTransferred(tenant.db, owner.userId)).resolves.toBeUndefined();
+      await expect(
+        assertOwnershipTransferred(tenant.db, colleague.userId),
+      ).resolves.toBeUndefined();
+    });
   });
 });

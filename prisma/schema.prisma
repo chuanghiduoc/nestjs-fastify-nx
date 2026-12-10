@@ -18,6 +18,7 @@ model User {
   image           String?
   role            String           @default("USER")
   status          String           @default("ACTIVE")
+  statusChangedAt DateTime         @default(now())
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   sessions        Session[]
@@ -35,7 +36,7 @@ model User {
   @@index([role])
   @@index([status])
   @@index([createdAt])
-  @@index([status, updatedAt])
+  @@index([status, statusChangedAt])
   // Backs cursor pagination (ORDER BY createdAt DESC, id DESC). Sort order and name must match the
   // DDL exactly — otherwise `migrate diff` sees drift and the next `migrate dev` drops the index.
   @@index([createdAt(sort: Desc), id(sort: Desc)], map: "users_createdAt_id_desc_idx")

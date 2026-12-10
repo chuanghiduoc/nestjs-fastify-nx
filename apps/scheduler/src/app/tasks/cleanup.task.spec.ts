@@ -46,7 +46,7 @@ describe('CleanupTask', () => {
   // ── purgeInactiveUsers ──────────────────────────────────────────────────────
 
   describe('purgeInactiveUsers', () => {
-    it('queries candidates with status INACTIVE and updatedAt less than the 90-day cutoff', async () => {
+    it('queries candidates with status INACTIVE whose status changed before the 90-day cutoff', async () => {
       vi.mocked(prisma.db.user.findMany).mockResolvedValue([]);
 
       const before = new Date();
@@ -58,17 +58,17 @@ describe('CleanupTask', () => {
 
       const [callArgs] = vi.mocked(prisma.db.user.findMany).mock.calls;
       const { where } = callArgs[0] as {
-        where: { status: string; updatedAt: { lt: Date } };
+        where: { status: string; statusChangedAt: { lt: Date } };
       };
 
       expect(where.status).toBe('INACTIVE');
-      expect(where.updatedAt.lt).toBeInstanceOf(Date);
+      expect(where.statusChangedAt.lt).toBeInstanceOf(Date);
 
       // Cutoff must be ~90 days before now (allow ±1 second for test timing)
       const expectedMin = new Date(before.getTime() - 90 * 24 * 60 * 60 * 1_000 - 1_000);
       const expectedMax = new Date(after.getTime() - 90 * 24 * 60 * 60 * 1_000 + 1_000);
-      expect(where.updatedAt.lt.getTime()).toBeGreaterThanOrEqual(expectedMin.getTime());
-      expect(where.updatedAt.lt.getTime()).toBeLessThanOrEqual(expectedMax.getTime());
+      expect(where.statusChangedAt.lt.getTime()).toBeGreaterThanOrEqual(expectedMin.getTime());
+      expect(where.statusChangedAt.lt.getTime()).toBeLessThanOrEqual(expectedMax.getTime());
     });
 
     it('deletes candidates by id and stops when fewer than batch size are returned', async () => {
@@ -86,9 +86,75 @@ describe('CleanupTask', () => {
         where: {
           id: { in: ['u1', 'u2'] },
           status: 'INACTIVE',
-          updatedAt: { lt: expect.any(Date) },
+          statusChangedAt: { lt: expect.any(Date) },
         },
       });
+    });
+
+    it('pages by id so a user it could not delete is never selected twice', async () => {
+      const fullBatch = Array.from({ length: 500 }, (_, i) => ({ id: `u${i}` }));
+      vi.mocked(prisma.db.user.findMany)
+        .mockResolvedValueOnce(fullBatch as never)
+        .mockResolvedValueOnce([]);
+      vi.mocked(prisma.db.user.deleteMany).mockResolvedValue({ count: 499 });
+
+      await task.purgeInactiveUsers();
+
+      const [, secondCall] = vi.mocked(prisma.db.user.findMany).mock.calls;
+      expect(secondCall[0]).toMatchObject({
+        where: { id: { gt: 'u499' } },
+        orderBy: { id: 'asc' },
+      });
+    });
+
+    it('deletes the rest of a batch one by one when the owner rule refuses it', async () => {
+      const ownerRetained = {
+        meta: {
+          driverAdapterError: { cause: { constraint: { index: 'members_owner_retained' } } },
+        },
+      };
+      vi.mocked(prisma.db.user.findMany).mockResolvedValueOnce([
+        { id: 'sole-owner' },
+        { id: 'plain' },
+      ] as never);
+      vi.mocked(prisma.db.user.deleteMany)
+        .mockRejectedValueOnce(ownerRetained)
+        .mockRejectedValueOnce(ownerRetained)
+        .mockResolvedValueOnce({ count: 1 });
+
+      await task.purgeInactiveUsers();
+
+      expect(prisma.db.user.deleteMany).toHaveBeenCalledTimes(3);
+      expect(prisma.db.user.deleteMany).toHaveBeenLastCalledWith({
+        where: {
+          id: { in: ['plain'] },
+          status: 'INACTIVE',
+          statusChangedAt: { lt: expect.any(Date) },
+        },
+      });
+    });
+
+    it('falls back to one by one deletes when a batch loses a write conflict', async () => {
+      const conflict = {
+        meta: { driverAdapterError: { cause: { kind: 'TransactionWriteConflict' } } },
+      };
+      vi.mocked(prisma.db.user.findMany).mockResolvedValueOnce([{ id: 'u1' }] as never);
+      vi.mocked(prisma.db.user.deleteMany)
+        .mockRejectedValueOnce(conflict)
+        .mockResolvedValueOnce({ count: 1 });
+
+      await task.purgeInactiveUsers();
+
+      expect(prisma.db.user.deleteMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops the run on a delete failure that is not the owner rule', async () => {
+      vi.mocked(prisma.db.user.findMany).mockResolvedValueOnce([{ id: 'u1' }] as never);
+      vi.mocked(prisma.db.user.deleteMany).mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(task.purgeInactiveUsers()).resolves.toBeUndefined();
+
+      expect(prisma.db.user.deleteMany).toHaveBeenCalledOnce();
     });
 
     it('loops until findMany returns fewer rows than the batch size', async () => {
