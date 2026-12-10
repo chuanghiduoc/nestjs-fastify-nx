@@ -318,21 +318,63 @@ sha256sum prisma/migrations/<migration_name>/migration.sql | cut -d ' ' -f 1
 **Legacy forks only.** Before the baseline was frozen, the project changed `init` in place. A fork that deployed an older `init` can show drift on `20260501000000_init` even though nobody in the fork edited it. In that case only:
 
 1. Run `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. If it prints an empty migration, the tables, columns, indexes and constraints match.
-2. Compare functions and triggers separately, because `prisma migrate diff` does not compare them. Run this query on the live database and on a scratch database that applied the current `init`:
+2. Compare the objects `prisma migrate diff` does not see: functions, triggers, policies, row security and check constraints. Compare them by definition, because a release can change the body of a function without changing its name. Run this query on the live database, and on a scratch database of the same PostgreSQL major version that applied the current `init` and any later migrations, then `diff` the two outputs. The first line makes both sessions print names the same way:
 
 ```sql
-SELECT 'function' AS kind, p.proname AS name
-  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
- WHERE n.nspname = 'public'
+SET search_path TO public, pg_catalog;
+
+WITH own_functions AS (
+  SELECT p.oid, p.oid::regprocedure::text AS name
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND p.prokind = 'f'
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_depend d
+        WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+     )
+)
+SELECT 'function' AS kind, name, md5(pg_get_functiondef(oid)) AS fingerprint
+  FROM own_functions
 UNION ALL
-SELECT 'trigger', t.tgname
-  FROM pg_trigger t
- WHERE NOT t.tgisinternal
+SELECT 'public execute', name, has_function_privilege('public', oid, 'EXECUTE')::text
+  FROM own_functions
+UNION ALL
+SELECT 'trigger', c.relname || '.' || t.tgname, concat(t.tgenabled, '/', md5(pg_get_triggerdef(t.oid)))
+  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+ WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal AND NOT c.relispartition
+UNION ALL
+SELECT 'policy', tablename || '.' || policyname,
+       md5(concat_ws('|', permissive, roles::text, cmd, coalesce(qual, ''), coalesce(with_check, '')))
+  FROM pg_policies
+ WHERE schemaname = 'public'
+UNION ALL
+SELECT 'row security', c.relname, concat(c.relrowsecurity, '/', c.relforcerowsecurity)
+  FROM pg_class c
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+UNION ALL
+SELECT 'check', c.relname || '.' || con.conname, md5(pg_get_constraintdef(con.oid))
+  FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid
+ WHERE con.connamespace = 'public'::regnamespace AND con.contype = 'c' AND NOT c.relispartition
 ORDER BY 1, 2;
 ```
 
-3. If the live database has fewer rows, run the missing `CREATE OR REPLACE FUNCTION` and `CREATE TRIGGER` statements from the current `migration.sql`. A checksum update does not run DDL.
-4. When the schema, the functions and the triggers match, store the new checksum:
+The query leaves the monthly `audit_logs` partitions out, because the two databases hold different months. On the live database this query must return no rows; run `ALTER TABLE public."<name>" ENABLE ROW LEVEL SECURITY` for each partition it lists:
+
+```sql
+SELECT c.relname
+  FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+ WHERE i.inhparent = 'public.audit_logs'::regclass AND NOT c.relrowsecurity;
+```
+
+3. Read the diff row by row. A checksum update does not run DDL.
+   - **A row is missing from the live output, or its fingerprint differs.** Run the matching statements from the current `migration.sql`, each object's statements inside one `BEGIN … COMMIT`, so that no session sees the object missing, without its trigger or policy, or executable by `PUBLIC`:
+     - A function: its `CREATE OR REPLACE FUNCTION` together with the `REVOKE` that follows it. Replacing a function keeps its old privileges, and a new function is executable by `PUBLIC` until it is revoked, which is what the `public execute` row shows. If PostgreSQL refuses the replacement because the return type or a parameter name changed, drop the function first.
+     - A trigger or a policy: drop it and create it again in the same transaction. The letter before the slash in a trigger row is its enabled state: `O` is restored with `ENABLE TRIGGER`, `R` with `ENABLE REPLICA TRIGGER`, `A` with `ENABLE ALWAYS TRIGGER`.
+     - Row security: the two flags are `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`; set both to match the scratch output (`DISABLE` and `NO FORCE` are the opposites).
+     - A check constraint: look for rows that break the new rule first, then swap it in one statement (`ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT …`) so that a failure leaves the old constraint in place. The statement locks the table while it validates every row.
+   - **A row exists only in the live output.** It is either an object of a migration the scratch database did not apply, or one the current `init` no longer creates. Drop the second kind.
+   - **After any of these,** run the runtime grants again (`docker compose -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants`): a function that was dropped and created again has lost the `EXECUTE` grant the scheduler role needs.
+4. When the schema and every fingerprint match, store the new checksum:
 
 ```bash
 docker compose exec postgres psql -U postgres -d nestjs_db <<'SQL'

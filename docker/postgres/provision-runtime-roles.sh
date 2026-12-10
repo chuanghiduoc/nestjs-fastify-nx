@@ -14,7 +14,7 @@ set -eu
 export PGPASSWORD="$POSTGRES_ADMIN_PASSWORD"
 run_psql() {
   psql --host=postgres --username="$POSTGRES_ADMIN_USER" --dbname="$POSTGRES_DB" \
-    --set=ON_ERROR_STOP=1 \
+    --set=ON_ERROR_STOP=1 --single-transaction \
     --set=admin_user="$POSTGRES_ADMIN_USER" \
     --set=db_name="$POSTGRES_DB" \
     --set=api_user="$API_DB_USER" --set=api_password="$API_DB_PASSWORD" \
