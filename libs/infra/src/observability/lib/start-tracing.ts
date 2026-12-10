@@ -9,7 +9,7 @@ import { NodeSDK } from '@opentelemetry/sdk-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
-import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base';
+import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace';
 import {
   CompositePropagator,
   W3CBaggagePropagator,
@@ -118,15 +118,17 @@ export function startTracing(options: StartTracingOptions = {}): NodeSDK | null 
       url: `${endpoint}/v1/traces`,
       headers,
     }),
-    metricReader: metricsExportEnabled
-      ? new PeriodicExportingMetricReader({
-          exporter: new OTLPMetricExporter({
-            url: `${endpoint}/v1/metrics`,
-            headers,
+    metricReaders: metricsExportEnabled
+      ? [
+          new PeriodicExportingMetricReader({
+            exporter: new OTLPMetricExporter({
+              url: `${endpoint}/v1/metrics`,
+              headers,
+            }),
+            exportIntervalMillis: 60_000,
           }),
-          exportIntervalMillis: 60_000,
-        })
-      : undefined,
+        ]
+      : [],
     instrumentations: [
       getNodeAutoInstrumentations({
         '@opentelemetry/instrumentation-fs': { enabled: false },

@@ -73,6 +73,21 @@ describe('validateConfig', () => {
     expect(() => validateConfig({ ...baseDevEnv, UPLOAD_MAX_FILE_BYTES: '2147483648' })).toThrow();
   });
 
+  it('reads upload concurrency limits as positive integer strings', () => {
+    const result = validateConfig({ ...baseDevEnv, UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER: '3' });
+    expect(result.UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER).toBe(3);
+    expect(result.UPLOAD_MAX_CONCURRENT_REQUESTS).toBe(4);
+  });
+
+  it.each(['1.0', '1e1', '0', '-1'])(
+    'rejects upload concurrency limit %s that the runtime reader would ignore',
+    (value) => {
+      expect(() =>
+        validateConfig({ ...baseDevEnv, UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER: value }),
+      ).toThrow();
+    },
+  );
+
   it('coerces boolean THROTTLER_ENABLED from string', () => {
     const result = validateConfig({ ...baseDevEnv, THROTTLER_ENABLED: 'false' });
     expect(result.THROTTLER_ENABLED).toBe(false);
