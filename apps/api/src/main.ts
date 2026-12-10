@@ -213,26 +213,28 @@ async function bootstrap() {
     label: 'Rate-limit',
   });
 
-  const { strictAuthRouteConfig, looseAuthRouteConfig } = await registerAuthRateLimits(
-    fastify,
-    rateLimitRedis,
-    {
-      authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
-      authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
-      authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
-      authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
-      authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
-      authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
-        infer: true,
-      }),
-    },
-    app.get(Logger),
-  );
+  const { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt } =
+    await registerAuthRateLimits(
+      fastify,
+      rateLimitRedis,
+      {
+        authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
+        authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
+        authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
+        authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
+        authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
+        authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
+          infer: true,
+        }),
+      },
+      app.get(Logger),
+    );
 
   const auth = app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
   const authRouteHandler = createBetterAuthRouteHandler(auth, {
     timeoutMs: config.get('HTTP_REQUEST_TIMEOUT_MS', { infer: true }),
     logger: app.get(Logger),
+    settleAuthAttempt,
   });
 
   for (const path of STRICT_AUTH_PATHS) {

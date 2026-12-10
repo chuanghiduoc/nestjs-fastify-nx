@@ -11,6 +11,7 @@ import { flushBufferedReplyHeaders } from '../http/flush-reply-headers';
 import { buildProblemDetails } from '../filters/problem-details.helper';
 import { maskBetterAuthServerResponse } from '../filters/better-auth-response';
 import { RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS } from './auth-rate-limits';
+import type { AuthAttemptSettler } from './auth-rate-limits';
 
 export interface BetterAuthRouteHandlerOptions {
   // reply.hijack() detaches the request from Fastify, so neither the Nest TimeoutInterceptor nor any
@@ -19,6 +20,7 @@ export interface BetterAuthRouteHandlerOptions {
   // open forever. 0 (timeout disabled) skips the watchdog.
   readonly timeoutMs: number;
   readonly logger: Logger;
+  readonly settleAuthAttempt: AuthAttemptSettler;
 }
 
 export type BetterAuthRouteHandler = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -27,7 +29,7 @@ export function createBetterAuthRouteHandler(
   auth: BetterAuthInstance,
   options: BetterAuthRouteHandlerOptions,
 ): BetterAuthRouteHandler {
-  const { timeoutMs, logger } = options;
+  const { timeoutMs, logger, settleAuthAttempt } = options;
 
   return async (req, reply) => {
     // Establish the IDs before hijacking the response lifecycle. ensureRequestIds reuses whatever
@@ -89,6 +91,7 @@ export function createBetterAuthRouteHandler(
       } else {
         await handlerPromise;
       }
+      await settleAuthAttempt(req.raw, reply.raw.statusCode);
     } catch (err) {
       // After hijack(), Fastify's error handler won't run — close manually to prevent slowloris hang.
       Sentry.captureException(err, { tags: { requestId, correlationId } });

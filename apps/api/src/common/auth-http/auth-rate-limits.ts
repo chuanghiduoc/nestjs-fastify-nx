@@ -3,10 +3,13 @@ import { HttpStatus } from '@nestjs/common';
 import type { Logger } from 'nestjs-pino';
 import fastifyRateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from 'fastify';
+import type { IncomingMessage } from 'node:http';
 import type Redis from 'ioredis';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
-import { redisFixedWindowIncr } from '../rate-limit/redis-fixed-window';
+import { redisFixedWindowIncr, redisFixedWindowRefund } from '../rate-limit/redis-fixed-window';
+import type { FixedWindowState } from '../rate-limit/redis-fixed-window';
+import { clientNetworkKey } from './client-network';
 import { ensureRequestIds } from '../logging/request-id';
 import { buildProblemDetails, sendProblem } from '../filters/problem-details.helper';
 
@@ -15,11 +18,48 @@ export const STRICT_AUTH_PATHS = new Set([
   '/api/auth/sign-up/email',
   '/api/auth/request-password-reset',
   '/api/auth/reset-password',
+  '/api/auth/send-verification-email',
 ]);
 
 export const RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS = 5;
 
-const keyByExactAddress = (req: FastifyRequest): string => req.ip;
+const AUTH_PREFIX = '/api/auth/';
+const SIGN_IN_PATH = '/api/auth/sign-in/email';
+
+const keyByClientNetwork = (req: FastifyRequest): string => clientNetworkKey(req.ip);
+
+function isCanonicalPath(url: string): boolean {
+  const path = url.split('?', 1)[0];
+  try {
+    return new URL(path, 'http://localhost').pathname === path;
+  } catch {
+    return false;
+  }
+}
+
+const FORWARDED_PROTOCOLS = /^https?(\s*,\s*https?)*$/i;
+
+function isPlainHost(host: string): boolean {
+  try {
+    return new URL(`http://${host}`).host === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function describesItsOriginPlainly(req: FastifyRequest): boolean {
+  const { host } = req.headers;
+  const protocol = req.headers['x-forwarded-proto'];
+  if (host !== undefined && !isPlainHost(host)) return false;
+  return protocol === undefined || FORWARDED_PROTOCOLS.test(String(protocol));
+}
+
+function accountBucketKey(route: string, email: string): string {
+  const account = createHash('sha256').update(email).digest('hex');
+  return `auth:account:${route.slice(AUTH_PREFIX.length)}:${account}`;
+}
+
+export type AuthAttemptSettler = (req: IncomingMessage, statusCode: number) => Promise<void>;
 
 export interface AuthRateLimitConfig {
   readonly authRateLimitMax: number;
@@ -33,6 +73,7 @@ export interface AuthRateLimitConfig {
 export interface AuthRouteConfigs {
   readonly strictAuthRouteConfig: RouteShorthandOptions;
   readonly looseAuthRouteConfig: RouteShorthandOptions;
+  readonly settleAuthAttempt: AuthAttemptSettler;
 }
 
 // Must register before betterAuthHandler — reply.hijack() bypasses NestJS ThrottlerGuard.
@@ -62,7 +103,7 @@ export async function registerAuthRateLimits(
     hook: 'preHandler',
     max: authRateLimitMax,
     timeWindow: authRateLimitWindowMs,
-    keyGenerator: keyByExactAddress,
+    keyGenerator: keyByClientNetwork,
     errorResponseBuilder: (req, context) => {
       // Reuse the id already on req.raw so the global exception filter echoes the SAME id on the
       // x-request-id header (rate-limit throws this body into setErrorHandler).
@@ -93,6 +134,17 @@ export async function registerAuthRateLimits(
   // This bucket keys on the request's email, so it only augments credential paths that carry one
   // (sign-in, sign-up, request-password-reset). reset-password submits only { token, newPassword }
   // and is covered by the per-IP bucket alone — its token is unguessable, so that is sufficient.
+  const signInAttempts = new WeakMap<IncomingMessage, { key: string; charged: FixedWindowState }>();
+
+  fastify.addHook('onRequest', async (req, reply) => {
+    if (!req.routeOptions.url?.startsWith(AUTH_PREFIX)) return;
+    if (!describesItsOriginPlainly(req)) {
+      return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
+    }
+    if (req.url.startsWith(AUTH_PREFIX) && isCanonicalPath(req.url)) return;
+    return sendProblem(req, reply, { status: HttpStatus.NOT_FOUND });
+  });
+
   fastify.addHook('preHandler', async (req, reply) => {
     // Match on the ROUTE Fastify resolved, not the raw URL: find-my-way percent-decodes before
     // routing, so a raw-string check on req.url (`/sign-in/%65mail`) would miss a request that
@@ -100,13 +152,21 @@ export async function registerAuthRateLimits(
     const matchedRoute = req.routeOptions?.url;
     if (!matchedRoute || !STRICT_AUTH_PATHS.has(matchedRoute)) return;
     const body = req.body as Record<string, unknown> | undefined;
-    const email = typeof body?.['email'] === 'string' ? body['email'].trim().toLowerCase() : '';
+    const rawEmail = body?.['email'];
+    if (rawEmail !== undefined && typeof rawEmail !== 'string') {
+      return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
+    }
+    const email = rawEmail?.trim().toLowerCase();
     if (!email) return;
 
     try {
-      const key = `auth:account:${createHash('sha256').update(email).digest('hex')}`;
-      const { count, ttlMs } = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
-      if (count <= authRateLimitMax) return;
+      const key = accountBucketKey(matchedRoute, email);
+      const charged = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
+      const { count, ttlMs } = charged;
+      if (count <= authRateLimitMax) {
+        if (matchedRoute === SIGN_IN_PATH) signInAttempts.set(req.raw, { key, charged });
+        return;
+      }
 
       const retryAfter = Math.max(1, Math.ceil(ttlMs / 1000));
       return sendProblem(req, reply, {
@@ -135,7 +195,7 @@ export async function registerAuthRateLimits(
       rateLimit: {
         max: authIpRateLimitMax,
         timeWindow: authRateLimitWindowMs,
-        keyGenerator: keyByExactAddress,
+        keyGenerator: keyByClientNetwork,
       },
     },
   };
@@ -144,10 +204,20 @@ export async function registerAuthRateLimits(
       rateLimit: {
         max: authSessionRateLimitMax,
         timeWindow: authSessionRateLimitWindowMs,
-        keyGenerator: keyByExactAddress,
+        keyGenerator: keyByClientNetwork,
       },
     },
   };
 
-  return { strictAuthRouteConfig, looseAuthRouteConfig };
+  const settleAuthAttempt: AuthAttemptSettler = async (req, statusCode) => {
+    const attempt = signInAttempts.get(req);
+    if (!attempt || statusCode !== HttpStatus.OK) return;
+    try {
+      await redisFixedWindowRefund(redis, attempt.key, attempt.charged);
+    } catch (err) {
+      logger.warn({ err }, 'Account rate-limit refund failed');
+    }
+  };
+
+  return { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt };
 }
