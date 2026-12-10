@@ -196,7 +196,7 @@ Enforced by ESLint + Lefthook + CI.
 - **Operations** → [docs/runbook.md](./docs/runbook.md)
 - **Known issues** → [docs/troubleshooting.md](./docs/troubleshooting.md)
 - **Security** → [docs/security.md](./docs/security.md)
-- **AI guidance** → [CLAUDE.md](./CLAUDE.md)
+- **AI guidance** → [AGENTS.md](./AGENTS.md)
 - **GitHub Discussions** → [github.com/chuanghiduoc/nestjs-fastify-nx/discussions](https://github.com/chuanghiduoc/nestjs-fastify-nx/discussions)
 
 ## Releasing
