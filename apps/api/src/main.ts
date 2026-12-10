@@ -22,11 +22,16 @@ import { registerIdempotency } from './common/idempotency/register-idempotency';
 import { REDIS_DB, createManagedApiRedis } from './common/redis/api-redis.factory';
 import { resolveTrustedProxies } from './common/http/trusted-proxies';
 import { DEV_ALLOWED_ORIGINS } from './common/http/cors-origins';
+import { registerOriginCheck } from './common/http/register-origin-check';
+import { requestReceiveTimeoutMs } from './common/http/request-receive-timeout';
 import { GLOBAL_PREFIX, GLOBAL_PREFIX_EXCLUDES } from './common/http/global-prefix';
 import { applyFastifyProblemDetailsHook } from './common/filters/fastify-error-handler';
 import { sendProblem } from './common/filters/problem-details.helper';
 import { registerDevRequestLogger } from './common/logging/dev-request-logger';
-import { STRICT_AUTH_PATHS, registerAuthRateLimits } from './common/auth-http/auth-rate-limits';
+import {
+  STRICT_RATE_LIMITED_AUTH_PATHS,
+  registerAuthRateLimits,
+} from './common/auth-http/auth-rate-limits';
 import { createBetterAuthRouteHandler } from './common/auth-http/better-auth-route-handler';
 import type { EnvConfig } from './config/env.validation';
 
@@ -40,6 +45,7 @@ const BULL_BOARD_CSP =
 const CORS_PREFLIGHT_MAX_AGE_SECONDS = 600;
 const HSTS_MAX_AGE_SECONDS = 2 * 365 * 24 * 60 * 60;
 const RETRY_AFTER_OVERLOAD_SECONDS = 10;
+const ORIGIN_CHECK_EXEMPT_PREFIXES = ['/api/auth/'];
 
 startSentry({ serviceName: 'nestjs-fastify-api', profiling: true });
 
@@ -57,6 +63,7 @@ async function bootstrap() {
       trustProxy: trustedProxies.length > 0 ? trustedProxies : false,
       bodyLimit: bodyLimitBytes,
       ignoreTrailingSlash: true,
+      requestTimeout: requestReceiveTimeoutMs(),
     }),
     { bufferLogs: true },
   );
@@ -83,8 +90,11 @@ async function bootstrap() {
   const corsOrigins = config.get('CORS_ORIGINS', { infer: true });
   // Prod defaults to an empty allow-list (deny) rather than reflecting the request origin: with
   // credentials:true, reflecting arbitrary origins would open credentialed cross-site requests (CSRF).
+  const allowedOrigins =
+    corsOrigins.length > 0 ? corsOrigins : isProduction ? [] : DEV_ALLOWED_ORIGINS;
+  registerOriginCheck(fastify, { allowedOrigins, exemptPrefixes: ORIGIN_CHECK_EXEMPT_PREFIXES });
   app.enableCors({
-    origin: corsOrigins.length > 0 ? corsOrigins : isProduction ? [] : DEV_ALLOWED_ORIGINS,
+    origin: allowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
@@ -213,29 +223,31 @@ async function bootstrap() {
     label: 'Rate-limit',
   });
 
-  const { strictAuthRouteConfig, looseAuthRouteConfig } = await registerAuthRateLimits(
-    fastify,
-    rateLimitRedis,
-    {
-      authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
-      authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
-      authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
-      authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
-      authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
-      authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
-        infer: true,
-      }),
-    },
-    app.get(Logger),
-  );
+  const { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt } =
+    await registerAuthRateLimits(
+      fastify,
+      rateLimitRedis,
+      {
+        authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
+        authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
+        authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
+        authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
+        authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
+        authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
+          infer: true,
+        }),
+      },
+      app.get(Logger),
+    );
 
   const auth = app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
   const authRouteHandler = createBetterAuthRouteHandler(auth, {
     timeoutMs: config.get('HTTP_REQUEST_TIMEOUT_MS', { infer: true }),
     logger: app.get(Logger),
+    settleAuthAttempt,
   });
 
-  for (const path of STRICT_AUTH_PATHS) {
+  for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {
     fastify.all(path, strictAuthRouteConfig, authRouteHandler);
   }
   fastify.all('/api/auth/*', looseAuthRouteConfig, authRouteHandler);

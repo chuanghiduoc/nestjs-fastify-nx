@@ -56,7 +56,7 @@ function build() {
 const command = () => new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1');
 
 describe('VerifyUploadHandler', () => {
-  it.each(['clean', 'infected', 'unscannable'])(
+  it.each(['clean', 'infected', 'unscannable', 'incomplete'])(
     'closes an unconsumed stream after a %s verdict',
     async (verdict) => {
       const { handler, scanner, close } = build();
@@ -120,6 +120,20 @@ describe('VerifyUploadHandler', () => {
     scanner.scan.mockResolvedValue('infected');
 
     await expect(handler.execute(command())).resolves.toBe('rejected');
+    expect(storage.delete).toHaveBeenCalledWith(KEY, 'uploads');
+  });
+
+  it('rejects and deletes an object the scanner could not finish inspecting', async () => {
+    const { handler, storage, scanner, files } = build();
+    scanner.scan.mockResolvedValue('incomplete');
+
+    await expect(handler.execute(command())).resolves.toBe('rejected');
+    expect(files.transitionByKey).toHaveBeenCalledWith(
+      KEY,
+      STORED_FILE_STATUS.VERIFYING,
+      STORED_FILE_STATUS.REJECTED,
+      { failureReason: 'Malware scan could not inspect the whole object' },
+    );
     expect(storage.delete).toHaveBeenCalledWith(KEY, 'uploads');
   });
 

@@ -286,6 +286,7 @@ export function createBetterAuth(
     },
     trustedOrigins,
     disabledPaths: DISABLED_AUTH_PATHS,
+    rateLimit: { enabled: false },
     advanced: {
       database: { generateId: false }, // Postgres owns PKs via uuidv7() — B-tree friendly.
       // Secure whenever the app is served over HTTPS — keyed on the baseURL protocol, NOT NODE_ENV

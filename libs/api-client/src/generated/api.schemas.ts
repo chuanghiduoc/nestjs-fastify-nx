@@ -871,6 +871,17 @@ export const StoredFileDtoStatus = {
   REJECTED: 'REJECTED',
 } as const;
 
+/**
+ * Present once verification has run. CLEAN means the scanner accepted the file; SKIPPED_TOO_LARGE means it was published without inspection because it exceeds the scanner size limit.
+ */
+export type StoredFileDtoScanOutcome =
+  (typeof StoredFileDtoScanOutcome)[keyof typeof StoredFileDtoScanOutcome];
+
+export const StoredFileDtoScanOutcome = {
+  CLEAN: 'CLEAN',
+  SKIPPED_TOO_LARGE: 'SKIPPED_TOO_LARGE',
+} as const;
+
 export interface StoredFileDto {
   /** Stored-file identifier used by delete operations. */
   id: string;
@@ -884,6 +895,8 @@ export interface StoredFileDto {
   bucket: string;
   /** Size in bytes. */
   size: number;
+  /** Present once verification has run. CLEAN means the scanner accepted the file; SKIPPED_TOO_LARGE means it was published without inspection because it exceeds the scanner size limit. */
+  scanOutcome?: StoredFileDtoScanOutcome;
 }
 
 /**
