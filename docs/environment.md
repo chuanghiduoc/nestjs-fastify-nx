@@ -149,7 +149,7 @@ scrypt-hashed via `better-auth/crypto`).
 | `BETTER_AUTH_SECRET` | —                                                                              | Yes        | Min 32 chars; signs cookies and derives session tokens                                                                                                                                                               |
 | `BETTER_AUTH_URL`    | —                                                                              | Prod       | Public origin used to build cookie scope and trusted-origin list                                                                                                                                                     |
 | `FRONTEND_BASE_URL`  | dev: falls back to `BETTER_AUTH_URL` w/ warning; **prod: boot fails if unset** | Yes (prod) | SPA origin that renders `/reset`, `/verify-email`, `/delete-account` pages. The SPA pulls `?token=` from the URL, shows a form, and POSTs to the matching `/api/auth/*` endpoint. Backend has no UI for these flows. |
-| `CORS_ORIGINS`       | —                                                                              | Prod       | Comma-separated allowed origins; required for cookie-bearing CORS and Socket.io upgrades                                                                                                                             |
+| `CORS_ORIGINS`       | —                                                                              | Prod       | Comma-separated allowed origins; required for cookie-bearing CORS and Socket.io upgrades. Also the only cross-site origins allowed to send a state-changing request                                                  |
 
 ### Social login (OAuth)
 
@@ -196,6 +196,11 @@ because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 | `HTTP_MAX_EVENT_LOOP_DELAY_MS`      | `1000`     | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503            |
 
 ## Resilience & Idempotency
+
+The server stops waiting for a request that has not fully arrived after
+`UPLOAD_REQUEST_TIMEOUT_MS` plus 30 seconds (Node `requestTimeout`), so a client
+that stalls mid-body cannot hold a socket open indefinitely. The bound follows the
+upload timeout because a multipart upload is the longest legitimate request.
 
 `HTTP_REQUEST_TIMEOUT_MS` caps handler execution via a global `TimeoutInterceptor`
 — a hung `await` is aborted with a `504` (RFC 9457 `request_timeout`) so it can't
