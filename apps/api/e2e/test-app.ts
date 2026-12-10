@@ -17,7 +17,7 @@ import { ProblemDetailsValidationPipe } from '../src/common/pipes';
 import { applyFastifyProblemDetailsHook } from '../src/common/filters/fastify-error-handler';
 import { GLOBAL_PREFIX, GLOBAL_PREFIX_EXCLUDES } from '../src/common/http/global-prefix';
 import {
-  STRICT_AUTH_PATHS,
+  STRICT_RATE_LIMITED_AUTH_PATHS,
   registerAuthRateLimits,
 } from '../src/common/auth-http/auth-rate-limits';
 import { createBetterAuthRouteHandler } from '../src/common/auth-http/better-auth-route-handler';
@@ -250,7 +250,7 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
     settleAuthAttempt,
   });
 
-  for (const path of STRICT_AUTH_PATHS) {
+  for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {
     fastify.all(path, strictAuthRouteConfig, authRouteHandler);
   }
   fastify.all('/api/auth/*', looseAuthRouteConfig, authRouteHandler);

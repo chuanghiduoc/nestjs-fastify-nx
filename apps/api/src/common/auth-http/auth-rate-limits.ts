@@ -21,6 +21,12 @@ export const STRICT_AUTH_PATHS = new Set([
   '/api/auth/send-verification-email',
 ]);
 
+export const STRICT_RATE_LIMITED_AUTH_PATHS = new Set([
+  ...STRICT_AUTH_PATHS,
+  '/api/auth/change-password',
+  '/api/auth/change-email',
+]);
+
 export const RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS = 5;
 
 const AUTH_PREFIX = '/api/auth/';
@@ -38,10 +44,13 @@ function isCanonicalPath(url: string): boolean {
 }
 
 const FORWARDED_PROTOCOLS = /^https?(\s*,\s*https?)*$/i;
+const HTTP_DEFAULT_PORT_SUFFIX = ':80';
 
 function isPlainHost(host: string): boolean {
   try {
-    return new URL(`http://${host}`).host === host.toLowerCase();
+    const parsedHost = new URL(`http://${host}`).host;
+    const requested = host.toLowerCase();
+    return parsedHost === requested || `${parsedHost}${HTTP_DEFAULT_PORT_SUFFIX}` === requested;
   } catch {
     return false;
   }

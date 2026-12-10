@@ -190,6 +190,28 @@ describe('Auth rate-limit parity', () => {
     expect(status).toBe(400);
   });
 
+  it('accepts a Host header that names the default HTTP port', async () => {
+    const status = await withListeningServer((port) =>
+      postRaw(
+        port,
+        '/api/auth/sign-in/email',
+        JSON.stringify({ email: uniqueEmail('default-port'), password: WRONG_PASSWORD }),
+        { host: '127.0.0.1:80' },
+      ),
+    );
+
+    expect(status).toBe(401);
+  });
+
+  it.each(['/api/auth/change-password', '/api/auth/change-email'])(
+    'applies the strict per-address limit to %s',
+    async (path) => {
+      const res = await request(ctx.app.getHttpServer()).post(path).send({});
+
+      expect(res.headers['x-ratelimit-limit']).toBe(process.env['AUTH_IP_RATE_LIMIT_MAX']);
+    },
+  );
+
   it('still serves a canonical path that carries a query string', async () => {
     const res = await request(ctx.app.getHttpServer())
       .get('/api/auth/get-session')
