@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { SpanStatusCode, trace } from '@opentelemetry/api';
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { QueryBus } from '@nestjs/cqrs';
 import type { ModuleRef } from '@nestjs/core';
 import { TracedQueryBus } from './traced-query-bus';
@@ -17,12 +17,12 @@ describe('TracedQueryBus', () => {
   // See traced-command-bus.spec.ts — one global tracer provider registration per suite,
   // reset the in-memory exporter's captured spans between tests instead of re-registering.
   let exporter: InMemorySpanExporter;
-  let provider: BasicTracerProvider;
+  let provider: TracerProvider;
   let recorder: CqrsMetricsRecorder;
 
   beforeAll(() => {
     exporter = new InMemorySpanExporter();
-    provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
     trace.setGlobalTracerProvider(provider);
   });
 

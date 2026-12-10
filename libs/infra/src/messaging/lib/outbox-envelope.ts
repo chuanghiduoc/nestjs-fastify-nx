@@ -4,7 +4,7 @@ export const outboxEnvelopeSchema = z.object({
   schemaVersion: z.number().int().min(1).optional(),
   eventId: z.string().min(1),
   occurredAt: z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
-    message: 'not a parseable timestamp',
+    error: 'not a parseable timestamp',
   }),
   payload: z.record(z.string(), z.unknown()),
 });

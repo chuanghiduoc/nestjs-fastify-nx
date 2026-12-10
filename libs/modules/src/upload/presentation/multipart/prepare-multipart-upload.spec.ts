@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, access } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import Fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -21,9 +23,13 @@ function payload(boundary: string, contents: Buffer[]): Buffer {
   );
 }
 
-async function app() {
+async function app(onEnter: () => void = () => undefined) {
   const server = Fastify();
   await server.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
+  server.addHook('preHandler', async (request) => {
+    const userId = request.headers['x-test-user'];
+    if (typeof userId === 'string') Object.assign(request, { user: { userId } });
+  });
   server.setErrorHandler((error: unknown, _request, reply) => {
     const status =
       error instanceof Error && 'getStatus' in error && typeof error.getStatus === 'function'
@@ -32,6 +38,7 @@ async function app() {
     void reply.status(status).send({ status });
   });
   server.post('/', async (request, reply) => {
+    onEnter();
     const files = await prepareMultipartUploads(request, reply);
     expect(await prepareMultipartUploads(request, reply)).toBe(files);
     return Promise.all(
@@ -44,6 +51,44 @@ async function app() {
     );
   });
   return server;
+}
+
+function uploadHeaders(userId: string) {
+  return { 'content-type': 'multipart/form-data; boundary=sample', 'x-test-user': userId };
+}
+
+async function holdUpload(
+  server: Awaited<ReturnType<typeof app>>,
+  userId: string,
+  body: Buffer,
+): Promise<{ finish: () => Promise<number>; cancel: () => void }> {
+  await server.listen({ port: 0, host: '127.0.0.1' });
+  const { port } = server.server.address() as AddressInfo;
+  const outgoing = httpRequest({
+    host: '127.0.0.1',
+    port,
+    method: 'POST',
+    path: '/',
+    headers: uploadHeaders(userId),
+  });
+  const status = new Promise<number>((resolve, reject) => {
+    outgoing.once('response', (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    outgoing.once('error', reject);
+  });
+  outgoing.write(body.subarray(0, 40));
+  return {
+    finish: () => {
+      outgoing.end(body.subarray(40));
+      return status;
+    },
+    cancel: () => {
+      status.catch(() => undefined);
+      outgoing.destroy();
+    },
+  };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -133,6 +178,62 @@ describe('prepareMultipartUploads', () => {
       });
       expect(response.statusCode).toBeGreaterThanOrEqual(400);
     } finally {
+      await server.close();
+    }
+  });
+
+  it('caps concurrent uploads per user without blocking other users', async () => {
+    vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS', '4');
+    vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER', '1');
+    let markEntered = (): void => undefined;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const server = await app(() => markEntered());
+    let first: Awaited<ReturnType<typeof holdUpload>> | undefined;
+    const body = payload('sample', [PNG]);
+    const upload = (userId: string) =>
+      server.inject({ method: 'POST', url: '/', headers: uploadHeaders(userId), payload: body });
+    try {
+      first = await holdUpload(server, 'alice', body);
+      await entered;
+      const blocked = await upload('alice');
+      expect(blocked.statusCode).toBe(429);
+      expect(blocked.headers['retry-after']).toBe('1');
+      expect((await upload('bob')).statusCode).toBe(200);
+      expect(await first.finish()).toBe(200);
+      first = undefined;
+      expect((await upload('alice')).statusCode).toBe(200);
+    } finally {
+      first?.cancel();
+      await server.close();
+    }
+  });
+
+  it('keeps the process-wide cap across users', async () => {
+    vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS', '1');
+    vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER', '1');
+    let markEntered = (): void => undefined;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const server = await app(() => markEntered());
+    let first: Awaited<ReturnType<typeof holdUpload>> | undefined;
+    const body = payload('sample', [PNG]);
+    try {
+      first = await holdUpload(server, 'alice', body);
+      await entered;
+      const blocked = await server.inject({
+        method: 'POST',
+        url: '/',
+        headers: uploadHeaders('bob'),
+        payload: body,
+      });
+      expect(blocked.statusCode).toBe(429);
+      expect(await first.finish()).toBe(200);
+      first = undefined;
+    } finally {
+      first?.cancel();
       await server.close();
     }
   });
