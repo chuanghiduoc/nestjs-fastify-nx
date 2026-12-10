@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { ApiKey, type ApiKeyProps } from '../../domain/entities/api-key.entity';
@@ -36,16 +32,15 @@ function apiKey(id: string, overrides: Partial<ApiKeyProps> = {}): ApiKey {
 }
 
 describe('PrismaApiKeyRepository (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
   let repository: PrismaApiKeyRepository;
   let cleaner: DatabaseCleaner;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
     process.env['DATABASE_URL'] = dbUrl;
-    deployTestMigrations(dbUrl);
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
@@ -55,7 +50,7 @@ describe('PrismaApiKeyRepository (integration)', () => {
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

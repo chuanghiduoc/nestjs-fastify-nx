@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
-import { createTestContainers } from '@nestjs-fastify-nx/testing';
+import { createEmptyTestDatabase } from '@nestjs-fastify-nx/testing';
 
 it('initializes team counters and unique nullable membership keys', async () => {
-  const containers = await createTestContainers();
-  const client = new Client({ connectionString: containers.postgres.getConnectionUri() });
+  const database = await createEmptyTestDatabase();
+  const client = new Client({ connectionString: database.url });
   try {
     await client.connect();
     const migrations = new URL('../../../../../../prisma/migrations/', import.meta.url);
@@ -49,6 +49,6 @@ it('initializes team counters and unique nullable membership keys', async () => 
     ).rejects.toMatchObject({ code: '23505' });
   } finally {
     await client.end();
-    await containers.teardown();
+    await database.drop();
   }
 }, 90_000);

@@ -1,11 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Client } from 'pg';
-import {
-  createTestContainers,
-  deployTestMigrations,
-  provisionRlsRole,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, rlsRoleUrl } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 
 const ORG_A = '01900000-0000-7000-8000-00000000a201';
 const ORG_B = '01900000-0000-7000-8000-00000000b201';
@@ -50,28 +46,27 @@ async function asOrganization<R>(
 }
 
 describe('audit_logs partition tenant isolation (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let admin: Client;
   let tenant: Client;
   let partition: string;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
-    deployTestMigrations(dbUrl);
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
 
     admin = new Client({ connectionString: dbUrl });
     await admin.connect();
     partition = await currentPartition(admin);
 
-    tenant = new Client({ connectionString: await provisionRlsRole(dbUrl) });
+    tenant = new Client({ connectionString: rlsRoleUrl(dbUrl) });
     await tenant.connect();
   }, 120_000);
 
   afterAll(async () => {
     await tenant?.end();
     await admin?.end();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { DOMAIN_EVENTS, type DecodedCursor } from '@nestjs-fastify-nx/shared';
 import { isDomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
@@ -23,18 +19,16 @@ const ONE_DAY_MS = 86_400_000;
 const outboxEnvelopeSchema = z.object({ payload: z.unknown() });
 
 describe('PrismaUserRepository (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prismaService: PrismaService;
   let repository: PrismaUserRepository;
   let cleaner: DatabaseCleaner;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
 
     process.env['DATABASE_URL'] = dbUrl;
-
-    deployTestMigrations(dbUrl);
 
     prismaService = new PrismaService();
     await prismaService.onModuleInit();
@@ -45,7 +39,7 @@ describe('PrismaUserRepository (integration)', () => {
 
   afterAll(async () => {
     await prismaService?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

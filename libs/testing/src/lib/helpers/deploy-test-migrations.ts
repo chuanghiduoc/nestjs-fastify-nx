@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 // find prisma/schema.prisma via the current directory. Walk up from cwd to the
 // directory that actually holds the schema and run the migration there, so the
 // call works regardless of which project's test suite invokes it.
-function resolveWorkspaceRoot(): string {
+export function resolveWorkspaceRoot(): string {
   let dir = process.cwd();
   while (!existsSync(join(dir, 'prisma', 'schema.prisma'))) {
     const parent = dirname(dir);

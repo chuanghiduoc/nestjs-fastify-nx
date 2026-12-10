@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import Redis from 'ioredis';
+import { composeServiceImage } from '@nestjs-fastify-nx/testing';
 import { RedisThrottlerStorage } from './redis-throttler.storage';
 
 const LIMIT = 2;
@@ -16,7 +17,7 @@ describe('RedisThrottlerStorage (integration)', () => {
   let storage: RedisThrottlerStorage;
 
   beforeAll(async () => {
-    container = await new RedisContainer('redis:8-alpine').start();
+    container = await new RedisContainer(composeServiceImage('redis-cache')).start();
     redis = new Redis(container.getConnectionUrl());
     storage = new RedisThrottlerStorage(redis);
   }, 90_000);

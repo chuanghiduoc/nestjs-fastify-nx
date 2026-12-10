@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { Team } from '../../domain/entities/team.entity';
 import { PrismaTeamRepository } from './prisma-team.repository';
@@ -17,16 +13,15 @@ const USER_B = '019dd1a5-9235-70db-8d57-540900000004';
 const CREATED_AT = new Date('2026-08-01T00:00:00.000Z');
 
 describe('PrismaTeamRepository (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prisma: PrismaService;
   let repository: PrismaTeamRepository;
   let cleaner: DatabaseCleaner;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
     process.env['DATABASE_URL'] = dbUrl;
-    deployTestMigrations(dbUrl);
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
@@ -36,7 +31,7 @@ describe('PrismaTeamRepository (integration)', () => {
 
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {

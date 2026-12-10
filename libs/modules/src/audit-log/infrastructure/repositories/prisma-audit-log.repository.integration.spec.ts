@@ -3,30 +3,24 @@ import { ClsService } from 'nestjs-cls';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { REQUEST_CONTEXT_KEYS } from '@nestjs-fastify-nx/core';
 import { generateId } from '@nestjs-fastify-nx/shared';
-import {
-  createTestContainers,
-  DatabaseCleaner,
-  deployTestMigrations,
-} from '@nestjs-fastify-nx/testing';
-import type { TestContainers } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PrismaAuditLogRepository } from './prisma-audit-log.repository';
 import { AuditLog } from '../../domain/entities/audit-log.entity';
 
 describe('PrismaAuditLogRepository (integration)', () => {
-  let containers: TestContainers;
+  let database: TestDatabase;
   let prismaService: PrismaService;
   let repository: PrismaAuditLogRepository;
   let cleaner: DatabaseCleaner;
   let cls: ClsService;
 
   beforeAll(async () => {
-    containers = await createTestContainers();
-    const dbUrl = containers.postgres.getConnectionUri();
+    database = await createMigratedTestDatabase();
+    const dbUrl = database.url;
 
     process.env['DATABASE_URL'] = dbUrl;
-
-    deployTestMigrations(dbUrl);
 
     cls = new ClsService(new AsyncLocalStorage());
     prismaService = new PrismaService(cls);
@@ -38,7 +32,7 @@ describe('PrismaAuditLogRepository (integration)', () => {
 
   afterAll(async () => {
     await prismaService?.onApplicationShutdown();
-    await containers?.teardown();
+    await database?.drop();
   });
 
   beforeEach(async () => {
