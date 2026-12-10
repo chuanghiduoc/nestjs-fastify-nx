@@ -12,6 +12,21 @@ describe('requestReceiveTimeoutMs', () => {
     expect(requestReceiveTimeoutMs()).toBe(90_000);
   });
 
+  it.each(['60000.0', '6e4', ' 60000 '])(
+    'reads %s the same way the configuration validator does',
+    (value) => {
+      vi.stubEnv('UPLOAD_REQUEST_TIMEOUT_MS', value);
+
+      expect(requestReceiveTimeoutMs()).toBe(90_000);
+    },
+  );
+
+  it.each(['abc', '0', '-5', '1.5'])('falls back to the default for %s', (value) => {
+    vi.stubEnv('UPLOAD_REQUEST_TIMEOUT_MS', value);
+
+    expect(requestReceiveTimeoutMs()).toBe(930_000);
+  });
+
   it('follows the default upload timeout when none is configured', () => {
     vi.stubEnv('UPLOAD_REQUEST_TIMEOUT_MS', '');
 

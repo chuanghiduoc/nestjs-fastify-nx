@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { MetricsService } from './metrics.service';
 
 const ROUTE_UNKNOWN = 'unmatched';
-const REQUEST_START_KEY = Symbol('metricsStartedAt');
+const MILLISECONDS_PER_SECOND = 1000;
 
 // Uses Fastify onResponse (not NestInterceptor) so the recorded status reflects
 // exception-filter rewrites. Route template keeps label cardinality bounded.
@@ -24,11 +24,6 @@ export class HttpMetricsHook implements OnApplicationBootstrap {
       return;
     }
 
-    fastify.addHook('onRequest', (request, _reply, done) => {
-      (request as unknown as Record<symbol, bigint>)[REQUEST_START_KEY] = process.hrtime.bigint();
-      done();
-    });
-
     fastify.addHook('onResponse', (request, reply, done) => {
       try {
         this.record(request, reply);
@@ -40,11 +35,7 @@ export class HttpMetricsHook implements OnApplicationBootstrap {
   }
 
   private record(request: FastifyRequest, reply: FastifyReply): void {
-    const startedAt = (request as unknown as Record<symbol, bigint>)[REQUEST_START_KEY];
-    if (typeof startedAt !== 'bigint') return;
-
-    // Monotonic time is unaffected by NTP/system-clock corrections during a request.
-    const durationSeconds = Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+    const durationSeconds = reply.elapsedTime / MILLISECONDS_PER_SECOND;
     const method = request.method.toUpperCase();
     const route = request.routeOptions?.url ?? ROUTE_UNKNOWN;
     const statusCode = String(reply.statusCode);
