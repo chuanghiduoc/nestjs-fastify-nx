@@ -29,6 +29,8 @@ export class VerifyUploadCommand extends Command<VerifyUploadOutcome> {
   }
 }
 
+const SCAN_INCOMPLETE_REASON = 'Malware scan could not inspect the whole object';
+
 @CommandHandler(VerifyUploadCommand)
 export class VerifyUploadHandler implements ICommandHandler<
   VerifyUploadCommand,
@@ -80,6 +82,14 @@ export class VerifyUploadHandler implements ICommandHandler<
         'upload-verification: infected object rejected and deleted',
       );
       return this.reject(key, bucket, 'Malware scan rejected the object');
+    }
+
+    if (verdict === 'incomplete') {
+      this.logger.warn(
+        { key, declaredContentType, correlationId },
+        'upload-verification: scanner gave up inside the object — rejected and deleted',
+      );
+      return this.reject(key, bucket, SCAN_INCOMPLETE_REASON);
     }
 
     // ClamAV cannot scan past its own 2 GiB per-file ceiling. The object is published anyway, but

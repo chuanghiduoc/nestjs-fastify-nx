@@ -47,4 +47,27 @@ describe('HttpMetricsHook', () => {
       'http_requests_total{method="GET",route="/delegated",status_code="204",app="api"} 1',
     );
   });
+
+  it('records a request that an earlier onRequest hook rejected', async () => {
+    const early = Fastify();
+    early.addHook('onRequest', async (_request, reply) => reply.status(403).send({ ok: false }));
+    const adapterHost = {
+      httpAdapter: { getInstance: () => early },
+    } as unknown as HttpAdapterHost;
+    new HttpMetricsHook(adapterHost, metrics).onApplicationBootstrap();
+    early.post('/writes', async () => ({ ok: true }));
+    try {
+      await early.inject({ method: 'POST', url: '/writes' });
+    } finally {
+      await early.close();
+    }
+
+    const output = await metrics.render();
+    expect(output).toContain(
+      'http_requests_total{method="POST",route="/writes",status_code="403",app="api"} 1',
+    );
+    expect(output).toContain(
+      'http_request_duration_seconds_count{app="api",method="POST",route="/writes",status_code="403"} 1',
+    );
+  });
 });

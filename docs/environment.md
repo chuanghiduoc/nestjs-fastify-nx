@@ -69,7 +69,7 @@ Copy `.env.example` to `.env` and fill in the values.
 | `MALWARE_SCANNER_HOST`                 | `localhost`                  | No                   | ClamAV daemon host (production worker uses the internal `malware-scanner` service)                                                                                                                                                                                                                                 |
 | `MALWARE_SCANNER_PORT`                 | `3310`                       | No                   | ClamAV TCP port                                                                                                                                                                                                                                                                                                    |
 | `MALWARE_SCANNER_TIMEOUT_MS`           | `30000`                      | No                   | Maximum scan duration before the file remains quarantined                                                                                                                                                                                                                                                          |
-| `MALWARE_SCANNER_MAX_BYTES`            | `2147483648`                 | No                   | Objects larger than this are published with `scanOutcome=SKIPPED_TOO_LARGE` instead of being sent to the scanner. The default is ClamAV's internal 2 GiB per-file ceiling, past which it skips the file — and, without `AlertExceedsMax`, reports it clean                                                         |
+| `MALWARE_SCANNER_MAX_BYTES`            | `2147483648`                 | No                   | Objects of this size or larger are published with `scanOutcome=SKIPPED_TOO_LARGE` instead of being sent to the scanner. The default is ClamAV's internal 2 GiB per-file ceiling, past which it skips the file — and, without `AlertExceedsMax`, reports it clean                                                   |
 
 **Upload pattern** — clients call `POST /api/v1/upload/presign` to receive a
 short-lived (5 min) S3 presigned-POST policy, upload the bytes browser→S3
@@ -98,7 +98,14 @@ and objects rejected by verification.
 `READY` on its own does not mean the object was scanned. Every scanner has a size ceiling — ClamAV
 skips anything past 2 GiB — so `stored_files.scanOutcome` records which happened: `CLEAN` for an
 object the scanner actually inspected, `SKIPPED_TOO_LARGE` for one published without inspection.
-Anything treating `READY` as "virus-checked" must read `scanOutcome` too.
+Anything treating `READY` as "virus-checked" must read `scanOutcome` too; the file endpoints
+return it for that reason.
+
+An object within the size ceiling that makes the scanner give up part-way — an archive nested too
+deep, with too many entries, or expanding past the scan limit (`Heuristics.Limits.Exceeded.*`) — is
+rejected and deleted like an infected one. A scan that runs out of time (`MaxScanTime`) is not a
+verdict: the job fails and is retried. Keep `MALWARE_SCANNER_MAX_BYTES` at or below clamd's
+`MaxFileSize` and `MaxScanSize`, or a plain file between the two limits is rejected too.
 
 **Which backend to run.** The stack bundles Garage. It replaced MinIO after MinIO withdrew its
 public images: Docker Hub stopped serving `minio/minio` on 2026-09-12 and `quay.io/minio/*` answers
@@ -149,7 +156,7 @@ scrypt-hashed via `better-auth/crypto`).
 | `BETTER_AUTH_SECRET` | —                                                                              | Yes        | Min 32 chars; signs cookies and derives session tokens                                                                                                                                                               |
 | `BETTER_AUTH_URL`    | —                                                                              | Prod       | Public origin used to build cookie scope and trusted-origin list                                                                                                                                                     |
 | `FRONTEND_BASE_URL`  | dev: falls back to `BETTER_AUTH_URL` w/ warning; **prod: boot fails if unset** | Yes (prod) | SPA origin that renders `/reset`, `/verify-email`, `/delete-account` pages. The SPA pulls `?token=` from the URL, shows a form, and POSTs to the matching `/api/auth/*` endpoint. Backend has no UI for these flows. |
-| `CORS_ORIGINS`       | —                                                                              | Prod       | Comma-separated allowed origins; required for cookie-bearing CORS and Socket.io upgrades                                                                                                                             |
+| `CORS_ORIGINS`       | —                                                                              | Prod       | Comma-separated allowed origins; required for cookie-bearing CORS and Socket.io upgrades. Also the only cross-site origins allowed to send a state-changing request                                                  |
 
 ### Social login (OAuth)
 
@@ -179,7 +186,8 @@ Optional. Each provider activates only when **both** its `*_CLIENT_ID` and `*_CL
 
 Two-tier auth rate limit (Auth0/Cognito pattern). STRICT bucket guards
 credential endpoints (`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`)
-keyed by IP + email; LOOSE bucket guards session ops (`sign-out`, `get-session`,
+keyed by IP + email. `change-password` and `change-email` use the STRICT per-IP
+limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
 `list-sessions`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
 because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 
@@ -196,6 +204,11 @@ because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 | `HTTP_MAX_EVENT_LOOP_DELAY_MS`      | `1000`     | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503                                      |
 
 ## Resilience & Idempotency
+
+The server stops waiting for a request that has not fully arrived after
+`UPLOAD_REQUEST_TIMEOUT_MS` plus 30 seconds (Node `requestTimeout`), so a client
+that stalls mid-body cannot hold a socket open indefinitely. The bound follows the
+upload timeout because a multipart upload is the longest legitimate request.
 
 `HTTP_REQUEST_TIMEOUT_MS` caps handler execution via a global `TimeoutInterceptor`
 — a hung `await` is aborted with a `504` (RFC 9457 `request_timeout`) so it can't
