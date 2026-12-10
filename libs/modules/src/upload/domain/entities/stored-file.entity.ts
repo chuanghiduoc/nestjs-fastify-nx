@@ -4,6 +4,7 @@ import {
   ALLOWED_MIME_TYPES,
   detectFileType,
   MIME_EXTENSIONS,
+  type MalwareScanOutcome,
   type StoredFileStatus,
 } from '@nestjs-fastify-nx/shared';
 
@@ -18,6 +19,7 @@ export interface StoredFileProps {
   size: number;
   etag: string;
   status: StoredFileStatus;
+  scanOutcome?: MalwareScanOutcome;
 }
 
 // FINALIZING → VERIFYING → READY | REJECTED. Every write in the flow is a compare-and-set on the
@@ -59,6 +61,9 @@ export class StoredFile {
   }
   get status(): StoredFileStatus {
     return this.props.status;
+  }
+  get scanOutcome(): MalwareScanOutcome | undefined {
+    return this.props.scanOutcome;
   }
 
   withStatus(status: StoredFileStatus): StoredFile {

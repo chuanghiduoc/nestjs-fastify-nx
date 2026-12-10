@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import {
+  STORED_FILE_STATUS,
+  type MalwareScanOutcome,
+  type StoredFileStatus,
+} from '@nestjs-fastify-nx/shared';
 import { StoredFile, type StoredFileProps } from '../../domain/entities/stored-file.entity';
 import type {
   StoredFileCreateOutcome,
@@ -19,6 +23,7 @@ interface StoredFileRow {
   size: number;
   etag: string;
   status: string;
+  scanOutcome: string | null;
 }
 
 type StoredFileSelector = { id: string } | { key: string };
@@ -174,6 +179,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
       size: row.size,
       etag: row.etag,
       status: row.status as StoredFileStatus,
+      scanOutcome: (row.scanOutcome as MalwareScanOutcome | null) ?? undefined,
     });
   }
 }

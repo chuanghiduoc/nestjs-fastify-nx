@@ -69,7 +69,7 @@ Copy `.env.example` to `.env` and fill in the values.
 | `MALWARE_SCANNER_HOST`                 | `localhost`                  | No                   | ClamAV daemon host (production worker uses the internal `malware-scanner` service)                                                                                                                                                                                                                                 |
 | `MALWARE_SCANNER_PORT`                 | `3310`                       | No                   | ClamAV TCP port                                                                                                                                                                                                                                                                                                    |
 | `MALWARE_SCANNER_TIMEOUT_MS`           | `30000`                      | No                   | Maximum scan duration before the file remains quarantined                                                                                                                                                                                                                                                          |
-| `MALWARE_SCANNER_MAX_BYTES`            | `2147483648`                 | No                   | Objects larger than this are published with `scanOutcome=SKIPPED_TOO_LARGE` instead of being sent to the scanner. The default is ClamAV's internal 2 GiB per-file ceiling, past which it skips the file — and, without `AlertExceedsMax`, reports it clean                                                         |
+| `MALWARE_SCANNER_MAX_BYTES`            | `2147483648`                 | No                   | Objects of this size or larger are published with `scanOutcome=SKIPPED_TOO_LARGE` instead of being sent to the scanner. The default is ClamAV's internal 2 GiB per-file ceiling, past which it skips the file — and, without `AlertExceedsMax`, reports it clean                                                   |
 
 **Upload pattern** — clients call `POST /api/v1/upload/presign` to receive a
 short-lived (5 min) S3 presigned-POST policy, upload the bytes browser→S3
@@ -98,7 +98,14 @@ and objects rejected by verification.
 `READY` on its own does not mean the object was scanned. Every scanner has a size ceiling — ClamAV
 skips anything past 2 GiB — so `stored_files.scanOutcome` records which happened: `CLEAN` for an
 object the scanner actually inspected, `SKIPPED_TOO_LARGE` for one published without inspection.
-Anything treating `READY` as "virus-checked" must read `scanOutcome` too.
+Anything treating `READY` as "virus-checked" must read `scanOutcome` too; the file endpoints
+return it for that reason.
+
+An object within the size ceiling that makes the scanner give up part-way — an archive nested too
+deep, with too many entries, or expanding past the scan limit (`Heuristics.Limits.Exceeded.*`) — is
+rejected and deleted like an infected one. A scan that runs out of time (`MaxScanTime`) is not a
+verdict: the job fails and is retried. Keep `MALWARE_SCANNER_MAX_BYTES` at or below clamd's
+`MaxFileSize` and `MaxScanSize`, or a plain file between the two limits is rejected too.
 
 **Which backend to run.** The stack bundles Garage. It replaced MinIO after MinIO withdrew its
 public images: Docker Hub stopped serving `minio/minio` on 2026-09-12 and `quay.io/minio/*` answers
