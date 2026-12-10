@@ -15,13 +15,13 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "Scans pnpm-lock.yaml against the OSV.dev vulnerability database."
   echo ""
   echo "Env flags:"
-  echo "  OSV_VERSION   Override image version (default: v2.0.2)"
+  echo "  OSV_VERSION   Override image version (default: v2.7.1)"
   exit 0
 fi
 
 cd "$(sec::repo_root)"
 
-OSV_VERSION="${OSV_VERSION:-v2.0.2}"
+OSV_VERSION="${OSV_VERSION:-v2.7.1}"
 OSV_IMAGE="ghcr.io/google/osv-scanner:${OSV_VERSION}"
 
 sec::log "OSV-Scanner ${OSV_VERSION} (lockfile + workspace)"

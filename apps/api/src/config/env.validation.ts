@@ -25,6 +25,17 @@ import pkg from '../../package.json';
 import { isCompilableTrustedProxyList, parseTrustedProxies } from '../common/http/trusted-proxies';
 
 const STORED_FILE_SIZE_COLUMN_MAX_BYTES = 2_147_483_647;
+const UPLOAD_CONCURRENCY_MAX = 1000;
+
+function uploadConcurrencyEnv(fallback: number) {
+  return z
+    .string()
+    .trim()
+    .regex(/^\d+$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(UPLOAD_CONCURRENCY_MAX))
+    .default(fallback);
+}
 
 const envSchema = z
   .object({
@@ -74,7 +85,8 @@ const envSchema = z
       .min(1024)
       .max(Number.MAX_SAFE_INTEGER)
       .default(1_073_741_824),
-    UPLOAD_MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(1).max(1000).default(4),
+    UPLOAD_MAX_CONCURRENT_REQUESTS: uploadConcurrencyEnv(4),
+    UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER: uploadConcurrencyEnv(2),
     UPLOAD_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(900_000),
 
     // Throttler
@@ -111,7 +123,7 @@ const envSchema = z
       .default('')
       .transform(parseTrustedProxies)
       .refine(isCompilableTrustedProxyList, {
-        message:
+        error:
           'TRUST_PROXY_CIDRS must be a comma-separated list of IPs, CIDR ranges, or proxy-addr presets (loopback, linklocal, uniquelocal)',
       }),
     // Per-IP WebSocket cap — prevents a single client from OOMing the gateway.
