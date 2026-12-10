@@ -9,6 +9,12 @@ Operational runbook for on-call engineers. Each section follows the pattern:
 
 **Symptom:** Domain events stop flowing. Downstream listeners (audit-log, notifications) are silent. `outbox_events` rows accumulate with `"processedAt" IS NULL`.
 
+Two alerts lead here. `OutboxLagHigh` (critical) means the oldest event still inside its retry
+budget is more than 60 s old: the relay is behind or down, so start with the scheduler logs.
+`OutboxEventsParked` (warning) means `outbox_parked_events` is above zero: the relay gave up on
+those rows and will not retry them, so start with the first query and read `lastError`. Parked rows
+do not count towards `outbox_lag_seconds`.
+
 **Diagnostic:**
 
 Prisma maps the table to snake_case but leaves column names camelCase, so every column here must
@@ -54,6 +60,11 @@ WHERE "processedAt" IS NULL
 
 Clearing `nextAttemptAt` matters: the relay only claims rows whose backoff window has elapsed, so
 resetting `attempts` alone still leaves the row invisible until the last-stamped deadline passes.
+
+Rows whose `lastError` starts with `Unsupported outbox schemaVersion` need no manual reset. The
+relay that holds the lease revives the ones it can read when it takes over and once a minute while
+it leads. A row that stays parked is newer than the relay that is leading: finish the scheduler
+rollout instead of resetting it.
 
 3. The scheduler's outbox relay picks up rows with `attempts < OUTBOX_MAX_ATTEMPTS` whose
    `nextAttemptAt` is null or already past, on the next poll cycle (`OUTBOX_POLL_INTERVAL_MS`,
@@ -515,7 +526,7 @@ ORDER BY 1 DESC
 LIMIT 14;
 ```
 
-If `ENABLE_METRICS=true`, the `outbox_lag_seconds` gauge reflects the age of the oldest unprocessed event in real time — alert when it trends upward after the relay is healthy.
+If `ENABLE_METRICS=true`, the `outbox_lag_seconds` gauge reflects the age of the oldest event still inside its retry budget in real time — alert when it trends upward after the relay is healthy. Parked rows are reported separately by `outbox_parked_events`.
 
 **Escalation:** If processed rows accumulate despite the purge running successfully (i.e. the cron completes but `count(*)` still climbs), the event volume exceeds `OUTBOX_PURGE_MAX_BATCHES × OUTBOX_PURGE_BATCH_SIZE`. Calculate the required cap:
 
@@ -624,7 +635,10 @@ docker compose logs scheduler | grep -i "NotificationsListenersModule\|Membershi
 
 **Note:** a redelivered event is a no-op, not a duplicate — the notification id is derived from the
 outbox `eventId` and the repository treats the resulting primary-key collision as the idempotency
-signal.
+signal. An event whose recipient or organization was deleted before delivery is a no-op too: the
+insert fails on the `notifications_userId_fkey` or `notifications_organizationId_fkey` foreign key,
+nothing is left to deliver, and the event is marked processed without a row. Any other insert error
+still fails the dispatch and is retried.
 
 ## 12. Backups
 

@@ -50,7 +50,7 @@ a `@Processor`. Register it as a provider:
 ```ts
 @Injectable()
 class EmailDeadLetterRouter extends createDeadLetterRouterClass(QUEUE_NAMES.EMAIL_NOTIFICATION) {
-  // Jobs that exhaust their retries are auto-routed to email-notification.dlq
+  // Jobs that land in the failed set are auto-routed to email-notification.dlq
 }
 ```
 

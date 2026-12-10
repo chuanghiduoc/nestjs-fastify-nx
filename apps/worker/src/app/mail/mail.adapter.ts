@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
@@ -11,15 +11,18 @@ export interface SendMailOptions {
   messageId?: string;
 }
 
+const SMTP_CONNECTION_TIMEOUT_MS = 10_000;
+
 @Injectable()
-export class MailAdapter implements OnModuleInit {
+export class MailAdapter implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MailAdapter.name);
   private transport!: Transporter;
   private from!: string;
+  private stopped = false;
 
   constructor(private readonly config: ConfigService<WorkerEnvConfig, true>) {}
 
-  async onModuleInit(): Promise<void> {
+  onModuleInit(): void {
     const user = this.config.get('MAIL_USER', { infer: true });
 
     this.transport = nodemailer.createTransport({
@@ -34,23 +37,29 @@ export class MailAdapter implements OnModuleInit {
       ignoreTLS: this.config.get('MAIL_IGNORE_TLS', { infer: true }),
       secure: this.config.get('MAIL_SECURE', { infer: true }),
       requireTLS: this.config.get('MAIL_REQUIRE_TLS', { infer: true }),
+      connectionTimeout: SMTP_CONNECTION_TIMEOUT_MS,
     });
 
     const name = this.config.get('MAIL_DEFAULT_NAME', { infer: true });
     const email = this.config.get('MAIL_DEFAULT_EMAIL', { infer: true });
     this.from = `"${name}" <${email}>`;
 
-    await this.verifyWithRetry();
+    void this.verifyWithRetry();
+  }
+
+  onModuleDestroy(): void {
+    this.stopped = true;
   }
 
   private async verifyWithRetry(): Promise<void> {
     const attempts = 3;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
+    for (let attempt = 1; attempt <= attempts && !this.stopped; attempt++) {
       try {
         await this.transport.verify();
         this.logger.log('Mail transport verified');
         return;
       } catch (err) {
+        if (this.stopped) return;
         if (attempt === attempts) {
           this.logger.error(
             { err },
