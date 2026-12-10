@@ -5,6 +5,7 @@ import type Redis from 'ioredis';
 import {
   applyWsMessageRateLimit,
   createWsAuthMiddleware,
+  releaseWsConnectionLease,
   renewWsConnectionLease,
   revalidateWsSession,
 } from './ws-auth.adapter';
@@ -28,8 +29,9 @@ function makeSocket(
       ...(overrides.handshakeAddress !== undefined ? { address: overrides.handshakeAddress } : {}),
     },
     // conn.remoteAddress is the raw TCP peer — always present in a real socket.
-    conn: { remoteAddress: overrides.connRemoteAddress ?? '127.0.0.1' },
+    conn: { remoteAddress: overrides.connRemoteAddress ?? '127.0.0.1', once: vi.fn() },
     data: overrides.data ?? {},
+    connected: true,
     on: vi.fn(),
   };
 }
@@ -317,6 +319,29 @@ describe('createWsAuthMiddleware', () => {
       await vi.waitFor(() => expect(redis.eval).toHaveBeenCalledTimes(2));
     });
 
+    it('releases the lease when the connection closes before the socket ever connected', async () => {
+      const auth = makeAuth(VALID_SESSION);
+      const redis = makeRedis(1);
+      const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress: '10.0.0.5' });
+
+      await createWsAuthMiddleware(auth, { redis })(socket as unknown as Socket, vi.fn());
+      const closeHandler = vi
+        .mocked(socket.conn.once)
+        .mock.calls.find(([event]) => event === 'close')?.[1] as (() => void) | undefined;
+      vi.mocked(redis.eval).mockClear();
+      closeHandler?.();
+      closeHandler?.();
+
+      await vi.waitFor(() =>
+        expect(redis.eval).toHaveBeenCalledExactlyOnceWith(
+          expect.any(String),
+          1,
+          'ws:conn:10.0.0.5',
+          'socket-1',
+        ),
+      );
+    });
+
     it('renews the exact socket lease during session revalidation', async () => {
       const auth = makeAuth(VALID_SESSION);
       const redis = makeRedis(1);
@@ -332,6 +357,55 @@ describe('createWsAuthMiddleware', () => {
         'ws:conn:10.0.0.4',
         expect.any(String),
         '600000',
+        'socket-1',
+      );
+    });
+
+    it('does not bring back the lease of a socket that has disconnected', async () => {
+      const auth = makeAuth(VALID_SESSION);
+      const redis = makeRedis(1);
+      const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress: '10.0.0.5' });
+      await createWsAuthMiddleware(auth, { redis })(socket as unknown as Socket, vi.fn());
+      const disconnectHandler = vi
+        .mocked(socket.on)
+        .mock.calls.find(([event]) => event === 'disconnect')?.[1] as (() => void) | undefined;
+      disconnectHandler?.();
+      await vi.waitFor(() => expect(redis.eval).toHaveBeenCalledTimes(2));
+      vi.mocked(redis.eval).mockClear();
+
+      await renewWsConnectionLease(redis, socket as unknown as Socket);
+
+      expect(redis.eval).not.toHaveBeenCalled();
+    });
+
+    it('does not renew the lease of a socket that is no longer connected', async () => {
+      const auth = makeAuth(VALID_SESSION);
+      const redis = makeRedis(1);
+      const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress: '10.0.0.6' });
+      await createWsAuthMiddleware(auth, { redis })(socket as unknown as Socket, vi.fn());
+      vi.mocked(redis.eval).mockClear();
+      socket.connected = false;
+
+      await renewWsConnectionLease(redis, socket as unknown as Socket);
+
+      expect(redis.eval).not.toHaveBeenCalled();
+    });
+
+    it('releases a lease once, however many times release is asked for', async () => {
+      const auth = makeAuth(VALID_SESSION);
+      const redis = makeRedis(1);
+      const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress: '10.0.0.7' });
+      await createWsAuthMiddleware(auth, { redis })(socket as unknown as Socket, vi.fn());
+      vi.mocked(redis.eval).mockClear();
+
+      await releaseWsConnectionLease(redis, socket as unknown as Socket);
+      await releaseWsConnectionLease(redis, socket as unknown as Socket);
+
+      expect(redis.eval).toHaveBeenCalledTimes(1);
+      expect(redis.eval).toHaveBeenCalledWith(
+        expect.any(String),
+        1,
+        'ws:conn:10.0.0.7',
         'socket-1',
       );
     });

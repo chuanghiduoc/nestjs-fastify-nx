@@ -72,23 +72,45 @@ vi.mock('bullmq', () => {
 });
 
 import {
+  admitAuthAttempt,
   createBullBoardPlugin,
   createProblemDetailsErrorHandler,
   parseBasicAuth,
-  recordAuthFailure,
 } from './create-bull-board-plugin';
 
 const BASE_PATH = '/api/admin/queues';
 
+const CHARGED = '1';
+const NOT_CHARGED = '0';
+
 function makeRedis(overrides: Partial<Redis> = {}): Redis {
-  let calls = 0;
+  const failures = new Map<string, number>();
   return {
-    eval: vi.fn(async () => {
-      calls += 1;
-      return [calls, 60_000];
-    }),
+    eval: vi.fn(
+      async (
+        _script: string,
+        _numberOfKeys: number,
+        key: string,
+        _windowMs: string,
+        max: string,
+        charge: string,
+      ) => {
+        const count = failures.get(key) ?? 0;
+        if (count >= Number(max)) return [1, 60_000];
+        if (charge === CHARGED) failures.set(key, count + 1);
+        return [0, 60_000];
+      },
+    ),
     ...overrides,
   } as unknown as Redis;
+}
+
+function chargeFlags(redis: Redis): unknown[] {
+  return vi.mocked(redis.eval).mock.calls.map((call) => call.at(-1));
+}
+
+function budgetKeys(redis: Redis): unknown[] {
+  return vi.mocked(redis.eval).mock.calls.map((call) => call[2]);
 }
 
 function baseOpts(redis: Redis) {
@@ -265,32 +287,60 @@ describe('parseBasicAuth', () => {
   });
 });
 
-describe('recordAuthFailure', () => {
-  it('returns the counter and remaining window', async () => {
-    const redis = { eval: vi.fn().mockResolvedValue([3, 42_000]) } as unknown as Redis;
-    await expect(recordAuthFailure(redis, '10.0.0.1')).resolves.toEqual({
-      count: 3,
+describe('admitAuthAttempt', () => {
+  it('charges a failed attempt against the budget of its client network', async () => {
+    const redis = { eval: vi.fn().mockResolvedValue([0, 42_000]) } as unknown as Redis;
+
+    await expect(admitAuthAttempt(redis, '10.0.0.1', false)).resolves.toEqual({
+      blocked: false,
+      ttlMs: 42_000,
+    });
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      'bull-board:auth-fail:10.0.0.1',
+      '60000',
+      '10',
+      CHARGED,
+    );
+  });
+
+  it('reads the budget without charging an authenticated attempt', async () => {
+    const redis = { eval: vi.fn().mockResolvedValue([0, -2]) } as unknown as Redis;
+
+    await expect(admitAuthAttempt(redis, '10.0.0.1', true)).resolves.toEqual({
+      blocked: false,
+      ttlMs: 0,
+    });
+    expect(chargeFlags(redis)).toEqual([NOT_CHARGED]);
+  });
+
+  it('reports a network that spent its budget, accepting string replies', async () => {
+    const redis = { eval: vi.fn().mockResolvedValue(['1', '42000']) } as unknown as Redis;
+
+    await expect(admitAuthAttempt(redis, '10.0.0.1', true)).resolves.toEqual({
+      blocked: true,
       ttlMs: 42_000,
     });
   });
 
-  it('accepts string replies from the Redis client', async () => {
-    const redis = { eval: vi.fn().mockResolvedValue(['3', '42000']) } as unknown as Redis;
-    await expect(recordAuthFailure(redis, '10.0.0.1')).resolves.toEqual({
-      count: 3,
-      ttlMs: 42_000,
-    });
+  it('shares one budget across the addresses of an IPv6 /64', async () => {
+    const redis = { eval: vi.fn().mockResolvedValue([0, 42_000]) } as unknown as Redis;
+
+    await admitAuthAttempt(redis, '2001:db8:1:2::1', false);
+    await admitAuthAttempt(redis, '2001:db8:1:2:ffff:ffff:ffff:9', false);
+
+    expect(budgetKeys(redis)).toEqual([
+      'bull-board:auth-fail:2001:db8:1:2::/64',
+      'bull-board:auth-fail:2001:db8:1:2::/64',
+    ]);
   });
 
-  it('clamps a negative TTL (key without expiry) to zero', async () => {
-    const redis = { eval: vi.fn().mockResolvedValue([3, -1]) } as unknown as Redis;
-    await expect(recordAuthFailure(redis, '10.0.0.1')).resolves.toEqual({ count: 3, ttlMs: 0 });
-  });
-
-  it('throws when the counter reply is not numeric', async () => {
+  it('throws when the admission reply is malformed', async () => {
     const redis = { eval: vi.fn().mockResolvedValue(['nope', 1]) } as unknown as Redis;
-    await expect(recordAuthFailure(redis, '10.0.0.1')).rejects.toThrow(
-      /Unexpected fixed-window counter reply/,
+
+    await expect(admitAuthAttempt(redis, '10.0.0.1', false)).rejects.toThrow(
+      /Unexpected fixed-window admission reply/,
     );
   });
 
@@ -298,7 +348,8 @@ describe('recordAuthFailure', () => {
     const redis = {
       eval: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
     } as unknown as Redis;
-    await expect(recordAuthFailure(redis, '10.0.0.1')).rejects.toThrow('ECONNREFUSED');
+
+    await expect(admitAuthAttempt(redis, '10.0.0.1', false)).rejects.toThrow('ECONNREFUSED');
   });
 });
 
@@ -327,7 +378,96 @@ describe('createBullBoardPlugin', () => {
     });
 
     expect(res.statusCode).toBe(401);
-    expect(redis.eval).toHaveBeenCalledOnce();
+    expect(chargeFlags(redis)).toEqual([CHARGED]);
+  });
+
+  it('switches to 429 problem+json once the failed-attempt budget is spent', async () => {
+    const redis = makeRedis();
+    app = await buildApp(redis);
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await app.inject({
+        method: 'GET',
+        url: BASE_PATH,
+        headers: { authorization: authHeader('admin', 'wrong') },
+      });
+      statuses.push(res.statusCode);
+    }
+
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(401));
+    expect(statuses[10]).toBe(429);
+
+    const throttled = await app.inject({
+      method: 'GET',
+      url: BASE_PATH,
+      headers: { authorization: authHeader('admin', 'wrong') },
+    });
+    expect(throttled.statusCode).toBe(429);
+    expect(throttled.headers['content-type']).toContain('application/problem+json');
+    expect(throttled.headers['retry-after']).toBe('60');
+    expect(throttled.headers['www-authenticate']).toBeUndefined();
+    expect(throttled.json()).toMatchObject({ status: 429, code: 'rate_limited' });
+  });
+
+  it('never charges authenticated traffic against the budget', async () => {
+    const redis = makeRedis();
+    app = await buildApp(redis);
+
+    for (let i = 0; i < 40; i++) {
+      const res = await app.inject({
+        method: 'GET',
+        url: BASE_PATH,
+        headers: { authorization: authHeader('admin', 'secret') },
+      });
+      expect(res.statusCode).toBe(200);
+    }
+
+    expect(chargeFlags(redis)).toEqual(Array(40).fill(NOT_CHARGED));
+  });
+
+  it('refuses valid credentials too once their network spent the budget', async () => {
+    const redis = makeRedis();
+    app = await buildApp(redis);
+    for (let i = 0; i < 10; i++) {
+      await app.inject({
+        method: 'GET',
+        url: BASE_PATH,
+        headers: { authorization: authHeader('admin', 'wrong') },
+      });
+    }
+
+    const res = await app.inject({
+      method: 'GET',
+      url: BASE_PATH,
+      headers: { authorization: authHeader('admin', 'secret') },
+    });
+
+    expect(res.statusCode).toBe(429);
+    expect(res.headers['retry-after']).toBe('60');
+    expect(res.json()).toMatchObject({ status: 429, code: 'rate_limited' });
+  });
+
+  it('keeps serving an operator on another network while one network is refused', async () => {
+    const redis = makeRedis();
+    app = await buildApp(redis);
+    for (let i = 0; i < 10; i++) {
+      await app.inject({
+        method: 'GET',
+        url: BASE_PATH,
+        remoteAddress: '203.0.113.7',
+        headers: { authorization: authHeader('admin', 'wrong') },
+      });
+    }
+
+    const res = await app.inject({
+      method: 'GET',
+      url: BASE_PATH,
+      remoteAddress: '198.51.100.9',
+      headers: { authorization: authHeader('admin', 'secret') },
+    });
+
+    expect(res.statusCode).toBe(200);
   });
 
   it('serves static assets to an authenticated operator without throttling', async () => {
@@ -342,7 +482,7 @@ describe('createBullBoardPlugin', () => {
       });
       expect(res.statusCode).toBe(200);
     }
-    expect(redis.eval).not.toHaveBeenCalled();
+    expect(chargeFlags(redis)).toEqual(Array(30).fill(NOT_CHARGED));
   });
 
   it('accepts a password containing colons', async () => {
@@ -356,7 +496,7 @@ describe('createBullBoardPlugin', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(redis.eval).not.toHaveBeenCalled();
+    expect(chargeFlags(redis)).toEqual([NOT_CHARGED]);
   });
 
   it('rejects a credential whose length differs from the secret', async () => {
@@ -391,7 +531,8 @@ describe('createBullBoardPlugin', () => {
     expect(res.json()).toMatchObject({ status: 503, code: 'service_unavailable' });
   });
 
-  it('still serves a valid operator while the throttle store is down', async () => {
+  it('fails closed for a valid operator too while the throttle store is down', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const redis = makeRedis({
       eval: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
     } as unknown as Partial<Redis>);
@@ -403,7 +544,8 @@ describe('createBullBoardPlugin', () => {
       headers: { authorization: authHeader('admin', 'secret') },
     });
 
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['retry-after']).toBe('5');
   });
 
   it('renders an error raised inside the Bull Board scope as problem+json', async () => {

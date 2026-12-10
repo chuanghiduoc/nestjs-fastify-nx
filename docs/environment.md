@@ -235,6 +235,12 @@ upload timeout because a multipart upload is the longest legitimate request.
 pin a worker. Node cannot cancel the orphaned promise, so the background work still
 finishes; the client just stops waiting.
 
+Redis commands on the request path (throttler, auth rate limit, idempotency, Bull Board
+budget, WebSocket connection lease) wait at most one second for a reply. A Redis that
+accepts connections but does not answer is then treated like one that is down: the
+command fails and each feature applies its outage policy (`THROTTLER_FAIL_OPEN`,
+`AUTH_RATE_LIMIT_FAIL_OPEN`, idempotency fails open, Bull Board fails closed).
+
 Idempotency-Key replay (Stripe pattern) protects mutating `/api/v1/*` requests. A
 client sends `Idempotency-Key: <opaque>`; the first response (2xx) is cached in
 Redis (cache DB 5) and replayed byte-for-byte on retries, with an
@@ -331,9 +337,14 @@ safe because command handlers roll back their transaction on error.
 | `BULL_BOARD_PASSWORD` | `admin` | Yes (rotate in prod) | Basic-auth password; the env validator rejects defaults in production |
 
 Brute-force protection is not configurable: `/api/admin/queues` allows 10 **failed** Basic-auth
-attempts per IP per minute, counted in the shared rate-limit Redis (db 4) so the ceiling holds
-across replicas. Authenticated traffic is never counted — the dashboard polls its queue API every
-few seconds. If that Redis is unreachable the surface fails closed with `503`.
+attempts per client network (the address for IPv4, the /64 for IPv6) per minute, counted in the
+shared rate-limit Redis (db 4) so the ceiling holds across replicas. Authenticated traffic is never
+counted — the dashboard polls its queue API every few seconds — but once a network has spent the
+budget, every request from it answers `429` until the minute is over, valid credentials included:
+a correct password that still got through would turn the budget into a no-op for a guesser. An
+operator who shares an address with a guesser (NAT, VPN exit) is therefore locked out for up to a
+minute. Every request reads that counter, so if that Redis is unreachable or does not answer the
+surface fails closed with `503`, for valid credentials as well.
 
 ## Observability
 

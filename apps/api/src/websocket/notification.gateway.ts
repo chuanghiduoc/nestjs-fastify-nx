@@ -30,6 +30,7 @@ import {
 } from './ws-auth.adapter';
 import { BoundedConcurrencyLimiter, jitterDelay } from './bounded-concurrency';
 import { DEV_ALLOWED_ORIGINS } from '../common/http/cors-origins';
+import { createApiRedis } from '../common/redis/api-redis.factory';
 import type { EnvConfig } from '../config/env.validation';
 
 type WsRedisEnv = Pick<
@@ -105,14 +106,7 @@ export class NotificationGateway
     this.pubClient = new Redis({ host, port, password, db, retryStrategy: redisReconnectStrategy });
     this.subClient = this.pubClient.duplicate();
 
-    this.rateLimitClient = new Redis({
-      host,
-      port,
-      password,
-      db,
-      retryStrategy: redisReconnectStrategy,
-      enableOfflineQueue: false,
-    });
+    this.rateLimitClient = createApiRedis({ host, port, password }, db);
 
     this.pubClient.on('error', (err: Error) =>
       this.logger.error({ err }, 'Socket.io Redis pub error'),
