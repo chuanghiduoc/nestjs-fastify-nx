@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { BadRequestException, HttpException, PayloadTooLargeException } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
+import type { AuthenticatedApiKey, AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
 import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import {
   assertMagicBytesMatch,
@@ -34,8 +35,12 @@ const UNCAPPED_PART_LIMITS = (fileSize: number) => ({
 
 const DEFAULT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 900_000;
+const DEFAULT_MAX_CONCURRENT_REQUESTS = 4;
+const DEFAULT_MAX_CONCURRENT_REQUESTS_PER_USER = 2;
+const CAPACITY_RETRY_AFTER_SECONDS = '1';
 const prepared = new WeakMap<FastifyRequest, Promise<PreparedMultipartUpload[]>>();
 let activeRequests = 0;
+const activeRequestsByOwner = new Map<string, number>();
 
 export function prepareMultipartUploads(
   request: FastifyRequest,
@@ -74,13 +79,44 @@ export async function prepareMultipartUpload(
   return files[0];
 }
 
-function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSignal {
-  const maximum = positiveIntEnv('UPLOAD_MAX_CONCURRENT_REQUESTS', 4);
-  if (activeRequests >= maximum) {
-    void reply.header('retry-after', '1');
-    throw new HttpException('Upload capacity reached. Retry shortly.', 429);
-  }
+function uploadOwnerOf(request: FastifyRequest): string {
+  const authenticated = request as FastifyRequest & {
+    user?: AuthenticatedSession;
+    apiKey?: AuthenticatedApiKey;
+  };
+  if (authenticated.apiKey) return `api-key:${authenticated.apiKey.apiKeyId}`;
+  if (authenticated.user) return `user:${authenticated.user.userId}`;
+  return `ip:${request.ip}`;
+}
+
+function rejectAtCapacity(reply: FastifyReply, message: string): never {
+  void reply.header('retry-after', CAPACITY_RETRY_AFTER_SECONDS);
+  throw new HttpException(message, 429);
+}
+
+function reserveSlot(request: FastifyRequest, reply: FastifyReply): () => void {
+  const owner = uploadOwnerOf(request);
+  const ownerActive = activeRequestsByOwner.get(owner) ?? 0;
+  const ownerMaximum = positiveIntEnv(
+    'UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER',
+    DEFAULT_MAX_CONCURRENT_REQUESTS_PER_USER,
+  );
+  if (ownerActive >= ownerMaximum)
+    rejectAtCapacity(reply, 'Too many concurrent uploads for this account. Retry shortly.');
+  const maximum = positiveIntEnv('UPLOAD_MAX_CONCURRENT_REQUESTS', DEFAULT_MAX_CONCURRENT_REQUESTS);
+  if (activeRequests >= maximum) rejectAtCapacity(reply, 'Upload capacity reached. Retry shortly.');
   activeRequests += 1;
+  activeRequestsByOwner.set(owner, ownerActive + 1);
+  return () => {
+    activeRequests -= 1;
+    const remaining = (activeRequestsByOwner.get(owner) ?? 1) - 1;
+    if (remaining > 0) activeRequestsByOwner.set(owner, remaining);
+    else activeRequestsByOwner.delete(owner);
+  };
+}
+
+function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSignal {
+  const releaseSlot = reserveSlot(request, reply);
   const controller = new AbortController();
   const abort = (): void => controller.abort();
   const timer = setTimeout(abort, positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS));
@@ -89,7 +125,7 @@ function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSign
   const release = (): void => {
     if (released) return;
     released = true;
-    activeRequests -= 1;
+    releaseSlot();
     clearTimeout(timer);
     controller.abort();
     request.raw.off('aborted', abort);
