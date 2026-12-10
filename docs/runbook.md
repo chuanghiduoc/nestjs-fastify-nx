@@ -367,9 +367,9 @@ SELECT c.relname
 ```
 
 3. Read the diff row by row. A checksum update does not run DDL.
-   - **A row is missing from the live output, or its fingerprint differs.** Run the matching statements from the current `migration.sql`:
+   - **A row is missing from the live output, or its fingerprint differs.** Run the matching statements from the current `migration.sql`, each object's statements inside one `BEGIN … COMMIT`, so that no session sees the object missing, without its trigger or policy, or executable by `PUBLIC`:
      - A function: its `CREATE OR REPLACE FUNCTION` together with the `REVOKE` that follows it. Replacing a function keeps its old privileges, and a new function is executable by `PUBLIC` until it is revoked, which is what the `public execute` row shows. If PostgreSQL refuses the replacement because the return type or a parameter name changed, drop the function first.
-     - A trigger or a policy: drop it and create it again. The letter before the slash in a trigger row is its enabled state: `O` is restored with `ENABLE TRIGGER`, `R` with `ENABLE REPLICA TRIGGER`, `A` with `ENABLE ALWAYS TRIGGER`.
+     - A trigger or a policy: drop it and create it again in the same transaction. The letter before the slash in a trigger row is its enabled state: `O` is restored with `ENABLE TRIGGER`, `R` with `ENABLE REPLICA TRIGGER`, `A` with `ENABLE ALWAYS TRIGGER`.
      - Row security: the two flags are `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`; set both to match the scratch output (`DISABLE` and `NO FORCE` are the opposites).
      - A check constraint: look for rows that break the new rule first, then swap it in one statement (`ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT …`) so that a failure leaves the old constraint in place. The statement locks the table while it validates every row.
    - **A row exists only in the live output.** It is either an object of a migration the scratch database did not apply, or one the current `init` no longer creates. Drop the second kind.

@@ -61,12 +61,20 @@
 # overlay is attachable — and deploy the stack only when both succeeded. Run
 # them from the new release's checkout, so the grants script is the new one;
 # `MIGRATION_IMAGE` is the new release's image, exported in the shell the way
-# `docker stack deploy` needs it:
+# `docker stack deploy` needs it. The env files are sourced rather than passed
+# with `--env-file`, which keeps quote characters that Compose strips, so a
+# quoted password would otherwise reach Postgres with its quotes:
 #
-#   docker run --rm --network app_app-net --env-file .env.migration "$MIGRATION_IMAGE"
-#   docker run --rm --network app_app-net --env-file .env \
-#     -v "$PWD/docker/postgres/provision-runtime-roles.sh:/provision-runtime-roles.sh:ro" \
-#     --entrypoint /bin/sh postgres:19-alpine /provision-runtime-roles.sh
+#   (set -a; . ./.env.migration; set +a
+#    docker run --rm --network app_app-net \
+#      $(grep -oE '^[A-Z_][A-Z0-9_]*' .env.migration | sed 's/^/-e /') "$MIGRATION_IMAGE")
+#   (set -a; . ./.env; set +a
+#    docker run --rm --network app_app-net \
+#      -e POSTGRES_ADMIN_USER -e POSTGRES_ADMIN_PASSWORD -e POSTGRES_DB \
+#      -e API_DB_USER -e API_DB_PASSWORD -e WORKER_DB_USER -e WORKER_DB_PASSWORD \
+#      -e SCHEDULER_DB_USER -e SCHEDULER_DB_PASSWORD \
+#      -v "$PWD/docker/postgres/provision-runtime-roles.sh:/provision-runtime-roles.sh:ro" \
+#      --entrypoint /bin/sh postgres:19-alpine /provision-runtime-roles.sh)
 #
 # The `db-grants` service of the stack does not help here: it runs again only
 # when its service spec changes, and then with the script already on the
