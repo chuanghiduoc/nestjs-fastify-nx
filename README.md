@@ -39,7 +39,6 @@
   <a href="#why-this-boilerplate">Why this boilerplate?</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="docs/getting-started.md">Documentation</a> ·
-  <a href="docs/fork-guide.md">Fork guide</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -343,8 +342,7 @@ Full flow: [docs/deployment.md](docs/deployment.md).
 
 ## Documentation
 
-- [Fork guide](docs/fork-guide.md) — env separation, endpoint examples, and code map
-- [Getting Started](docs/getting-started.md) — local setup, tooling, common gotchas
+- [Getting Started](docs/getting-started.md) — local setup, production env files, endpoint map, and code map
 - [Architecture](docs/architecture.md) — module map, boundaries, dataflow
 - [Domain Module Anatomy](docs/domain-module-anatomy.md) — every file in a module explained file-by-file (beginner-friendly)
 - [Creating a Module](docs/creating-a-module.md) — DDD/CQRS scaffold walkthrough

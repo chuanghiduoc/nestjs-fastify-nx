@@ -168,11 +168,14 @@ Shipped: the permission catalog (`@nestjs-fastify-nx/shared`), the port and
 16 behavioural tests run against both adapters, which is the evidence for the
 swap guarantee below.
 
-Not yet built: the Redis permission cache with a per-organization version counter
-(section 6 of ADR-0001's sibling design). Every check currently resolves the
-membership and its custom roles from Postgres, which is one or two indexed reads
-per request. Add the cache when a measurement — not an intuition — says it is
-needed; the port does not change when it arrives.
+Not yet built:
+
+- The entitlement gate in section 6. The boilerplate has no plan or billing model, so
+  there is nothing to check against ([ADR-0012](0012-billing-out-of-scope.md)).
+- A Redis permission cache with a per-organization version counter. Every check currently resolves the
+  membership and its custom roles from Postgres, which is one or two indexed reads
+  per request. Add the cache when a measurement — not an intuition — says it is
+  needed; the port does not change when it arrives.
 
 ## Consequences
 

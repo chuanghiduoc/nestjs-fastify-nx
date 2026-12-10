@@ -261,7 +261,7 @@ that included it would let one compromised response hand over every other device
 
 ## Container hardening reference
 
-Per-service Dockerfile properties relied on by the scanners above:
+Properties of the `app` and `migration` images (one `Dockerfile`) that the scanners above rely on:
 
 - Base image pinned by SHA256 digest (immune to tag mutation); the runtime
   stage runs `apk upgrade --no-cache` so Alpine security patches land before
@@ -286,8 +286,10 @@ Per-service Dockerfile properties relied on by the scanners above:
 
 ## Session revocation windows
 
-- Password reset revokes every session (
-  evokeSessionsOnPasswordReset: true); password change forces
-  evokeOtherSessions server-side, so the SPA cannot forget it.
-- The signed session cookie cache is 60 seconds. /api/v1/* and WebSocket revalidation always read the session row, so revocation there is immediate; /api/auth/organization/* may honour a cached cookie for up to 60 seconds.
-- There is no server-side concurrent-session cap. Users can list and revoke their own devices via /api/v1/sessions; a cap is a product decision, not a security invariant.
+- A password reset revokes every session (`revokeSessionsOnPasswordReset: true`). A password change
+  forces `revokeOtherSessions` on the server, so the SPA cannot forget it.
+- The signed session cookie cache lasts 60 seconds. `/api/v1/*` and the WebSocket revalidation
+  always read the session row, so revocation there is immediate. `/api/auth/organization/*` can
+  accept a cached cookie for up to 60 seconds.
+- There is no server-side cap on concurrent sessions. Users can list and revoke their own devices
+  through `/api/v1/sessions`. A cap is a product decision, not a security invariant.

@@ -30,7 +30,7 @@
 
 Production-grade NestJS + Fastify + Nx monorepo. DDD/CQRS, Better Auth (cookie sessions), GraphQL (Mercurius), Socket.io, BullMQ, OpenTelemetry, Sentry. Four runnable apps: `api`, `worker`, `scheduler`, `migration`.
 
-**Read `docs/agent-gotchas.md` before touching dependencies, `main.ts`, the outbox, metrics, or auth rate-limiting.** It holds the failure modes that already cost this repo a production incident — they are not re-stated here.
+**Read `docs/contributor-gotchas.md` before you change dependencies, `main.ts`, the outbox, metrics, or auth rate-limiting.** It holds the failure modes that are easy to cause and hard to see in a review. This file does not repeat them.
 
 ## Language
 
@@ -100,7 +100,7 @@ Rules that bite:
 - DTO naming is **always singular**: `<ctx>.dto.ts` (leaf) or `presentation/dto/<name>.dto.ts` (engine) is the presentation DTO. `class-validator` belongs only in DTO files; `@nestjs/swagger` only in presentation DTOs and controllers (`<ctx>.dto.ts` / `<ctx>.controller.ts` in a leaf, `presentation/**` in an engine) — operation files and ports stay framework-agnostic. Application result types are **pure TS**: in the operation files for a leaf, in `application/dto/` when several engine operations share them; a presentation DTO is never reused as an application type.
 - A repository port goes in `<ctx>-repository.port.ts` (leaf) or `domain/ports/<name>.port.ts` (engine); an outbound capability with no domain meaning (queue dispatcher, mailer) gets its own `<name>.dispatcher.ts` under `application/ports/` (engine) or a flat `<name>.dispatcher.ts` file.
 - **CQRS**: handlers are found by the bus explorer (`CqrsModule.forRoot()` per runnable app) — never inject a handler directly, dispatch through `CommandBus`/`QueryBus`. Commands/queries extend `Command<T>`/`Query<T>`; the barrel exports them and their result types, **not** the handlers.
-- **Domain events flow through the outbox**, never the in-memory `@nestjs/cqrs` EventBus, and never `eventEmitter.emit()` / `queue.add()` from a command handler — those are lost on rollback. Two producer paths and the full ruleset: `docs/agent-gotchas.md`.
+- **Domain events flow through the outbox**, never the in-memory `@nestjs/cqrs` EventBus, and never `eventEmitter.emit()` / `queue.add()` from a command handler — those are lost on rollback. Two producer paths and the full ruleset: `docs/contributor-gotchas.md`.
 
 ## Common workflows
 
@@ -113,7 +113,7 @@ pnpm nx affected -t lint test build typecheck --base=origin/main   # the gate
 pnpm nx test <project> -- --coverage    # coverage is CI-only locally; reproduce before pushing
 pnpm nx run api:e2e                     # Testcontainers; TESTCONTAINERS_REUSE=true to persist
 
-pnpm db:migrate --name <slug>           # see the single-migration policy below
+pnpm db:migrate --name <slug>           # new migration; see the migration policy below
 pnpm db:deploy | db:seed | db:studio | db:generate
 pnpm codegen:full                       # OpenAPI spec → orval → libs/api-client
 pnpm sync | reset | clean | graph        # after creating libs / stale caches
@@ -122,7 +122,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 
 **A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `libs/modules` group package's exports map the moment the folder + entry exist. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
 
-**Single migration by design**: a fork runs one clean `20260501000000_init` rather than replaying history. Pre-release schema changes are folded into it, then verified with `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` printing an empty migration. Once a fork has deployed, switch to additive migrations.
+**Every schema change is a new migration.** Change `prisma/schema.prisma`, then run `pnpm db:migrate --name <slug>`. Prisma creates the folder `prisma/migrations/<timestamp>_<slug>/`. Never edit a migration that a database has applied: Prisma records a checksum for each applied migration and reports a changed file as a mismatch. `20260501000000_init` is the frozen baseline. Do not edit it and do not fold new changes into it. Make each migration additive where possible (expand, backfill, contract), so that a deploy never needs a reset.
 
 ## Conventions agents must respect
 
@@ -134,7 +134,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 5. **Conventional Commits** (lefthook + commitlint): `feat|fix|chore|test|docs|refactor|ci|perf|build|revert|style`, subject lowercase, ≤100 chars.
 6. **Validation is declarative.** Pipes and decorators, not hand-rolled `if`/regex. Id path params MUST be `@Param('id', new ParseUUIDPipe({ version: '7' }))` — a bare `ParseUUIDPipe` accepts any version. Read the caller via `@CurrentUser() user: AuthenticatedSession` from `@nestjs-fastify-nx/infra/auth` — never `@Req() req: FastifyRequest & { user }`, and never a per-module copy of that decorator. Reserve `if`/`else` for authorization logic no decorator can express.
 7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. Locally, lefthook runs on pre-commit lint-staged (staged files), `nx affected -t typecheck --uncommitted` and a staged secret scan (all three skipped on merge/rebase); on pre-push the origin/main-scoped lint+typecheck and a full-history gitleaks scan. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
-8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/agent-gotchas.md`.
+8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/contributor-gotchas.md`.
 
 ### API contract (fixed)
 
@@ -164,7 +164,7 @@ Full guides: `docs/error-handling.md`, `docs/code-standards.md`.
 
 ## Documentation map
 
-`docs/agent-gotchas.md` (read first) · `architecture.md` · `getting-started.md` · `creating-a-module.md` · `domain-module-anatomy.md` · `environment.md` · `deployment.md` · `security.md` · `authentication-flow.md` · `fork-guide.md` · `observability.md` + `observability-guide.md` · `troubleshooting.md` · `runbook.md` · `code-standards.md` · `error-handling.md` · `scaling-to-services.md` · `adr/` · `CONTRIBUTING.md` (repo root)
+`docs/contributor-gotchas.md` (read first) · `architecture.md` · `getting-started.md` · `creating-a-module.md` · `domain-module-anatomy.md` · `environment.md` · `deployment.md` · `security.md` · `authentication-flow.md` · `observability.md` · `troubleshooting.md` · `runbook.md` · `code-standards.md` · `error-handling.md` · `scaling-to-services.md` · `adr/` · `CONTRIBUTING.md` (repo root)
 
 ## Knowledge graph (code-review-graph MCP)
 

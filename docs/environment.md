@@ -107,11 +107,9 @@ rejected and deleted like an infected one. A scan that runs out of time (`MaxSca
 verdict: the job fails and is retried. Keep `MALWARE_SCANNER_MAX_BYTES` at or below clamd's
 `MaxFileSize` and `MaxScanSize`, or a plain file between the two limits is rejected too.
 
-**Which backend to run.** The stack bundles Garage. It replaced MinIO after MinIO withdrew its
-public images: Docker Hub stopped serving `minio/minio` on 2026-09-12 and `quay.io/minio/*` answers
-401 for every tag since 2026-09-24, so a MinIO-based compose file cannot be pulled on a fresh host.
-The adapter is plain S3, so pointing `STORAGE_ENDPOINT` at another backend works — provided the
-target implements the three operations this upload flow is built on.
+**Which backend to run.** The stack bundles Garage ([ADR-0009](adr/0009-bundled-object-storage-garage.md)
+gives the reasons). The adapter is plain S3, so you can point `STORAGE_ENDPOINT` at another backend.
+The backend must implement the three operations that the upload flow uses.
 
 | Operation                                      | Used for                                                  |
 | ---------------------------------------------- | --------------------------------------------------------- |

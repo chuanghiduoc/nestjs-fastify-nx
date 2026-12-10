@@ -453,7 +453,7 @@ open. `this.prisma.readTarget()` serves `findAllCursor` — the replica when
 `prisma.db` / `prisma.dbRead` directly: those bypass the AsyncLocalStorage
 transaction and silently lose outbox atomicity. See
 [`architecture.md`](./architecture.md) for the read-your-writes rule and
-`docs/agent-gotchas.md` for the transaction accessor contract.
+`docs/contributor-gotchas.md` for the transaction accessor contract.
 
 **Rules**: translate Prisma error codes here (`P2002` → `DomainException` with
 `kind: 'conflict'` and the domain `code`; every other Prisma error is re-thrown

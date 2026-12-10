@@ -44,25 +44,6 @@ ships a `package.json` with its `name`/`exports` and declares its siblings as
 `postinstall`); consumers import Prisma types from the
 `@nestjs-fastify-nx/infra/database` barrel, not from `@prisma/client` directly.
 
-### Import `@nestjs-fastify-nx/admin` not found (moved library)
-
-Symptom: `Cannot find module '@nestjs-fastify-nx/admin'`.
-
-Cause: admin module was moved from `libs/modules/admin` to `libs/composition/admin`.
-
-Resolution: update your import from `@nestjs-fastify-nx/admin` to
-`@nestjs-fastify-nx/composition-admin`. The import resolves through the package
-`name` in `libs/composition/admin/package.json`; run `pnpm install` after the
-move so pnpm recreates the workspace link.
-
-### Import `@nestjs-fastify-nx/upload` pointing to old path
-
-Symptom: `Cannot find module from apps/api/src/common/upload`.
-
-Cause: upload module moved from `apps/api/src/common/upload` to `libs/modules/src/upload`.
-
-Resolution: update your import to `@nestjs-fastify-nx/modules/upload`.
-
 ### Nx marks a build/typecheck "flaky", or `tsc` errors with TS6305 / EPERM
 
 Symptom: `nx affected` succeeds but prints "Nx detected a flaky task", or an occasional
@@ -112,49 +93,12 @@ Symptom: `pnpm codegen` (orval) aborts before generating the client:
 SyntaxError: The requested module 'js-yaml' does not provide an export named 'default'
 ```
 
-Cause: orval's ESM config bundle does `import yaml from "js-yaml"` (a default import).
-`js-yaml@5` is pure ESM and dropped the default export, so the import fails. The `js-yaml`
-version is controlled by the `overrides` entry in `pnpm-workspace.yaml` (not `package.json`).
-When that override was `">=4.2.0"` it floated up to `js-yaml@5` on any lockfile regeneration
-(e.g. a Dependabot bump), silently breaking codegen — the orval version was a red herring,
-every orval release broke once js-yaml floated to v5.
+Cause: the ESM config bundle of orval uses a default import of `js-yaml`. `js-yaml@5` is pure ESM and has
+no default export, so the import fails. The `overrides` entry in `pnpm-workspace.yaml` (not
+`package.json`) controls the `js-yaml` version. An open `>=` range lets a lockfile update move it to v5.
 
-Resolution: keep the override capped at v4 — `"js-yaml": ">=4.3.2 <5"` in `pnpm-workspace.yaml`.
-It stays there until orval switches to a named `js-yaml` import; there is no reason to relax it.
-
-### Dependabot proposes `typescript` 7.x (major) — why it is ignored
-
-The `typescript` npm package is intentionally pinned to `^6.0.x`. Typecheck and build already
-run the faster TS 7 native compiler through the separate `@typescript/native` package, but the
-`typescript` package itself feeds tools that bind to the **TS 6** Compiler API:
-`typescript-eslint`, `orval`, and `vite`. Bumping `typescript` to 7.0.x crashes eslint across
-every project with `Cannot read properties of undefined (reading 'Ts')` /
-`(reading 'Intrinsic')`. The bump is blocked in `.github/dependabot.yml`
-(`dependency-name: typescript`, `version-update:semver-major`).
-
-Why each tool blocks (verified 2026-07-13):
-
-- **typescript-eslint** — the sole hard blocker. 8.63.0 pins `peerDependencies.typescript`
-  to `>=4.8.4 <6.1.0`; forcing TS 7 crashes `@typescript-eslint/typescript-estree`. Tracking
-  issue: [typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940).
-- **orval** — already fine (8.20.0+ handles the TS 6 side-by-side alias); it only needs a
-  TS 6 Compiler API to remain available.
-- **vite** — unaffected; 8.x has no `typescript` dependency at all (it transpiles via esbuild).
-
-There is a deeper reason this can't move yet: **TypeScript 7.0 ships without a programmatic
-Compiler API** — a stable API is only expected in **TypeScript 7.1**. So even the tools want
-to wait.
-
-When to un-ignore: remove the `typescript` ignore entry once **both** hold — (1) TypeScript 7.1
-ships the stable Compiler API, and (2) `typescript-eslint` publishes a release whose
-`typescript` peer range includes `7.x`. Quick check:
-
-```bash
-npm view typescript-eslint peerDependencies.typescript   # must include 7.x
-```
-
-Also see [typescript-eslint dependency-versions](https://typescript-eslint.io/users/dependency-versions/).
-Bump `typescript-eslint` first, then drop the ignore so Dependabot re-proposes TS 7.
+Resolution: keep the override capped at v4: `"js-yaml": ">=4.3.2 <5"` in `pnpm-workspace.yaml`. Keep
+the cap until orval uses a named `js-yaml` import.
 
 ## Database & migrations
 
@@ -187,20 +131,21 @@ local DBs that have run feature-branch migrations.
 
 ## Eventing & Outbox
 
-### Domain events hang or timeout during publish
+### Domain events hang or time out
 
-Symptom: `Outbox interactive tx timeout after 30000ms` in logs when publishing events.
+Symptom: `outbox_events` rows stay pending, or the scheduler logs `Outbox dispatch` timeouts.
 
-Cause: the outbox relay holds an interactive transaction while publishing all
-queued events. If event listeners take too long or there are many events,
-the transaction may exceed `OUTBOX_TX_TIMEOUT_MS`.
+Cause: two separate budgets apply. `OUTBOX_TX_TIMEOUT_MS` (default 30 s) bounds only the claim
+transaction. `OUTBOX_DISPATCH_TIMEOUT_MS` (default 30 s) bounds each listener dispatch. A listener
+that runs past its budget keeps running, and the relay skips its row until the listener settles.
 
 Resolution:
 
-1. Increase `OUTBOX_TX_TIMEOUT_MS` (default 30s) — set it higher and redeploy.
-2. Reduce `OUTBOX_BATCH_SIZE` to publish fewer events per transaction.
-3. Audit listeners for slow operations (db queries, external API calls) — move
-   them to BullMQ jobs if they block the transaction.
+1. Find the slow listener in the scheduler logs. Move slow work (external calls, large queries) to a
+   BullMQ job.
+2. Increase `OUTBOX_DISPATCH_TIMEOUT_MS` only if a listener must legitimately take longer.
+3. If the claim transaction times out, reduce `OUTBOX_BATCH_SIZE`.
+4. If rows are parked after `OUTBOX_MAX_ATTEMPTS`, follow [Runbook → Outbox stuck](./runbook.md#1-outbox-stuck).
 
 ## BullMQ & queues
 
@@ -478,13 +423,13 @@ excludes it from the global `api` prefix, so it carries neither `/api` nor `/v1`
 Cause 1: `ENABLE_METRICS=false` in the env. Set it to `true` to enable Prometheus
 collection.
 
-Cause 2 (403): `METRICS_ALLOW_CIDRS` is empty or does not include your IP.
-The metrics endpoint uses `socket.remoteAddress` (not `req.ip`) to enforce
-IP-based access control. If the allowlist is empty, all requests are rejected.
+Cause 2 (403): the TCP peer address is not in `METRICS_ALLOW_CIDRS`. The guard
+reads `socket.remoteAddress`, not `req.ip`, because a client can spoof
+`X-Forwarded-For`. Loopback (`127.0.0.1`, `::1`) is always allowed. An empty
+list therefore allows loopback only.
 
-Resolution: set `METRICS_ALLOW_CIDRS` to include your IP range (e.g.
-`127.0.0.1/32` for localhost, or `10.0.0.0/8` for a private network). Use
-`socket.remoteAddress` (not `req.ip` which can be spoofed via X-Forwarded-For).
+Resolution: add the range that the scraper connects from to `METRICS_ALLOW_CIDRS`
+(for example `172.16.0.0/12` for the Docker bridge, or `10.0.0.0/8` for a private network).
 
 ### Metrics endpoint unreachable or leaking data (see runbook)
 

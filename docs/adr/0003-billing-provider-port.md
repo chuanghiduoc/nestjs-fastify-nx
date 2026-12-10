@@ -1,6 +1,6 @@
 # ADR-0003: Billing state is internal; payment providers are thin adapters
 
-- **Status**: Accepted
+- **Status**: Superseded by [ADR-0012](0012-billing-out-of-scope.md)
 - **Date**: 2026-08-19
 
 ## Context

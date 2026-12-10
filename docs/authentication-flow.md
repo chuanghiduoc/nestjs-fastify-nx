@@ -67,27 +67,23 @@ The auth HTTP bridge in `main.ts` owns the rate limits, timeout, header forwardi
 and error normalization needed by its hijacked responses. Nest interceptors and
 guards must not be assumed to run on that path.
 
-## Current authorization boundary
+## Authorization boundary
 
-Better Auth still owns organization-plugin mutations, including invitations and
-memberships. Business endpoints use Postgres PBAC. Both derive system roles from
-the shared permission catalog and use the same custom-role representation.
-`organization-access-control-parity.spec.ts` checks catalog and serialization
-parity; endpoint and authorization tests remain necessary for runtime behavior.
+Better Auth owns the organization-plugin mutations, including invitations and memberships. The
+business endpoints use Postgres PBAC. Both engines derive the system roles from the shared
+permission catalog and use the same custom-role representation.
+`organization-access-control-parity.spec.ts` checks the catalog and the serialization parity.
+Endpoint and authorization tests are still necessary for runtime behavior.
 
-This change moves only personal-workspace provisioning into Organizations. It
-does not migrate the organization plugin or claim that there is one permission
-engine. Such a migration must account for invitation verification, ownership
-transfer, role escalation, tenant isolation, client API contracts and existing
-outbox triggers.
+Personal-workspace provisioning belongs to the Organizations module (ADR-0008). The organization
+plugin endpoints stay with Better Auth, so there are two permission engines. A migration to one
+engine must account for invitation verification, ownership transfer, role escalation, tenant
+isolation, client API contracts and the existing outbox triggers.
 
-## Reading and testing the change
+## Where to read the code
 
-1. Read `AuthenticationModule` to see which business policy session creation calls.
-2. Read `EnsurePersonalOrganizationHandler` for the provisioning decision.
-3. Read `PrismaPersonalOrganizationRepository` for concurrency and persistence.
-4. Read its integration suite for creation, reuse, concurrency and rollback.
-5. Read `apps/api/e2e/organizations.e2e-spec.ts` for session wiring and outbox behavior.
-
-No credentials, session format, endpoint contract or database migration changes
-are required by this refactor.
+1. `AuthenticationModule`: the business policy that session creation calls.
+2. `EnsurePersonalOrganizationHandler`: the provisioning decision.
+3. `PrismaPersonalOrganizationRepository`: concurrency and persistence.
+4. Its integration suite: creation, reuse, concurrency and rollback.
+5. `apps/api/e2e/organizations.e2e-spec.ts`: session wiring and outbox behavior.
