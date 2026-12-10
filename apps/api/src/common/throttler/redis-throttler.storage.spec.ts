@@ -44,14 +44,35 @@ describe('RedisThrottlerStorage', () => {
     });
   });
 
-  it.each([null, 'OK', [1, 2, 3], [1, 'x', 0, 0]])(
-    'rejects the malformed reply %j',
-    async (reply) => {
-      const { storage } = storageReplying(reply);
+  it('rounds fractional durations up to whole milliseconds', async () => {
+    const { storage, redis } = storageReplying([1, 1001, 0, 0]);
 
-      await expect(storage.increment('client', 60_000, 10, 0, 'default')).rejects.toThrow(
-        /Unexpected throttler storage reply/,
-      );
-    },
-  );
+    await storage.increment('client', 1000.4, 10, 0.2, 'default');
+
+    expect(redis.eval).toHaveBeenCalledWith(
+      THROTTLER_INCREMENT_SCRIPT,
+      2,
+      '{client:default}:hits',
+      '{client:default}:blocked',
+      1001,
+      10,
+      1,
+    );
+  });
+
+  it.each([
+    null,
+    'OK',
+    [1, 2, 3],
+    [1, 'x', 0, 0],
+    [null, null, null, null],
+    ['', '', '', ''],
+    ['1.5', 0, 0, 0],
+  ])('rejects the malformed reply %j', async (reply) => {
+    const { storage } = storageReplying(reply);
+
+    await expect(storage.increment('client', 60_000, 10, 0, 'default')).rejects.toThrow(
+      /Unexpected throttler storage reply/,
+    );
+  });
 });

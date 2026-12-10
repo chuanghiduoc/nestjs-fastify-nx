@@ -20,13 +20,18 @@ if blockDuration <= 0 then
   return {hits, hitTtl, 1, hitTtl}
 end
 redis.call('set', KEYS[2], 1, 'PX', blockDuration)
+if blockDuration < hitTtl then
+  return {hits, hitTtl, 1, blockDuration}
+end
 redis.call('del', KEYS[1])
-return {hits, hitTtl, 1, blockDuration}`;
+return {hits, blockDuration, 1, blockDuration}`;
 
 type ThrottlerStorageRecord = Awaited<ReturnType<ThrottlerStorage['increment']>>;
 
 const MILLISECONDS_PER_SECOND = 1000;
 const BLOCKED_FLAG = 1;
+const INCREMENT_REPLY_LENGTH = 4;
+const INTEGER_REPLY = /^-?\d+$/;
 
 type IncrementReply = readonly [
   totalHits: number,
@@ -35,20 +40,25 @@ type IncrementReply = readonly [
   timeToBlockExpireMs: number,
 ];
 
+function toInteger(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  if (typeof value === 'string' && INTEGER_REPLY.test(value)) return Number(value);
+  return undefined;
+}
+
 function parseIncrementReply(reply: unknown): IncrementReply {
-  if (!Array.isArray(reply) || reply.length !== 4) {
+  const values = Array.isArray(reply) ? reply.map(toInteger) : [];
+  if (values.length !== INCREMENT_REPLY_LENGTH || values.includes(undefined)) {
     throw new TypeError(`Unexpected throttler storage reply: ${JSON.stringify(reply)}`);
   }
-  const values = reply.map(Number);
-  if (!values.every(Number.isFinite)) {
-    throw new TypeError(`Unexpected throttler storage reply: ${JSON.stringify(reply)}`);
-  }
-  const [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs] = values;
+  const [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs] = values as number[];
   return [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs];
 }
 
 const toSeconds = (milliseconds: number): number =>
   Math.ceil(Math.max(0, milliseconds) / MILLISECONDS_PER_SECOND);
+
+const toWholeMilliseconds = (milliseconds: number): number => Math.ceil(milliseconds);
 
 export class RedisThrottlerStorage implements ThrottlerStorage {
   constructor(private readonly redis: Redis) {}
@@ -66,9 +76,9 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       2,
       `${scope}:hits`,
       `${scope}:blocked`,
-      ttl,
+      toWholeMilliseconds(ttl),
       limit,
-      blockDuration,
+      toWholeMilliseconds(blockDuration),
     );
     const [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs] = parseIncrementReply(reply);
     return {

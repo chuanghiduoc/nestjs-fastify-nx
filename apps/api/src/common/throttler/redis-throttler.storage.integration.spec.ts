@@ -53,14 +53,55 @@ describe('RedisThrottlerStorage (integration)', () => {
     for (let attempt = 0; attempt < 3; attempt += 1) await hit('a');
     for (let attempt = 0; attempt < 5; attempt += 1) await hit('a');
 
-    expect(await redis.exists('{a:default}:hits')).toBe(0);
+    expect(await redis.get('{a:default}:hits')).toBe(String(LIMIT + 1));
   });
 
-  it('starts a fresh window once the block expires', async () => {
+  it('answers a hit during the block with the limit exceeded and the block time left', async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) await hit('a');
+
+    await expect(hit('a')).resolves.toMatchObject({
+      totalHits: LIMIT + 1,
+      isBlocked: true,
+      timeToBlockExpire: 1,
+    });
+  });
+
+  it('starts a fresh window once a block as long as the window expires', async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) await hit('a', BLOCK_MS, BLOCK_MS);
+    await sleep(BLOCK_MS + 100);
+
+    await expect(hit('a', BLOCK_MS, BLOCK_MS)).resolves.toMatchObject({
+      totalHits: 1,
+      isBlocked: false,
+    });
+  });
+
+  it('keeps the window count when the block is shorter than the window', async () => {
     for (let attempt = 0; attempt < 3; attempt += 1) await hit('a');
     await sleep(BLOCK_MS + 100);
 
-    await expect(hit('a')).resolves.toMatchObject({ totalHits: 1, isBlocked: false });
+    await expect(hit('a')).resolves.toMatchObject({ isBlocked: true });
+  });
+
+  it('lets exactly the limit through under concurrent hits', async () => {
+    const results = await Promise.all(Array.from({ length: 20 }, () => hit('a')));
+
+    expect(results.filter((result) => !result.isBlocked)).toHaveLength(LIMIT);
+  });
+
+  it('restores the window expiry on a counter that lost it', async () => {
+    await redis.set('{a:default}:hits', 1);
+
+    await hit('a');
+
+    expect(await redis.pttl('{a:default}:hits')).toBeGreaterThan(0);
+  });
+
+  it('recovers after the window when the block duration is zero', async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) await hit('a', 0, BLOCK_MS);
+    await sleep(BLOCK_MS + 100);
+
+    await expect(hit('a', 0, BLOCK_MS)).resolves.toMatchObject({ totalHits: 1, isBlocked: false });
   });
 
   it('does not extend the window on later hits', async () => {
