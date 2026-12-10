@@ -246,9 +246,6 @@ that matter, all enforced in code and pinned by tests:
 - **Revocation is immediate** — `revokedAt` and `expiresAt` are evaluated on every request, with
   no cache to invalidate.
 
-Rationale for SHA-256 rather than a slow KDF, and the alternatives rejected:
-[ADR-0007](adr/0007-api-key-authentication.md).
-
 Operationally: keys are organization-scoped, so revoking one never affects another tenant. To
 rotate, issue the new key, deploy it, then revoke the old one — there is no overlap window to
 configure because both are live until revoked.

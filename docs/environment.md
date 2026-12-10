@@ -107,8 +107,7 @@ rejected and deleted like an infected one. A scan that runs out of time (`MaxSca
 verdict: the job fails and is retried. Keep `MALWARE_SCANNER_MAX_BYTES` at or below clamd's
 `MaxFileSize` and `MaxScanSize`, or a plain file between the two limits is rejected too.
 
-**Which backend to run.** The stack bundles Garage ([ADR-0009](adr/0009-bundled-object-storage-garage.md)
-gives the reasons). The adapter is plain S3, so you can point `STORAGE_ENDPOINT` at another backend.
+**Which backend to run.** The stack bundles Garage. The adapter is plain S3, so you can point `STORAGE_ENDPOINT` at another backend.
 The backend must implement the three operations that the upload flow uses.
 
 | Operation                                      | Used for                                                  |

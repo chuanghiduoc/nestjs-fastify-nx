@@ -351,7 +351,7 @@ model Notification {
 }
 
 // Scoped to one organization by design: a nullable organizationId would need a partial unique
-// index to keep a single global row per key, which Prisma cannot declare (see ADR-0004).
+// index to keep a single global row per key, which Prisma cannot declare.
 model FeatureFlag {
   id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   organizationId    String   @db.Uuid

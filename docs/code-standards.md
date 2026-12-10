@@ -177,7 +177,7 @@ describe('PrismaApiKeyRepository (integration)', () => {
 
 ## Comments
 
-**Zero comments in new code.** Not "few" — zero, including JSDoc and `TODO`. Meaning is carried by naming, small functions, explicit types, and tests. A decision that cannot be expressed that way belongs in `docs/adr/`. Pre-existing comments stay; never run a comment-stripping sweep as a side effect.
+**Zero comments in new code.** Not "few" — zero, including JSDoc and `TODO`. Meaning is carried by naming, small functions, explicit types, and tests. A decision that cannot be expressed that way goes in the relevant guide under `docs/`. Pre-existing comments stay; never run a comment-stripping sweep as a side effect.
 
 ## Email Job Idempotency
 

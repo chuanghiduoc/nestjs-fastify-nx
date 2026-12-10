@@ -16,7 +16,7 @@ nestjs-fastify-nx/
 │   │       ├── audit-log/       # event listener writes rows; RLS-bound read API
 │   │       ├── upload/          # multipart handler, file processing
 │   │       ├── organizations/   # custom roles, teams, invitations, current org
-│   │       ├── api-keys/        # machine credentials (ADR-0007)
+│   │       ├── api-keys/        # machine credentials
 │   │       ├── notifications/   # in-app notifications fed by domain events
 │   │       ├── feature-flags/   # per-organization flags, deterministic rollout
 │   │       ├── terms/           # legal documents + per-user acceptance
@@ -559,7 +559,7 @@ Controllers wire the contract through three decorators from
 ## Eventing
 
 Domain events are durable. The outbox table `outbox_events` holds every event, and the
-`OutboxRelayService` in the scheduler delivers them at least once. ADR-0010 gives the semantics.
+`OutboxRelayService` in the scheduler delivers them at least once.
 
 1. A write produces an outbox row **in the same transaction** as the state change. There are two
    producer paths:

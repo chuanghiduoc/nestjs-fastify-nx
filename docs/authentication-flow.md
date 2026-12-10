@@ -75,7 +75,7 @@ permission catalog and use the same custom-role representation.
 `organization-access-control-parity.spec.ts` checks the catalog and the serialization parity.
 Endpoint and authorization tests are still necessary for runtime behavior.
 
-Personal-workspace provisioning belongs to the Organizations module (ADR-0008). The organization
+Personal-workspace provisioning belongs to the Organizations module. The organization
 plugin endpoints stay with Better Auth, so there are two permission engines. A migration to one
 engine must account for invitation verification, ownership transfer, role escalation, tenant
 isolation, client API contracts and the existing outbox triggers.

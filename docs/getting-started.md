@@ -119,7 +119,7 @@ platform `ADMIN` role because a term binds every tenant):
 
 Two endpoints also accept an API key (`Authorization: Bearer sk_…` or `X-Api-Key`):
 `GET /api/v1/feature-flags` and `GET /api/v1/feature-flags/evaluate`. A route accepts a key only
-when it carries `@AllowApiKey()` — see [ADR-0007](adr/0007-api-key-authentication.md).
+when it carries `@AllowApiKey()`.
 
 Upload flows — pick one per use case:
 

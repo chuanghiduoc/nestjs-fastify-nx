@@ -14,7 +14,6 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     fileParallelism: false,
-    // See docs/adr/0006-shared-e2e-application-instance.md
     isolate: false,
     pool: 'threads',
     reporters: ['default'],
