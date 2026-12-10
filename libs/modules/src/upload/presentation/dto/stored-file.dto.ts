@@ -1,6 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { StoredFile } from '@nestjs-fastify-nx/infra/storage';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import {
+  MALWARE_SCAN_OUTCOME,
+  STORED_FILE_STATUS,
+  type MalwareScanOutcome,
+  type StoredFileStatus,
+} from '@nestjs-fastify-nx/shared';
 
 export class StoredFileDto implements StoredFile {
   @ApiProperty({ description: 'Stored-file identifier used by delete operations.' })
@@ -31,4 +36,11 @@ export class StoredFileDto implements StoredFile {
 
   @ApiProperty({ description: 'Size in bytes.', example: 12345 })
   size!: number;
+
+  @ApiPropertyOptional({
+    enum: Object.values(MALWARE_SCAN_OUTCOME),
+    description:
+      'Present once verification has run. CLEAN means the scanner accepted the file; SKIPPED_TOO_LARGE means it was published without inspection because it exceeds the scanner size limit.',
+  })
+  scanOutcome?: MalwareScanOutcome;
 }

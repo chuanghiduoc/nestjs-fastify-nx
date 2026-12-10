@@ -43,6 +43,7 @@ export class UploadPublicationService {
       bucket: file.bucket,
       size: file.size,
       status: file.status,
+      scanOutcome: file.scanOutcome,
       url:
         file.status === STORED_FILE_STATUS.READY
           ? await this.storage.getSignedUrl(file.key, undefined, file.bucket)

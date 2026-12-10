@@ -324,6 +324,37 @@ describe('Upload E2E', () => {
       expect(res.body.status).toBe('READY');
     });
 
+    it('tells the caller when a ready file was published without being scanned', async () => {
+      const presign = await request(ctx.app.getHttpServer())
+        .post('/api/v1/upload/presign')
+        .set('Cookie', cookie)
+        .send({ contentType: 'image/png' })
+        .expect(201);
+      seedE2eStorageObject(presign.body.key, PNG_HEADER, 'image/png');
+      const confirmed = await request(ctx.app.getHttpServer())
+        .post('/api/v1/upload/confirm')
+        .set('Cookie', cookie)
+        .send({ key: presign.body.key })
+        .expect(200);
+      const admin = new Client({ connectionString: process.env['E2E_ADMIN_DATABASE_URL'] });
+      await admin.connect();
+      try {
+        await admin.query(
+          `UPDATE stored_files SET "scanOutcome" = 'SKIPPED_TOO_LARGE' WHERE id = $1`,
+          [confirmed.body.id],
+        );
+      } finally {
+        await admin.end();
+      }
+
+      const res = await request(ctx.app.getHttpServer())
+        .get(`/api/v1/upload/${confirmed.body.id}`)
+        .set('Cookie', cookie)
+        .expect(200);
+
+      expect(res.body).toMatchObject({ status: 'READY', scanOutcome: 'SKIPPED_TOO_LARGE' });
+    });
+
     it('answers 404 for an unknown id', async () => {
       const res = await request(ctx.app.getHttpServer())
         .get('/api/v1/upload/019dd1a5-9235-70db-8d57-54ef901d8185')

@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import type { StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import type { MalwareScanOutcome, StoredFileStatus } from '@nestjs-fastify-nx/shared';
 
 export interface UploadOptions {
   bucket?: string;
@@ -20,6 +20,7 @@ export interface StoredFile {
   url?: string;
   bucket: string;
   size: number;
+  scanOutcome?: MalwareScanOutcome;
 }
 
 export interface ObjectMetadata {
