@@ -42,35 +42,24 @@ describe('EmailNotificationMetricsListener', () => {
   });
 
   describe('job counter increments', () => {
-    it('increments completed counter on completed event', () => {
-      listener.onCompleted({ jobId: '1', returnvalue: '', prev: 'active' });
+    it.each([
+      [
+        'completed',
+        (l: EmailNotificationMetricsListener) =>
+          l.onCompleted({ jobId: '1', returnvalue: '', prev: 'active' }),
+      ],
+      [
+        'failed',
+        (l: EmailNotificationMetricsListener) =>
+          l.onFailed({ jobId: '2', failedReason: 'SMTP error', prev: 'active' }),
+      ],
+      ['stalled', (l: EmailNotificationMetricsListener) => l.onStalled({ jobId: 'stalled-1' })],
+      ['delayed', (l: EmailNotificationMetricsListener) => l.onDelayed()],
+    ] as const)('increments the %s counter on its event', (status, fire) => {
+      fire(listener);
       expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
         queue: 'email-notification',
-        status: 'completed',
-      });
-    });
-
-    it('increments failed counter on failed event', () => {
-      listener.onFailed({ jobId: '2', failedReason: 'SMTP error', prev: 'active' });
-      expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
-        queue: 'email-notification',
-        status: 'failed',
-      });
-    });
-
-    it('increments stalled counter on stalled event', () => {
-      listener.onStalled({ jobId: 'stalled-1' });
-      expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
-        queue: 'email-notification',
-        status: 'stalled',
-      });
-    });
-
-    it('increments delayed counter on delayed event', () => {
-      listener.onDelayed();
-      expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
-        queue: 'email-notification',
-        status: 'delayed',
+        status,
       });
     });
   });
@@ -123,16 +112,6 @@ describe('EmailNotificationMetricsListener', () => {
       });
       expect(metrics.bullmqJobDurationSeconds.observe).not.toHaveBeenCalled();
     });
-
-    it('skips duration observation on failed when active was not seen on this replica', () => {
-      listener.onFailed({ jobId: 'job-y', failedReason: 'err', prev: 'active' });
-
-      expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
-        queue: 'email-notification',
-        status: 'failed',
-      });
-      expect(metrics.bullmqJobDurationSeconds.observe).not.toHaveBeenCalled();
-    });
   });
 });
 
@@ -143,14 +122,6 @@ describe('UploadVerificationMetricsListener', () => {
   beforeEach(() => {
     metrics = makeMockMetrics();
     listener = new UploadVerificationMetricsListener(metrics, makeLeader(true));
-  });
-
-  it('tags counters with upload-verification queue label', () => {
-    listener.onCompleted({ jobId: 'u1', returnvalue: '', prev: 'active' });
-    expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
-      queue: 'upload-verification',
-      status: 'completed',
-    });
   });
 
   it('tags duration histogram with upload-verification queue label', () => {

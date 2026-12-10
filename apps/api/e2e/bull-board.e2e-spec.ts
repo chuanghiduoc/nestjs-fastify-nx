@@ -131,6 +131,7 @@ describe('Bull Board E2E', () => {
       expect(throttled.statusCode).toBe(429);
       expect(throttled.headers['content-type']).toContain('application/problem+json');
       expect(Number(throttled.headers['retry-after'])).toBeGreaterThan(0);
+      expect(throttled.headers['www-authenticate']).toBeUndefined();
       expect(throttled.json()).toMatchObject({
         status: 429,
         title: 'Too Many Requests',

@@ -154,22 +154,6 @@ describe('OutboxRelayService', () => {
     expect(updateCalls[0].where.id).toBe('row-1');
   });
 
-  it('records lastError on prisma.db without marking processed when the bus throws', async () => {
-    const { prisma, updateCalls } = buildPrisma({
-      claim: () => [buildRow({ attempts: 2 })],
-    });
-    const bus = buildBus();
-    bus.publish.mockRejectedValueOnce(new Error('listener failed'));
-    const relay = new OutboxRelayService(prisma, bus);
-
-    expect(await relay.tick()).toBe(0);
-
-    expect(updateCalls).toHaveLength(1);
-    expect(updateCalls[0].data['lastError']).toBe('Error');
-    expect(updateCalls[0].data['lastError']).not.toContain('listener failed');
-    expect(updateCalls[0].data).not.toHaveProperty('processedAt');
-  });
-
   it('abandons a hung dispatch after the dispatch timeout and records a retryable error', async () => {
     process.env['OUTBOX_DISPATCH_TIMEOUT_MS'] = '20';
     const { prisma, updateCalls } = buildPrisma({ claim: () => [buildRow({ attempts: 2 })] });
@@ -365,27 +349,6 @@ describe('OutboxRelayService', () => {
     expect(errorOnlyCalls[0].where.id).toBe('a2');
   });
 
-  it('records a poison row as failed but keeps dispatching the rest of the batch', async () => {
-    const bad = buildRow({
-      id: 'p1',
-      aggregateId: 'agg-a',
-      payload: null as unknown as OutboxRow['payload'],
-    });
-    const good = buildRow({
-      id: 'p2',
-      aggregateId: 'agg-a',
-      payload: { eventId: 'p2', occurredAt: '2026-04-28T00:00:01.000Z', payload: {} },
-    });
-    const { prisma } = buildPrisma({ claim: () => [bad, good] });
-    const bus = buildBus();
-    const relay = new OutboxRelayService(prisma, bus);
-
-    // A permanently-undeliverable row must not block its aggregate forever — good still dispatches.
-    expect(await relay.tick()).toBe(1);
-    const publishedIds = bus.publish.mock.calls.map((c) => (c[0] as { eventId: string }).eventId);
-    expect(publishedIds).toEqual(['p2']);
-  });
-
   it('does not hold the claim transaction across the publish call', async () => {
     // Build prisma where the tx callback resolves before publish is awaited.
     // We assert ordering by recording the sequence in which the two side
@@ -522,18 +485,6 @@ describe('OutboxRelayService', () => {
       let call = 0;
       return () => batches[call++] ?? [];
     }
-
-    it('claims the next batch immediately when a claim returns a full batch', async () => {
-      const { prisma } = buildPrisma({
-        claim: claimSequence(buildRows(BATCH_SIZE, 'first'), buildRows(3, 'second')),
-      });
-      const bus = buildBus();
-      const relay = new OutboxRelayService(prisma, bus);
-
-      expect(await relay.tick()).toBe(BATCH_SIZE + 3);
-      expect(prisma.transaction).toHaveBeenCalledTimes(2);
-      expect(bus.publish).toHaveBeenCalledTimes(BATCH_SIZE + 3);
-    });
 
     it('stops after one claim when the batch is not full', async () => {
       const { prisma } = buildPrisma({

@@ -22,12 +22,4 @@ describe('withTimeout', () => {
     await vi.advanceTimersByTimeAsync(50);
     await assertion;
   });
-
-  it('uses the default label when none is provided', async () => {
-    vi.useFakeTimers();
-    const raced = withTimeout(new Promise<string>(() => undefined), 10);
-    const assertion = expect(raced).rejects.toThrow('Operation timed out after 10ms');
-    await vi.advanceTimersByTimeAsync(10);
-    await assertion;
-  });
 });

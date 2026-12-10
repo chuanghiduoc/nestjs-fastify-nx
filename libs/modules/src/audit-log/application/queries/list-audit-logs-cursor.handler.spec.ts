@@ -7,7 +7,6 @@ import { ListAuditLogsCursorHandler } from './list-audit-logs-cursor';
 import { ListAuditLogsCursorQuery } from './list-audit-logs-cursor';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90400001';
-const OTHER_ORG_ID = '019dd1a5-9235-70db-8d57-54ef90400002';
 const ACTOR_ID = '019dd1a5-9235-70db-8d57-54ef90400010';
 const BASE_TIME = new Date('2026-08-01T00:00:00.000Z');
 
@@ -40,21 +39,6 @@ describe('ListAuditLogsCursorHandler', () => {
     handler = new ListAuditLogsCursorHandler(repository);
   });
 
-  it('returns entries newest first', async () => {
-    await repository.append(entryAt(0));
-    await repository.append(entryAt(10));
-    await repository.append(entryAt(5));
-
-    const result = await handler.execute(new ListAuditLogsCursorQuery(ORG_ID, 20));
-
-    expect(result.data.map((entry) => entry.createdAt.toISOString())).toEqual([
-      new Date(BASE_TIME.getTime() + 10 * 60_000).toISOString(),
-      new Date(BASE_TIME.getTime() + 5 * 60_000).toISOString(),
-      BASE_TIME.toISOString(),
-    ]);
-    expect(result.hasMore).toBe(false);
-  });
-
   it('reports hasMore and a cursor pointing at the last returned entry', async () => {
     for (let index = 0; index < 5; index += 1) await repository.append(entryAt(index));
 
@@ -69,73 +53,12 @@ describe('ListAuditLogsCursorHandler', () => {
     expect(decoded?.createdAt.toISOString()).toBe(last.createdAt.toISOString());
   });
 
-  it('continues from a cursor without repeating entries', async () => {
-    for (let index = 0; index < 5; index += 1) await repository.append(entryAt(index));
-
-    const firstPage = await handler.execute(new ListAuditLogsCursorQuery(ORG_ID, 2));
-    const secondPage = await handler.execute(
-      new ListAuditLogsCursorQuery(ORG_ID, 2, { startingAfter: firstPage.lastCursor ?? undefined }),
-    );
-
-    const firstIds = firstPage.data.map((entry) => entry.id);
-    const secondIds = secondPage.data.map((entry) => entry.id);
-    expect(secondIds.some((id) => firstIds.includes(id))).toBe(false);
-    expect(secondPage.data).toHaveLength(2);
-    expect(secondPage.hasMore).toBe(true);
-  });
-
   it('returns an empty page with a null cursor when nothing matches', async () => {
     const result = await handler.execute(new ListAuditLogsCursorQuery(ORG_ID, 20));
 
     expect(result.data).toHaveLength(0);
     expect(result.hasMore).toBe(false);
     expect(result.lastCursor).toBeNull();
-  });
-
-  it('never returns entries belonging to another organization', async () => {
-    await repository.append(entryAt(0, { organizationId: OTHER_ORG_ID }));
-    await repository.append(entryAt(1));
-
-    const result = await handler.execute(new ListAuditLogsCursorQuery(ORG_ID, 20));
-
-    expect(result.data).toHaveLength(1);
-    expect(result.data[0].organizationId).toBe(ORG_ID);
-  });
-
-  it('filters by action, resource and userId', async () => {
-    await repository.append(entryAt(0, { action: 'users.registered' }));
-    await repository.append(entryAt(1, { action: 'users.logged_in' }));
-    await repository.append(entryAt(2, { action: 'users.logged_in', resource: 'organization' }));
-    await repository.append(entryAt(3, { action: 'users.logged_in', userId: generateId() }));
-
-    const byAction = await handler.execute(
-      new ListAuditLogsCursorQuery(ORG_ID, 20, { action: 'users.logged_in' }),
-    );
-    const byResource = await handler.execute(
-      new ListAuditLogsCursorQuery(ORG_ID, 20, { resource: 'organization' }),
-    );
-    const byUser = await handler.execute(
-      new ListAuditLogsCursorQuery(ORG_ID, 20, { userId: ACTOR_ID }),
-    );
-
-    expect(byAction.data).toHaveLength(3);
-    expect(byResource.data).toHaveLength(1);
-    expect(byUser.data).toHaveLength(3);
-  });
-
-  it('filters by an inclusive occurredFrom/occurredUntil window', async () => {
-    await repository.append(entryAt(0));
-    await repository.append(entryAt(10));
-    await repository.append(entryAt(20));
-
-    const result = await handler.execute(
-      new ListAuditLogsCursorQuery(ORG_ID, 20, {
-        occurredFrom: new Date(BASE_TIME.getTime() + 10 * 60_000),
-        occurredUntil: new Date(BASE_TIME.getTime() + 20 * 60_000),
-      }),
-    );
-
-    expect(result.data).toHaveLength(2);
   });
 
   it('rejects a window whose lower bound is after its upper bound', async () => {

@@ -64,20 +64,10 @@ describe('OutboxLagCollector', () => {
     expect(metrics.outboxLagSeconds.set).toHaveBeenCalledWith(0);
   });
 
-  it('does not throw when the query rejects — error is non-fatal', async () => {
-    vi.mocked(prisma.db.$queryRawUnsafe).mockRejectedValueOnce(new Error('DB connection lost'));
-
-    // `collect()` returns Promise<void> and catches internally; assert it
-    // resolved successfully. `.resolves.not.toThrow()` is not a valid Vitest
-    // matcher — `.toThrow` is a function-call matcher and is not chainable
-    // through `.resolves`. Earlier this silently passed regardless of outcome.
-    await expect(collector.collect()).resolves.toBeUndefined();
-  });
-
   it('does not update the gauge when the query rejects — gauge stays stale', async () => {
     vi.mocked(prisma.db.$queryRawUnsafe).mockRejectedValueOnce(new Error('timeout'));
 
-    await collector.collect();
+    await expect(collector.collect()).resolves.toBeUndefined();
 
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
   });

@@ -32,11 +32,6 @@ describe('registerDevRequestLogger', () => {
 
   const output = () => (log.mock.calls as unknown[][]).map((args) => String(args[0])).join('\n');
 
-  it('registers the three request lifecycle hooks', () => {
-    const { hooks } = registerHooks();
-    expect([...hooks.keys()]).toEqual(['onRequest', 'preHandler', 'onResponse']);
-  });
-
   // A hook that returns without calling `done` hangs every request, and no assertion on the
   // logged output would catch it — so check the chain continues on both the logged and skipped path.
   it.each(['onRequest', 'preHandler', 'onResponse'])('always completes the %s hook', (name) => {

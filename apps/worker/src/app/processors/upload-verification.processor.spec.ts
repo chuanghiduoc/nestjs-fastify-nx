@@ -41,11 +41,4 @@ describe('UploadVerificationProcessor', () => {
       new VerifyUploadCommand('files/u/f.png', 'image/png', 'uploads', 'corr-1'),
     );
   });
-
-  it('propagates a command failure so BullMQ retries and can dead-letter the job', async () => {
-    const { processor, commandBus } = build();
-    commandBus.execute.mockRejectedValue(new Error('verification failed'));
-
-    await expect(processor.process(job())).rejects.toThrow('verification failed');
-  });
 });

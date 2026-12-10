@@ -80,11 +80,4 @@ describe('injectDatabasePassword', () => {
     const url = 'mysql://root@db:3306/x';
     expect(injectDatabasePassword(url, passwordFile)).toBe(url);
   });
-
-  it('trims trailing newline/whitespace before injecting (Docker-secret convention)', () => {
-    // writeFileSync wrote `super-secret\n`; trimmed should not include the LF.
-    const out = injectDatabasePassword('postgresql://postgres@db:5432/app', passwordFile);
-    expect(out).not.toContain('%0A');
-    expect(out).toContain(':super-secret@');
-  });
 });

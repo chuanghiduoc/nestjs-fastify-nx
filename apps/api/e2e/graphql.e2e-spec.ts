@@ -1,9 +1,15 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { GRAPHQL_PATH } from '../src/common/http/global-prefix';
+import { GRAPHQL_MAX_QUERY_DEPTH } from '../src/graphql/graphql.module';
 import { createTestApp, cookieHeaderFromSetCookies, type TestAppContext } from './test-app';
 
 const REQUEST_ID_FORMAT = /^[a-f0-9]{32}$/;
+
+function queryNestedPastDepthLimit(): string {
+  const fragments = GRAPHQL_MAX_QUERY_DEPTH - 1;
+  return `{ ${'... on Query { '.repeat(fragments)}me { id }${' }'.repeat(fragments)} }`;
+}
 
 describe('GraphQL E2E', () => {
   let ctx: TestAppContext;
@@ -37,6 +43,17 @@ describe('GraphQL E2E', () => {
     expect(res.body.errors[0].message).toContain('nope');
     expect(res.body).not.toHaveProperty('code');
     expect(res.headers['x-request-id']).toMatch(REQUEST_ID_FORMAT);
+  });
+
+  it('rejects a query nested deeper than GRAPHQL_MAX_QUERY_DEPTH', async () => {
+    const res = await request(ctx.app.getHttpServer())
+      .post(GRAPHQL_PATH)
+      .set('Cookie', cookie)
+      .send({ query: queryNestedPastDepthLimit() })
+      .expect(400);
+
+    expect(res.body.data).toBeNull();
+    expect(res.body.errors[0].message).toMatch(/exceeds the query depth limit/i);
   });
 
   it('resolves `me` for a signed-in user and stamps the request id', async () => {

@@ -9,7 +9,6 @@ import { RecordAuditLogCommand } from '../commands/record-audit-log';
 // fixed test UUIDs keep idempotency assertions deterministic without leaking
 // production-shaped data into specs.
 const EVT_REGISTERED = '00000000-0000-4000-8000-000000000001';
-const EVT_DETERMINISTIC = '00000000-0000-4000-8000-000000000002';
 const EVT_LOGGED_OUT = '00000000-0000-4000-8000-000000000004';
 const EVT_LOGGED_IN = '00000000-0000-4000-8000-000000000005';
 const EVT_ORG_MEMBER_ADDED = '00000000-0000-4000-8000-000000000006';
@@ -43,6 +42,7 @@ describe('AuditLogListener', () => {
     expect(commandBus.execute).toHaveBeenCalledTimes(1);
     const command = dispatchedCommand(commandBus);
     expect(command).toBeInstanceOf(RecordAuditLogCommand);
+    expect(command.eventId).toBe(EVT_REGISTERED);
     expect(command.userId).toBe('user-123');
     expect(command.action).toBe('users.registered');
     expect(command.resource).toBe('user');
@@ -50,23 +50,6 @@ describe('AuditLogListener', () => {
     expect(command.userAgent).toBe('curl/8');
     expect(command.metadata).toEqual({ email: 'a@example.com', eventId: EVT_REGISTERED });
     expect(command.occurredAt).toEqual(event.occurredAt);
-  });
-
-  it('uses event.eventId as the command eventId (idempotency source)', async () => {
-    const { listener, commandBus } = buildListener();
-    const event: DomainEvent = {
-      eventId: EVT_DETERMINISTIC,
-      eventType: 'users.registered',
-      occurredAt: new Date('2026-04-28T10:00:00.000Z'),
-      aggregateId: 'user-999',
-      payload: {},
-    };
-
-    await listener.handleUserEvent(event);
-
-    // The command carries the outbox eventId so the handler derives a stable entity id;
-    // redelivery of the same event produces the same primary key (P2002 no-op in the repo).
-    expect(dispatchedCommand(commandBus).eventId).toBe(EVT_DETERMINISTIC);
   });
 
   it('falls back to null when payload omits ip or userAgent', async () => {

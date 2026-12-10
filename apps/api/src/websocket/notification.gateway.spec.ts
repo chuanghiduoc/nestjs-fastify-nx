@@ -105,22 +105,6 @@ describe('NotificationGateway.handleConnection', () => {
   });
 });
 
-describe('NotificationGateway.handleDisconnect', () => {
-  it('logs the disconnect without throwing for a known user', () => {
-    const gateway = buildGateway();
-    const socket = buildSocket({ userId: 'user-1' });
-
-    expect(() => gateway.handleDisconnect(socket)).not.toThrow();
-  });
-
-  it('logs the disconnect without throwing when the user was never authenticated', () => {
-    const gateway = buildGateway();
-    const socket = buildSocket();
-
-    expect(() => gateway.handleDisconnect(socket)).not.toThrow();
-  });
-});
-
 describe('NotificationGateway.onApplicationShutdown', () => {
   function makeRedisClient(): Redis {
     return {

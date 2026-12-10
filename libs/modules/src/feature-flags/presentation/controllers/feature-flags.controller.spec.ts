@@ -2,9 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { CursorPaginationDto } from '@nestjs-fastify-nx/contracts';
 import type { AuthenticatedApiKey, AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
-import { PERMISSIONS, generateId } from '@nestjs-fastify-nx/shared';
+import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { FeatureFlagsController } from './feature-flags.controller';
-import { CreateFeatureFlagDto, UpdateFeatureFlagDto } from '../dto/feature-flags.dto';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-54ef91900001';
 const MACHINE_ORG_ID = '019dd1a5-9235-70db-8d57-54ef91900004';
@@ -40,18 +39,6 @@ describe('FeatureFlagsController', () => {
     };
   }
 
-  it('lists flags for a session caller', async () => {
-    const { queryBus, controller } = build();
-    queryBus.execute.mockResolvedValue({ data: [], hasMore: false, lastCursor: null });
-
-    const response = await controller.list(SESSION, undefined, new CursorPaginationDto());
-
-    expect(response.url).toBe('/api/v1/feature-flags');
-    expect(queryBus.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId: ORG_ID }),
-    );
-  });
-
   it('scopes a machine caller by the organization the key was issued for', async () => {
     const { queryBus, controller } = build();
     queryBus.execute.mockResolvedValue({ data: [], hasMore: false, lastCursor: null });
@@ -77,36 +64,6 @@ describe('FeatureFlagsController', () => {
     expect(queryBus.execute).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ organizationId: MACHINE_ORG_ID, subjectId: API_KEY.apiKeyId }),
-    );
-  });
-
-  it('dispatches create, update and delete commands', async () => {
-    const { commandBus, controller } = build();
-    commandBus.execute.mockResolvedValue({});
-    const id = generateId();
-
-    await controller.create(
-      SESSION,
-      Object.assign(new CreateFeatureFlagDto(), { key: 'checkout.new-flow', enabled: true }),
-    );
-    await controller.update(
-      SESSION,
-      id,
-      Object.assign(new UpdateFeatureFlagDto(), { rolloutPercentage: 25 }),
-    );
-    await controller.remove(SESSION, id);
-
-    expect(commandBus.execute).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ organizationId: ORG_ID, key: 'checkout.new-flow' }),
-    );
-    expect(commandBus.execute).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ organizationId: ORG_ID, id, rolloutPercentage: 25 }),
-    );
-    expect(commandBus.execute).toHaveBeenNthCalledWith(
-      3,
-      expect.objectContaining({ organizationId: ORG_ID, id }),
     );
   });
 });

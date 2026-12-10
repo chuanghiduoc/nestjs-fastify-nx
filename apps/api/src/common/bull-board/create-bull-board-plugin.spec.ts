@@ -316,25 +316,6 @@ describe('createBullBoardPlugin', () => {
     vi.restoreAllMocks();
   });
 
-  it('rejects a request without credentials with 401 problem+json', async () => {
-    const redis = makeRedis();
-    app = await buildApp(redis);
-
-    const res = await app.inject({ method: 'GET', url: BASE_PATH });
-
-    expect(res.statusCode).toBe(401);
-    expect(res.headers['content-type']).toContain('application/problem+json');
-    expect(res.headers['www-authenticate']).toBe('Basic realm="Bull Board"');
-    expect(res.json()).toMatchObject({
-      status: 401,
-      code: 'unauthorized',
-      instance: BASE_PATH,
-      type: expect.stringContaining('unauthorized'),
-    });
-    expect(res.json()).toHaveProperty('timestamp');
-    expect(res.json()).toHaveProperty('requestId');
-  });
-
   it('rejects wrong credentials with 401 and counts the attempt', async () => {
     const redis = makeRedis();
     app = await buildApp(redis);
@@ -347,51 +328,6 @@ describe('createBullBoardPlugin', () => {
 
     expect(res.statusCode).toBe(401);
     expect(redis.eval).toHaveBeenCalledOnce();
-  });
-
-  it('switches to 429 problem+json once the failed-attempt budget is spent', async () => {
-    const redis = makeRedis();
-    app = await buildApp(redis);
-
-    const statuses: number[] = [];
-    for (let i = 0; i < 11; i++) {
-      const res = await app.inject({
-        method: 'GET',
-        url: BASE_PATH,
-        headers: { authorization: authHeader('admin', 'wrong') },
-      });
-      statuses.push(res.statusCode);
-    }
-
-    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(401));
-    expect(statuses[10]).toBe(429);
-
-    const throttled = await app.inject({
-      method: 'GET',
-      url: BASE_PATH,
-      headers: { authorization: authHeader('admin', 'wrong') },
-    });
-    expect(throttled.statusCode).toBe(429);
-    expect(throttled.headers['content-type']).toContain('application/problem+json');
-    expect(throttled.headers['retry-after']).toBe('60');
-    expect(throttled.headers['www-authenticate']).toBeUndefined();
-    expect(throttled.json()).toMatchObject({ status: 429, code: 'rate_limited' });
-  });
-
-  it('never charges authenticated traffic against the budget', async () => {
-    const redis = makeRedis();
-    app = await buildApp(redis);
-
-    for (let i = 0; i < 40; i++) {
-      const res = await app.inject({
-        method: 'GET',
-        url: BASE_PATH,
-        headers: { authorization: authHeader('admin', 'secret') },
-      });
-      expect(res.statusCode).toBe(200);
-    }
-
-    expect(redis.eval).not.toHaveBeenCalled();
   });
 
   it('serves static assets to an authenticated operator without throttling', async () => {

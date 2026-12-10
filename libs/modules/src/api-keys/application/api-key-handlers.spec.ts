@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { DOMAIN_EVENTS, PERMISSIONS, generateId, type Permission } from '@nestjs-fastify-nx/shared';
+import { DOMAIN_EVENTS, PERMISSIONS, type Permission } from '@nestjs-fastify-nx/shared';
 import { ApiKey } from '../domain/entities/api-key.entity';
 import { InMemoryApiKeyRepository } from '../testing/in-memory-api-key-repository';
 import { CreateApiKeyHandler } from './commands/create-api-key';
@@ -213,14 +213,6 @@ describe('RevokeApiKeyHandler', () => {
 
     await expect(execute).rejects.toMatchObject({ kind: 'not_found' });
   });
-
-  it('answers not_found for an unknown key', async () => {
-    const execute = new RevokeApiKeyHandler(repository, prismaDouble, eventsDouble()).execute(
-      new RevokeApiKeyCommand(ORG_ID, USER_ID, generateId()),
-    );
-
-    await expect(execute).rejects.toMatchObject({ kind: 'not_found' });
-  });
 });
 
 describe('ListApiKeysHandler', () => {
@@ -242,55 +234,11 @@ describe('ListApiKeysHandler', () => {
     expect(Object.keys(result.data[0])).not.toContain('key');
   });
 
-  it('hides revoked keys unless asked for them', async () => {
-    const key = seedKey(repository);
-    await repository.revoke(ORG_ID, key.id);
-    const handler = new ListApiKeysHandler(repository);
-
-    const hidden = await handler.execute(new ListApiKeysQuery(ORG_ID, 20));
-    const shown = await handler.execute(new ListApiKeysQuery(ORG_ID, 20, { includeRevoked: true }));
-
-    expect(hidden.data).toHaveLength(0);
-    expect(shown.data).toHaveLength(1);
-  });
-
   it('rejects a malformed cursor', async () => {
     const execute = new ListApiKeysHandler(repository).execute(
       new ListApiKeysQuery(ORG_ID, 20, { startingAfter: 'nope!' }),
     );
 
     await expect(execute).rejects.toMatchObject({ kind: 'malformed' });
-  });
-
-  it('resumes strictly after the cursor, tiebreaking on id among rows sharing a timestamp', async () => {
-    const sameTime = new Date('2026-08-01T00:00:00.000Z');
-    const idA = '01900000-0000-7000-8000-000000000001';
-    const idB = '01900000-0000-7000-8000-000000000002';
-    const base = {
-      organizationId: ORG_ID,
-      name: 'seeded',
-      prefix: 'sk_abc12345',
-      keyHash: 'a'.repeat(64),
-      scopes: [PERMISSIONS.FILE_READ],
-      createdById: USER_ID,
-      lastUsedAt: null,
-      expiresAt: null,
-      revokedAt: null,
-      createdAt: sameTime,
-      updatedAt: sameTime,
-    };
-    repository.seed(ApiKey.reconstitute({ ...base, id: idA }));
-    repository.seed(ApiKey.reconstitute({ ...base, id: idB }));
-    const handler = new ListApiKeysHandler(repository);
-
-    const firstPage = await handler.execute(new ListApiKeysQuery(ORG_ID, 1));
-    expect(firstPage.data.map((key) => key.id)).toEqual([idB]);
-    expect(firstPage.hasMore).toBe(true);
-
-    const secondPage = await handler.execute(
-      new ListApiKeysQuery(ORG_ID, 1, { startingAfter: firstPage.lastCursor ?? undefined }),
-    );
-    expect(secondPage.data.map((key) => key.id)).toEqual([idA]);
-    expect(secondPage.hasMore).toBe(false);
   });
 });

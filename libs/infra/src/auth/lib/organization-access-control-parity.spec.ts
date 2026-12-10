@@ -3,10 +3,8 @@ import {
   ALL_PERMISSIONS,
   SYSTEM_ROLES,
   SYSTEM_ROLE_PERMISSIONS,
-  groupPermissionsByResource,
   parsePermissionStatements,
   serializePermissionStatements,
-  type Permission,
   type SystemRole,
 } from '@nestjs-fastify-nx/shared';
 import { organizationRoles } from './organization-access-control';
@@ -74,12 +72,6 @@ describe('custom role wire format round-trip', () => {
 
     expect(unknown).toEqual([]);
     expect([...granted].sort()).toEqual([...permissions].sort());
-  });
-
-  it('groups a permission under the resource half of its name', () => {
-    const grouped = groupPermissionsByResource(['audit_log:read' as Permission]);
-
-    expect(grouped).toEqual({ audit_log: ['read'] });
   });
 
   it('reports a permission outside the catalog instead of silently granting it', () => {

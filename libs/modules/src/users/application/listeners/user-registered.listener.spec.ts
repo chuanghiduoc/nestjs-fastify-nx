@@ -31,39 +31,17 @@ describe('UserRegisteredListener', () => {
     listener = new UserRegisteredListener(emailQueue);
   });
 
-  it('calls queue.add when a users.registered event is handled', async () => {
-    const event = makeEvent('user-123', 'alice@example.com');
-    await listener.handle(event);
-    expect(emailQueue.add).toHaveBeenCalledOnce();
-  });
-
-  it('enqueues a job with the user email as "to"', async () => {
+  it('enqueues one welcome-email job addressed to the registered user', async () => {
     const event = makeEvent('user-456', 'bob@example.com');
-    await listener.handle(event);
-    const [, jobData] = vi.mocked(emailQueue.add).mock.calls[0];
-    expect(jobData).toMatchObject({ to: 'bob@example.com' });
-  });
-
-  it('enqueues a job with truthy subject and body', async () => {
-    const event = makeEvent('user-789', 'carol@example.com');
-    await listener.handle(event);
-    const [, jobData] = vi.mocked(emailQueue.add).mock.calls[0];
+    await expect(listener.handle(event)).resolves.toBeUndefined();
+    expect(emailQueue.add).toHaveBeenCalledOnce();
+    const [jobName, jobData] = vi.mocked(emailQueue.add).mock.calls[0];
+    expect(jobName).toBe('welcome-email');
     expect(jobData).toMatchObject({
+      to: 'bob@example.com',
       subject: expect.stringMatching(/.+/),
       body: expect.stringMatching(/.+/),
     });
-  });
-
-  it('uses "welcome-email" as the job name', async () => {
-    const event = makeEvent('user-000', 'dave@example.com');
-    await listener.handle(event);
-    const [jobName] = vi.mocked(emailQueue.add).mock.calls[0];
-    expect(jobName).toBe('welcome-email');
-  });
-
-  it('resolves without throwing on success', async () => {
-    const event = makeEvent('user-001', 'eve@example.com');
-    await expect(listener.handle(event)).resolves.toBeUndefined();
   });
 
   it('propagates an async queue failure through emitAsync', async () => {
