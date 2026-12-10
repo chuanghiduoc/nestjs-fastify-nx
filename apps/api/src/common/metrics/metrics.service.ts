@@ -70,7 +70,13 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
 
   readonly outboxLagSeconds = new Gauge({
     name: 'outbox_lag_seconds',
-    help: 'Age of the oldest unprocessed outbox event in seconds',
+    help: 'Age of the oldest outbox event still inside its retry budget in seconds',
+    registers: [this.registry],
+  });
+
+  readonly outboxParkedEvents = new Gauge({
+    name: 'outbox_parked_events',
+    help: 'Undelivered outbox events that exhausted their retry budget',
     registers: [this.registry],
   });
 

@@ -21,6 +21,24 @@ type NotificationRow = {
   createdAt: Date;
 };
 
+const FOREIGN_KEY_VIOLATION = 'P2003';
+const RECIPIENT_FOREIGN_KEYS: readonly string[] = [
+  'notifications_userId_fkey',
+  'notifications_organizationId_fkey',
+];
+
+type ConstraintRejection = {
+  driverAdapterError?: { cause?: { constraint?: { index?: string } } };
+};
+
+function isVanishedRecipient(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (err.code !== FOREIGN_KEY_VIOLATION) return false;
+  const constraint = (err.meta as ConstraintRejection | undefined)?.driverAdapterError?.cause
+    ?.constraint?.index;
+  return constraint !== undefined && RECIPIENT_FOREIGN_KEYS.includes(constraint);
+}
+
 function toEntity(row: NotificationRow): Notification {
   return Notification.reconstitute({ ...row, data: jsonObjectOrEmpty(row.data) });
 }
@@ -84,6 +102,12 @@ export class PrismaNotificationRepository implements NotificationRepositoryPort 
       // idempotency signal, not a failure.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         this.logger.debug(`notifications duplicate id=${notification.id} — redelivery, ignoring`);
+        return;
+      }
+      if (isVanishedRecipient(err)) {
+        this.logger.warn(
+          `notifications recipient or organization gone id=${notification.id} userId=${notification.userId} organizationId=${notification.organizationId} — nothing to deliver, ignoring`,
+        );
         return;
       }
       throw err;

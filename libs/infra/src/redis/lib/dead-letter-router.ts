@@ -26,7 +26,6 @@ const DLQ_JOB_OPTIONS: JobsOptions = {
   removeOnFail: false,
 };
 
-// Transient retries are ignored — DLQ only receives jobs that exhausted their retry budget.
 // Idempotency via jobId: dlq__<originalJobId>; BullMQ deduplicates concurrent adds from multiple replicas.
 
 export function dlqJobIdFor(originalJobId: string): string {
@@ -51,8 +50,7 @@ export async function routeFailedJobToDlq(
       return;
     }
 
-    const maxAttempts = job.opts?.attempts ?? 1;
-    if (job.attemptsMade < maxAttempts) return;
+    if (!(await job.isFailed())) return;
 
     const envelope: DeadLetterEnvelope = {
       originalQueue: source.name,

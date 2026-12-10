@@ -87,7 +87,33 @@
         {
           "refId": "A",
           "expr": "max(outbox_lag_seconds)",
-          "legendFormat": "oldest unprocessed event age"
+          "legendFormat": "oldest event awaiting delivery"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Outbox parked events",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(outbox_parked_events)"
         }
       ]
     }
