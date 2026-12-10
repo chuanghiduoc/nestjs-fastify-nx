@@ -16,6 +16,8 @@ import { registerIdempotency } from '../src/common/idempotency/register-idempote
 import { ProblemDetailsValidationPipe } from '../src/common/pipes';
 import { applyFastifyProblemDetailsHook } from '../src/common/filters/fastify-error-handler';
 import { GLOBAL_PREFIX, GLOBAL_PREFIX_EXCLUDES } from '../src/common/http/global-prefix';
+import { registerOriginCheck } from '../src/common/http/register-origin-check';
+import { requestReceiveTimeoutMs } from '../src/common/http/request-receive-timeout';
 import {
   STRICT_AUTH_PATHS,
   registerAuthRateLimits,
@@ -176,11 +178,19 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
     .compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
-    new FastifyAdapter({ bodyLimit: 64 * 1024, ignoreTrailingSlash: true }),
+    new FastifyAdapter({
+      bodyLimit: 64 * 1024,
+      ignoreTrailingSlash: true,
+      requestTimeout: requestReceiveTimeoutMs(),
+    }),
   );
   app.setGlobalPrefix(GLOBAL_PREFIX, { exclude: [...GLOBAL_PREFIX_EXCLUDES] });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   // Mirror main.ts CORS so the hijacked-auth-response header-preservation invariant is covered e2e.
+  registerOriginCheck(app.getHttpAdapter().getInstance(), {
+    allowedOrigins: [E2E_CORS_ORIGIN],
+    exemptPrefixes: ['/api/auth/'],
+  });
   app.enableCors({
     origin: [E2E_CORS_ORIGIN],
     credentials: true,
