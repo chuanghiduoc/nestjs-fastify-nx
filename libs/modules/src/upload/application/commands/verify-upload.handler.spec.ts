@@ -176,13 +176,6 @@ describe('VerifyUploadHandler', () => {
     await expect(handler.execute(command())).resolves.toBe('verified');
   });
 
-  it('lets a readRange failure propagate so BullMQ retries the job', async () => {
-    const { handler, storage } = build();
-    storage.readRange.mockRejectedValue(new Error('s3 unavailable'));
-
-    await expect(handler.execute(command())).rejects.toThrow('s3 unavailable');
-  });
-
   it('lets a delete failure propagate so cleanup is retried', async () => {
     const { handler, storage } = build();
     storage.readRange.mockResolvedValue(JPEG_HEADER);

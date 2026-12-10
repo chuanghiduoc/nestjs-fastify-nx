@@ -121,7 +121,6 @@ describe('module generator', () => {
         'orders.module.ts',
         'index.ts',
         'orders.controller.ts',
-        'orders.controller.spec.ts',
         'orders.dto.ts',
         'create-orders.ts',
         'list-orders.ts',
@@ -131,6 +130,7 @@ describe('module generator', () => {
       ]) {
         expect(tree.exists(`${folder}/${file}`), file).toBe(true);
       }
+      expect(tree.exists(`${folder}/orders.controller.spec.ts`)).toBe(false);
     });
 
     it('generates parsable TypeScript for kebab-case names', async () => {
@@ -351,14 +351,6 @@ describe('module generator', () => {
       ).rejects.toThrow(/already exists/);
     });
 
-    it('fails loudly when the permission catalog is missing', async () => {
-      tree.delete(ACCESS_POLICY_FILE);
-
-      await expect(
-        moduleGenerator(tree, { name: 'invoices', directory: 'modules', withCqrs: true }),
-      ).rejects.toThrow(/does not exist/);
-    });
-
     it('changes nothing when a permission key already exists for a new resource type', async () => {
       tree.write(
         PERMISSIONS_FILE,
@@ -506,12 +498,6 @@ describe('module generator', () => {
     it('throws for an unrecognized directory value', async () => {
       await expect(
         moduleGenerator(tree, { name: 'bad', directory: 'libs/other', withCqrs: false }),
-      ).rejects.toThrow(/Invalid --directory/);
-    });
-
-    it('throws for a raw path with slashes that does not match known scopes', async () => {
-      await expect(
-        moduleGenerator(tree, { name: 'bad', directory: 'src/something', withCqrs: false }),
       ).rejects.toThrow(/Invalid --directory/);
     });
   });

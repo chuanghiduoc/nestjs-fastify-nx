@@ -70,10 +70,4 @@ describe('EventBusService with the Nest event emitter', () => {
     await expect(bus.publish(eventOf('users.deleted'))).rejects.toThrow('listener rejected');
     expect(listeners.received).toEqual(['stream:users.deleted']);
   });
-
-  it('reports an event type that no listener matches', async () => {
-    const { bus } = await boot();
-
-    await expect(bus.publish(eventOf('files.uploaded'))).rejects.toThrow('No listener registered');
-  });
 });

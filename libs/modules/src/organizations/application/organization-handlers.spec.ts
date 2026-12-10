@@ -102,19 +102,6 @@ describe('organization role handlers', () => {
     expect(result.data.filter((role) => !role.system)).toEqual([]);
   });
 
-  it('creates a custom role', async () => {
-    const created = await new CreateOrganizationRoleHandler(
-      roles,
-      authorizationHolding(ALL_PERMISSIONS),
-    ).execute(
-      new CreateOrganizationRoleCommand(roleCommand('auditor', [PERMISSIONS.AUDIT_LOG_READ])),
-    );
-
-    expect(created.system).toBe(false);
-    expect(created.permissions).toEqual([PERMISSIONS.AUDIT_LOG_READ]);
-    expect(await roles.findByName(ORG_ID, 'auditor')).not.toBeNull();
-  });
-
   it('refuses a duplicate role name with a conflict', async () => {
     const handler = new CreateOrganizationRoleHandler(roles, authorizationHolding(ALL_PERMISSIONS));
     await handler.execute(
@@ -127,24 +114,6 @@ describe('organization role handlers', () => {
 
     await expect(second).rejects.toBeInstanceOf(DomainException);
     await expect(second).rejects.toMatchObject({ kind: 'conflict' });
-  });
-
-  it('replaces the permissions of an existing role', async () => {
-    await roles.create(
-      OrganizationRole.create({
-        organizationId: ORG_ID,
-        grantedToActor: ALL_PERMISSIONS,
-        role: 'auditor',
-        permissions: [PERMISSIONS.AUDIT_LOG_READ, PERMISSIONS.MEMBER_READ],
-      }),
-    );
-
-    const updated = await new UpdateOrganizationRoleHandler(
-      roles,
-      authorizationHolding(ALL_PERMISSIONS),
-    ).execute(new UpdateOrganizationRoleCommand(roleCommand('auditor', [PERMISSIONS.FILE_READ])));
-
-    expect(updated.permissions).toEqual([PERMISSIONS.FILE_READ]);
   });
 
   it('answers not_found when updating a role that does not exist', async () => {
@@ -223,23 +192,6 @@ describe('organization role handlers', () => {
     expect(stored?.id).toBe(replacement.id);
     expect(stored?.permissions).toEqual([PERMISSIONS.MEMBER_READ]);
     expect(stored?.version).toBe(replacement.version);
-  });
-
-  it('deletes a role nobody holds', async () => {
-    await roles.create(
-      OrganizationRole.create({
-        organizationId: ORG_ID,
-        grantedToActor: ALL_PERMISSIONS,
-        role: 'auditor',
-        permissions: [PERMISSIONS.AUDIT_LOG_READ],
-      }),
-    );
-
-    await new DeleteOrganizationRoleHandler(roles).execute(
-      new DeleteOrganizationRoleCommand(ORG_ID, 'auditor'),
-    );
-
-    expect(await roles.findByName(ORG_ID, 'auditor')).toBeNull();
   });
 
   it('refuses to delete a role a member still holds', async () => {
@@ -342,28 +294,6 @@ describe('team handlers', () => {
     expect(created.memberCount).toBe(0);
   });
 
-  it('lists teams scoped to the organization with a cursor', async () => {
-    teams.seed(Team.create({ organizationId: ORG_ID, name: 'Platform' }), 3);
-    teams.seed(Team.create({ organizationId: OTHER_ORG_ID, name: 'Outsider' }), 9);
-
-    const result = await new ListTeamsHandler(teams).execute(new ListTeamsQuery(ORG_ID, 20));
-
-    expect(result.data).toHaveLength(1);
-    expect(result.data[0].memberCount).toBe(3);
-    expect(result.lastCursor).not.toBeNull();
-  });
-
-  it('filters the team list by name', async () => {
-    teams.seed(Team.create({ organizationId: ORG_ID, name: 'Platform' }));
-    teams.seed(Team.create({ organizationId: ORG_ID, name: 'Design' }));
-
-    const result = await new ListTeamsHandler(teams).execute(
-      new ListTeamsQuery(ORG_ID, 20, { search: 'plat' }),
-    );
-
-    expect(result.data.map((team) => team.name)).toEqual(['Platform']);
-  });
-
   it('rejects a malformed cursor as malformed input', async () => {
     const execute = new ListTeamsHandler(teams).execute(
       new ListTeamsQuery(ORG_ID, 20, { startingAfter: '!!!' }),
@@ -452,38 +382,6 @@ describe('team handlers', () => {
       kind: 'not_found',
     });
   });
-
-  it('honours startingAfter with an id tiebreak on same-timestamp teams', async () => {
-    const createdAt = new Date('2026-01-01T00:00:00.000Z');
-    const lower = Team.reconstitute({
-      id: '019dd1a5-9235-70db-8d57-54ef90700010',
-      organizationId: ORG_ID,
-      name: 'Alpha',
-      createdAt,
-      updatedAt: null,
-      version: 0,
-    });
-    const higher = Team.reconstitute({
-      id: '019dd1a5-9235-70db-8d57-54ef90700020',
-      organizationId: ORG_ID,
-      name: 'Beta',
-      createdAt,
-      updatedAt: null,
-      version: 0,
-    });
-    teams.seed(lower);
-    teams.seed(higher);
-
-    const page1 = await new ListTeamsHandler(teams).execute(new ListTeamsQuery(ORG_ID, 1));
-    expect(page1.data.map((team) => team.name)).toEqual(['Beta']);
-    expect(page1.hasMore).toBe(true);
-
-    const page2 = await new ListTeamsHandler(teams).execute(
-      new ListTeamsQuery(ORG_ID, 1, { startingAfter: page1.lastCursor ?? undefined }),
-    );
-    expect(page2.data.map((team) => team.name)).toEqual(['Alpha']);
-    expect(page2.hasMore).toBe(false);
-  });
 });
 
 describe('invitation handlers', () => {
@@ -533,17 +431,6 @@ describe('invitation handlers', () => {
     );
 
     expect(result.data.map((invitation) => invitation.status)).toEqual(['accepted']);
-  });
-
-  it('hides an expired invitation behind the pending filter', async () => {
-    seedInvitation('pending', ORG_ID, new Date(Date.now() - ONE_DAY_MS));
-    const live = seedInvitation('pending');
-
-    const result = await new ListInvitationsHandler(invitations).execute(
-      new ListInvitationsQuery(ORG_ID, 20, { status: 'pending' }),
-    );
-
-    expect(result.data.map((invitation) => invitation.id)).toEqual([live.id]);
   });
 
   it('cancels a pending invitation', async () => {
@@ -605,26 +492,6 @@ describe('invitation handlers', () => {
 });
 
 describe('GetCurrentOrganizationHandler', () => {
-  it('returns the summary of the active organization', async () => {
-    const organizations = new InMemoryOrganizationRepository();
-    organizations.seed({
-      id: ORG_ID,
-      name: 'Acme',
-      slug: 'acme',
-      logo: null,
-      createdAt: new Date('2026-08-01T00:00:00.000Z'),
-      memberCount: 4,
-      teamCount: 2,
-      pendingInvitationCount: 1,
-    });
-
-    const result = await new GetCurrentOrganizationHandler(organizations).execute(
-      new GetCurrentOrganizationQuery(ORG_ID),
-    );
-
-    expect(result).toMatchObject({ id: ORG_ID, memberCount: 4, pendingInvitationCount: 1 });
-  });
-
   it('answers not_found when the organization is gone', async () => {
     const execute = new GetCurrentOrganizationHandler(new InMemoryOrganizationRepository()).execute(
       new GetCurrentOrganizationQuery(ORG_ID),

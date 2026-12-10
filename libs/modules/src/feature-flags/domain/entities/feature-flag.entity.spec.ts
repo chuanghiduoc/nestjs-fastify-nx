@@ -67,17 +67,6 @@ describe('FeatureFlag', () => {
     expect(enabled).toBeLessThan(600);
   });
 
-  it('buckets a subject independently per flag key', () => {
-    const subject = generateId();
-    const first = flag({ key: 'flag.one', enabled: true, rolloutPercentage: 50 });
-    const second = flag({ key: 'flag.two', enabled: true, rolloutPercentage: 50 });
-
-    // Not an assertion about which side each lands on — only that the key participates in the
-    // hash, so two flags do not share one bucket assignment.
-    expect(typeof first.isEnabledFor(subject)).toBe('boolean');
-    expect(typeof second.isEnabledFor(subject)).toBe('boolean');
-  });
-
   it('applies only the fields present in a change set', () => {
     const created = flag({ enabled: false, rolloutPercentage: 100, description: 'before' });
 

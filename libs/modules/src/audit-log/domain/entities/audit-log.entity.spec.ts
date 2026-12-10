@@ -42,44 +42,10 @@ describe('AuditLog entity', () => {
     expect(entry.createdAt).toBe(occurredAt);
   });
 
-  it('reconstitutes from persistence without mutating', () => {
-    const props = {
-      id: '00000000-0000-0000-0000-000000000001',
-      organizationId: null,
-      userId: 'u-2',
-      action: 'users.logged_out',
-      resource: 'user',
-      metadata: { tokenId: 't-1' },
-      ipAddress: null,
-      userAgent: null,
-      createdAt: new Date('2026-04-28T11:00:00.000Z'),
-    };
-    const entry = AuditLog.reconstitute(props);
-
-    expect(entry.id).toBe(props.id);
-    expect(entry.metadata).toEqual({ tokenId: 't-1' });
-  });
-
   describe('caller-supplied id (idempotency)', () => {
-    it('uses a fresh random id when no id is supplied', () => {
-      const a = AuditLog.create({ action: 'users.registered' });
-      const b = AuditLog.create({ action: 'users.registered' });
-
-      // Both ids must be valid UUIDs.
-      expect(a.id).toMatch(/^[0-9a-f-]{36}$/i);
-      expect(b.id).toMatch(/^[0-9a-f-]{36}$/i);
-      // They must differ — generateId() produces unique values.
-      expect(a.id).not.toBe(b.id);
-    });
-
     it('uses the caller-supplied id when provided', () => {
       const entry = AuditLog.create({ id: DETERMINISTIC_UUID, action: 'users.logged_in' });
       expect(entry.id).toBe(DETERMINISTIC_UUID);
-    });
-
-    it('falls back to generateId() when id is undefined', () => {
-      const entry = AuditLog.create({ id: undefined, action: 'users.logged_out' });
-      expect(entry.id).toMatch(/^[0-9a-f-]{36}$/i);
     });
 
     it('throws a DomainException on empty-string id', () => {

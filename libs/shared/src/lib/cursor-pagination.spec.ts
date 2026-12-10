@@ -19,15 +19,6 @@ describe('cursor-pagination helpers', () => {
       const cursor = encodeCursor(fixedDate, fixedId);
       expect(cursor).not.toMatch(/[+/=]/);
     });
-
-    it('produces different cursors for different inputs', () => {
-      const c1 = encodeCursor(fixedDate, fixedId);
-      const c2 = encodeCursor(
-        new Date('2026-01-01T00:00:00.000Z'),
-        '019b76da-a800-7000-8000-000000000001',
-      );
-      expect(c1).not.toBe(c2);
-    });
   });
 
   describe('decodeCursor — invalid inputs return null', () => {

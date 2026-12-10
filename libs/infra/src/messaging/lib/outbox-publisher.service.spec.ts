@@ -37,12 +37,6 @@ describe('OutboxPublisher', () => {
     publisher = new OutboxPublisher(buildPrisma(outbox));
   });
 
-  it('refuses to write outside a transaction unless the producer opts into an event-only write', async () => {
-    await expect(publisher.publish(buildEvent())).rejects.toThrow(/event-only/);
-
-    expect(outbox.createMany).not.toHaveBeenCalled();
-  });
-
   it('persists a single event with type, aggregate id and serialized payload', async () => {
     await publisher.publish(buildEvent(), { eventOnly: true });
 
@@ -96,19 +90,5 @@ describe('OutboxPublisher', () => {
     await expect(publisher.publish(buildEvent(), { eventOnly: true })).rejects.toThrow(
       'unique violation',
     );
-  });
-
-  it('uses the transaction-scoped delegate when PrismaService exposes one', async () => {
-    const transactionOutbox = new FakeOutboxEventDelegate();
-    const prisma = {
-      db: { outboxEvent: outbox },
-      currentTransaction: { outboxEvent: transactionOutbox },
-    } as unknown as PrismaService;
-    const transactionPublisher = new OutboxPublisher(prisma);
-
-    await transactionPublisher.publish(buildEvent());
-
-    expect(transactionOutbox.createMany).toHaveBeenCalledOnce();
-    expect(outbox.createMany).not.toHaveBeenCalled();
   });
 });

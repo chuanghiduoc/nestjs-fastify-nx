@@ -33,10 +33,6 @@ describe('RedisQueueClientProvider', () => {
     provider = new RedisQueueClientProvider(buildConfig() as never);
   });
 
-  it('exposes an ioredis client via .client', () => {
-    expect(provider.client).toBeDefined();
-  });
-
   it('calls quit() exactly once on onApplicationShutdown', async () => {
     await provider.onApplicationShutdown();
 

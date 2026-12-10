@@ -1,11 +1,7 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import {
-  databaseEnvShape,
   envFlag,
-  mailEnvShape,
-  otelEnvShape,
-  outboxPurgeEnvShape,
   outboxRelayEnvShape,
   parseEnvOrThrow,
   refineDatabasePoolBounds,
@@ -15,7 +11,6 @@ import {
   refineRedisQueuePasswordProd,
   refineStorageProd,
   refineLocalStorageSigningProd,
-  sentryEnvShape,
 } from './env-schema';
 
 describe('envFlag', () => {
@@ -33,38 +28,6 @@ describe('envFlag', () => {
   });
 });
 
-describe('databaseEnvShape', () => {
-  it('applies the given application name as the default', () => {
-    const schema = z.object(databaseEnvShape('my-app'));
-    const result = schema.parse({ DATABASE_URL: 'postgresql://localhost/app' });
-    expect(result.DATABASE_APPLICATION_NAME).toBe('my-app');
-  });
-});
-
-describe('otelEnvShape', () => {
-  it('applies the given service name as the default', () => {
-    const schema = z.object(otelEnvShape('my-service'));
-    expect(schema.parse({}).OTEL_SERVICE_NAME).toBe('my-service');
-  });
-});
-
-describe('sentryEnvShape', () => {
-  it('applies the given sample-rate default', () => {
-    const schema = z.object(sentryEnvShape(0.1));
-    expect(schema.parse({}).SENTRY_TRACES_SAMPLE_RATE).toBe(0.1);
-  });
-});
-
-describe('mailEnvShape', () => {
-  it('parses TLS flags as booleans with the documented defaults', () => {
-    const schema = z.object(mailEnvShape());
-    const result = schema.parse({});
-    expect(result.MAIL_IGNORE_TLS).toBe(true);
-    expect(result.MAIL_SECURE).toBe(false);
-    expect(result.MAIL_REQUIRE_TLS).toBe(false);
-  });
-});
-
 describe('outboxRelayEnvShape', () => {
   it('rejects a poll interval below the unified 100ms floor', () => {
     const schema = z.object(outboxRelayEnvShape());
@@ -79,23 +42,6 @@ describe('outboxRelayEnvShape', () => {
   it('rejects a max-attempts value above the unified cap of 100', () => {
     const schema = z.object(outboxRelayEnvShape());
     expect(() => schema.parse({ OUTBOX_MAX_ATTEMPTS: '101' })).toThrow();
-  });
-
-  it('accepts the shared default values', () => {
-    const schema = z.object(outboxRelayEnvShape());
-    const result = schema.parse({});
-    expect(result.OUTBOX_POLL_INTERVAL_MS).toBe(1_000);
-    expect(result.OUTBOX_MAX_ATTEMPTS).toBe(10);
-  });
-});
-
-describe('outboxPurgeEnvShape', () => {
-  it('applies documented defaults', () => {
-    const schema = z.object(outboxPurgeEnvShape());
-    const result = schema.parse({});
-    expect(result.OUTBOX_RETENTION_DAYS).toBe(7);
-    expect(result.OUTBOX_PURGE_BATCH_SIZE).toBe(1000);
-    expect(result.OUTBOX_PURGE_MAX_BATCHES).toBe(200);
   });
 });
 

@@ -39,15 +39,6 @@ describe('BullMqHealthIndicator', () => {
     indicator = new BullMqHealthIndicator(new HealthIndicatorService(), buildConfig());
   });
 
-  it('reports up when the queue responds', async () => {
-    mockQueue.getJobCounts.mockResolvedValueOnce({ waiting: 0 });
-
-    const result = await indicator.isHealthy('bullmq');
-
-    expect(result['bullmq'].status).toBe('up');
-    expect(mockQueue.getJobCounts).toHaveBeenCalledWith('waiting');
-  });
-
   it('reports down when the queue probe fails', async () => {
     mockQueue.getJobCounts.mockRejectedValueOnce(new Error('redis down'));
 

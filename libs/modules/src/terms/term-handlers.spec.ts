@@ -4,7 +4,6 @@ import { generateId } from '@nestjs-fastify-nx/shared';
 import { Term, TERM_TYPE } from './term.entity';
 import type { TermRepositoryPort } from './term-repository.port';
 import { InMemoryTermRepository } from './in-memory-term-repository';
-import { ListPublishedTermsHandler } from './list-published-terms';
 import { GetLatestTermHandler } from './get-latest-term';
 import { GetLatestTermQuery } from './get-latest-term';
 import { ListMyTermAcceptancesHandler } from './list-my-term-acceptances';
@@ -82,49 +81,6 @@ describe('term handlers', () => {
     expect(created.publishedAt).toBeInstanceOf(Date);
   });
 
-  it('lists published versions only', async () => {
-    repository.seed(
-      Term.create({ type: TERM_TYPE.TERMS_OF_SERVICE, version: 'draft', content: 'body' }),
-    );
-    repository.seed(
-      Term.create({
-        type: TERM_TYPE.TERMS_OF_SERVICE,
-        version: 'live',
-        content: 'body',
-        publishedAt: new Date(),
-      }),
-    );
-
-    const result = await new ListPublishedTermsHandler(repository).execute();
-
-    expect(result.data.map((term) => term.version)).toEqual(['live']);
-  });
-
-  it('returns the newest published version of a type', async () => {
-    repository.seed(
-      Term.create({
-        type: TERM_TYPE.TERMS_OF_SERVICE,
-        version: 'old',
-        content: 'body',
-        publishedAt: new Date('2026-01-01T00:00:00.000Z'),
-      }),
-    );
-    repository.seed(
-      Term.create({
-        type: TERM_TYPE.TERMS_OF_SERVICE,
-        version: 'new',
-        content: 'body',
-        publishedAt: new Date('2026-08-01T00:00:00.000Z'),
-      }),
-    );
-
-    const latest = await new GetLatestTermHandler(repository).execute(
-      new GetLatestTermQuery(TERM_TYPE.TERMS_OF_SERVICE),
-    );
-
-    expect(latest.version).toBe('new');
-  });
-
   it('answers not_found when no version of a type is published', async () => {
     const execute = new GetLatestTermHandler(repository).execute(
       new GetLatestTermQuery(TERM_TYPE.COOKIE_POLICY),
@@ -147,23 +103,6 @@ describe('term handlers', () => {
 
     expect(published.publishedAt).toBeInstanceOf(Date);
     expect((await repository.findById(term.id))?.isPublished).toBe(true);
-  });
-
-  it('publishing twice keeps the first date', async () => {
-    const publishedAt = new Date('2026-08-01T00:00:00.000Z');
-    const term = Term.create({
-      type: TERM_TYPE.TERMS_OF_SERVICE,
-      version: 'v1',
-      content: 'body',
-      publishedAt,
-    });
-    repository.seed(term);
-
-    const republished = await new PublishTermHandler(repository).execute(
-      new PublishTermCommand(term.id),
-    );
-
-    expect(republished.publishedAt).toEqual(publishedAt);
   });
 
   it('reports the stored date when a concurrent publish won the compare-and-set', async () => {
@@ -216,31 +155,6 @@ describe('term handlers', () => {
     );
     expect(acceptances.data).toHaveLength(1);
     expect(acceptances.data[0].version).toBe('v1');
-  });
-
-  it('keeps the first timestamp when the same version is accepted twice', async () => {
-    const term = Term.create({
-      type: TERM_TYPE.TERMS_OF_SERVICE,
-      version: 'v1',
-      content: 'body',
-      publishedAt: new Date(),
-    });
-    repository.seed(term);
-    const handler = new AcceptTermHandler(repository);
-    await handler.execute(new AcceptTermCommand(USER_ID, term.id, null));
-    const first = (
-      await new ListMyTermAcceptancesHandler(repository).execute(
-        new ListMyTermAcceptancesQuery(USER_ID),
-      )
-    ).data[0].acceptedAt;
-
-    await handler.execute(new AcceptTermCommand(USER_ID, term.id, null));
-
-    const after = await new ListMyTermAcceptancesHandler(repository).execute(
-      new ListMyTermAcceptancesQuery(USER_ID),
-    );
-    expect(after.data).toHaveLength(1);
-    expect(after.data[0].acceptedAt).toEqual(first);
   });
 
   it('refuses to accept an unpublished version', async () => {

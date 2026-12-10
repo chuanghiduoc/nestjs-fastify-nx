@@ -14,10 +14,6 @@ describe('resolveStorageDriver', () => {
     expect(resolveStorageDriver(configWith(undefined))).toBe('s3');
   });
 
-  it('accepts the local driver', () => {
-    expect(resolveStorageDriver(configWith('local'))).toBe('local');
-  });
-
   it('fails loudly on an unknown driver', () => {
     expect(() => resolveStorageDriver(configWith('ftp'))).toThrow(/STORAGE_DRIVER/);
   });

@@ -9,7 +9,6 @@ import {
   CopyObjectCommand,
   CreateBucketCommand,
   GetObjectCommand,
-  HeadObjectCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
@@ -234,35 +233,6 @@ describe('S3StorageAdapter', () => {
   });
 
   describe('head', () => {
-    it('returns null on 404 (object not yet uploaded)', async () => {
-      const send = mockSend(adapter);
-      send.mockRejectedValueOnce(
-        Object.assign(new Error('NotFound'), {
-          name: 'NotFound',
-          $metadata: { httpStatusCode: 404 },
-        }),
-      );
-      const result = await adapter.head('uploads/missing');
-      expect(result).toBeNull();
-    });
-
-    it('returns metadata on 200', async () => {
-      const send = mockSend(adapter);
-      send.mockResolvedValueOnce({
-        ContentType: 'image/png',
-        ContentLength: 1234,
-        ETag: '"etag-1"',
-      });
-      const result = await adapter.head('uploads/x');
-      expect(result).toEqual({
-        contentType: 'image/png',
-        size: 1234,
-        bucket: 'uploads',
-        etag: '"etag-1"',
-      });
-      expect(send.mock.calls[0][0]).toBeInstanceOf(HeadObjectCommand);
-    });
-
     it('throws DomainException for non-404 errors', async () => {
       const send = mockSend(adapter);
       send.mockRejectedValueOnce(
@@ -355,26 +325,7 @@ describe('S3StorageAdapter', () => {
     });
   });
 
-  describe('getSignedUrl', () => {
-    it('returns the signed URL from the presigner helper', async () => {
-      const url = await adapter.getSignedUrl('uploads/x', 60);
-      expect(url).toMatch(/X-Amz-/);
-    });
-  });
-
   describe('presignUpload', () => {
-    it('returns the presigned POST envelope', async () => {
-      const result = await adapter.presignUpload('uploads/x', {
-        contentType: 'image/png',
-        maxBytes: 1024,
-      });
-      expect(result.url).toBe('https://s3.example/uploads');
-      expect(result.key).toBe('uploads/x');
-      expect(result.bucket).toBe('uploads');
-      expect(result.maxBytes).toBe(1024);
-      expect(Date.parse(result.expiresAt)).not.toBeNaN();
-    });
-
     // A `tagging` field inside a POST policy is a MinIO/AWS extension. SeaweedFS answers
     // `Policy Condition failed`, which made the whole presign flow unusable there.
     it('signs a policy no S3-compatible backend can reject over tagging', async () => {

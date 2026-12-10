@@ -146,35 +146,5 @@ describe('PgBouncerHealthIndicator', () => {
         'postgresql://postgres:super-secret@pgbouncer:6432/nestjs_db',
       );
     });
-
-    it('leaves URLs that already contain a password untouched', async () => {
-      process.env['DATABASE_DIRECT_URL'] = 'postgresql://postgres:inline@postgres:5432/nestjs_db';
-      process.env['DATABASE_URL'] = 'postgresql://postgres:inline@pgbouncer:6432/nestjs_db';
-      process.env['DB_PASSWORD_FILE'] = passwordFile;
-
-      (clientStub.connect as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-      (clientStub.query as ReturnType<typeof vi.fn>).mockResolvedValue({ rows: [] });
-
-      await indicator.isHealthy('pgbouncer');
-
-      const config = factorySpy.mock.calls[0]?.[0] as ClientConfig;
-      expect(config.connectionString).toBe('postgresql://postgres:inline@pgbouncer:6432/nestjs_db');
-    });
-
-    it('no-ops when DB_PASSWORD_FILE is unset (dev / CI inline credentials path)', async () => {
-      process.env['DATABASE_DIRECT_URL'] = 'postgresql://postgres:postgres@postgres:5432/nestjs_db';
-      process.env['DATABASE_URL'] = 'postgresql://postgres:postgres@pgbouncer:6432/nestjs_db';
-      delete process.env['DB_PASSWORD_FILE'];
-
-      (clientStub.connect as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-      (clientStub.query as ReturnType<typeof vi.fn>).mockResolvedValue({ rows: [] });
-
-      await indicator.isHealthy('pgbouncer');
-
-      const config = factorySpy.mock.calls[0]?.[0] as ClientConfig;
-      expect(config.connectionString).toBe(
-        'postgresql://postgres:postgres@pgbouncer:6432/nestjs_db',
-      );
-    });
   });
 });

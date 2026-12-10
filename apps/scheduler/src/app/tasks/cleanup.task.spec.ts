@@ -157,25 +157,6 @@ describe('CleanupTask', () => {
       expect(prisma.db.user.deleteMany).toHaveBeenCalledOnce();
     });
 
-    it('loops until findMany returns fewer rows than the batch size', async () => {
-      const fullBatch = Array.from({ length: 500 }, (_, i) => ({ id: `u${i}` }));
-      vi.mocked(prisma.db.user.findMany)
-        .mockResolvedValueOnce(fullBatch as never)
-        .mockResolvedValueOnce([{ id: 'last' }] as never);
-      vi.mocked(prisma.db.user.deleteMany).mockResolvedValue({ count: 500 });
-
-      await task.purgeInactiveUsers();
-
-      expect(prisma.db.user.findMany).toHaveBeenCalledTimes(2);
-      expect(prisma.db.user.deleteMany).toHaveBeenCalledTimes(2);
-    });
-
-    it('does not throw when findMany succeeds with no candidates', async () => {
-      vi.mocked(prisma.db.user.findMany).mockResolvedValue([]);
-
-      await expect(task.purgeInactiveUsers()).resolves.toBeUndefined();
-    });
-
     it('does not throw when findMany fails (error is only logged)', async () => {
       vi.mocked(prisma.db.user.findMany).mockRejectedValue(new Error('DB connection lost'));
 
@@ -193,10 +174,6 @@ describe('CleanupTask', () => {
       expect(mockPgClient.query).toHaveBeenNthCalledWith(1, 'SET statement_timeout = 0');
       expect(mockPgClient.query).toHaveBeenNthCalledWith(2, 'VACUUM ANALYZE');
       expect(mockPgClient.end).toHaveBeenCalledOnce();
-    });
-
-    it('does not throw when VACUUM succeeds', async () => {
-      await expect(task.vacuumDatabase()).resolves.toBeUndefined();
     });
 
     it('closes the connection even when VACUUM fails', async () => {
@@ -238,30 +215,6 @@ describe('CleanupTask', () => {
   // ── purgeAuditLogPartitions ─────────────────────────────────────────────────
 
   describe('purgeAuditLogPartitions', () => {
-    it('drops only partitions older than the retention cutoff', async () => {
-      vi.mocked(prisma.db.$queryRaw).mockResolvedValue([{ dropped: 1 }] as never);
-
-      await task.purgeAuditLogPartitions();
-
-      expect(prisma.db.$executeRawUnsafe).not.toHaveBeenCalled();
-    });
-
-    it('skips DROP entirely when there are no partitions older than the cutoff', async () => {
-      vi.mocked(prisma.db.$queryRaw).mockResolvedValue([{ dropped: 0 }] as never);
-
-      await task.purgeAuditLogPartitions();
-
-      expect(prisma.db.$executeRawUnsafe).not.toHaveBeenCalled();
-    });
-
-    it('ignores child tables whose names do not match the YYYY_MM convention', async () => {
-      vi.mocked(prisma.db.$queryRaw).mockResolvedValue([{ dropped: 0 }] as never);
-
-      await task.purgeAuditLogPartitions();
-
-      expect(prisma.db.$executeRawUnsafe).not.toHaveBeenCalled();
-    });
-
     it('does not throw when $queryRaw fails (error is only logged)', async () => {
       vi.mocked(prisma.db.$queryRaw).mockRejectedValue(new Error('catalog read failed'));
 

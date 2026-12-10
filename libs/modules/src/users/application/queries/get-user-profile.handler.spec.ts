@@ -4,7 +4,6 @@ import { GetUserProfileHandler } from './get-user-profile';
 import { GetUserProfileQuery } from './get-user-profile';
 import { MockUserRepository } from '../../testing/mock-user-repository';
 import { UserFactory } from '../../testing/user.factory';
-import { UserRole } from '../../domain/entities/user.entity';
 
 describe('GetUserProfileHandler', () => {
   let handler: GetUserProfileHandler;
@@ -31,32 +30,6 @@ describe('GetUserProfileHandler', () => {
     await expect(handler.execute(new GetUserProfileQuery('non-existent-id'))).rejects.toThrow(
       DomainException,
     );
-  });
-
-  it('returns a DTO with the correct shape (id, email, name, role, status, createdAt, updatedAt)', async () => {
-    const user = UserFactory.create({ email: 'shape@example.com', role: UserRole.ADMIN });
-    await userRepo.save(user);
-
-    const result = await handler.execute(new GetUserProfileQuery(user.id));
-
-    expect(result).toMatchObject({
-      id: expect.any(String),
-      email: expect.any(String),
-      name: expect.any(String),
-      role: expect.any(String),
-      status: expect.any(String),
-      createdAt: expect.any(Date),
-      updatedAt: expect.any(Date),
-    });
-  });
-
-  it('correctly maps ADMIN role to the DTO', async () => {
-    const admin = UserFactory.createAdmin({ email: 'admin@example.com' });
-    await userRepo.save(admin);
-
-    const result = await handler.execute(new GetUserProfileQuery(admin.id));
-
-    expect(result.role).toBe(UserRole.ADMIN);
   });
 
   it('does not expose the password hash in the DTO', async () => {

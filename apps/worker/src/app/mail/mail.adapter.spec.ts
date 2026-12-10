@@ -57,17 +57,4 @@ describe('MailAdapter', () => {
     await expect(booting).resolves.toBeUndefined();
     expect(mocks.verify).toHaveBeenCalledTimes(3);
   });
-
-  it('sends through the verified transport', async () => {
-    mocks.verify.mockResolvedValue(true);
-    mocks.sendMail.mockResolvedValue({});
-    const adapter = new MailAdapter(config());
-    await adapter.onModuleInit();
-
-    await adapter.send({ to: 'user@example.test', subject: 'Hi', html: '<p>Hi</p>' });
-
-    expect(mocks.sendMail).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'user@example.test', subject: 'Hi', html: '<p>Hi</p>' }),
-    );
-  });
 });

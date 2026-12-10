@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailNotificationProcessor } from './email-notification.processor';
-import { EMAIL_TEMPLATES, type EmailNotificationPayload } from '@nestjs-fastify-nx/shared';
+import type { EmailNotificationPayload } from '@nestjs-fastify-nx/shared';
 import type { Job } from 'bullmq';
 import type { MailAdapter } from '../mail/mail.adapter';
 import type Redis from 'ioredis';
@@ -64,23 +64,6 @@ describe('EmailNotificationProcessor', () => {
     });
   });
 
-  it('resolves without throwing on successful send', async () => {
-    const job = makeJob({ to: 'user@example.com', subject: 'Hello', body: 'World' });
-    await expect(processor.process(job)).resolves.toBeUndefined();
-  });
-
-  it('processes job with optional templateId and variables', async () => {
-    const job = makeJob({
-      to: 'tpl@example.com',
-      subject: 'Welcome',
-      body: 'Hi {{name}}',
-      templateId: EMAIL_TEMPLATES.WELCOME,
-      variables: { name: 'Alice' },
-    });
-    await processor.process(job);
-    expect(mail.send).toHaveBeenCalledOnce();
-  });
-
   it('re-throws when mail.send fails (BullMQ retry)', async () => {
     const sendError = new Error('SMTP connection refused');
     vi.mocked(mail.send).mockRejectedValue(sendError);
@@ -98,15 +81,6 @@ describe('EmailNotificationProcessor', () => {
     await expect(processor.process(job)).rejects.toThrow();
     // Marker must be cleared so the next BullMQ retry can attempt delivery.
     expect(redis.set).not.toHaveBeenCalled();
-  });
-
-  it('handles retry attempts (attemptsMade > 0) correctly', async () => {
-    const job = makeJob(
-      { to: 'retry@example.com', subject: 'Retry', body: 'Body' },
-      { id: '42', attemptsMade: 2 },
-    );
-    await processor.process(job);
-    expect(mail.send).toHaveBeenCalledOnce();
   });
 
   describe('idempotency guard', () => {

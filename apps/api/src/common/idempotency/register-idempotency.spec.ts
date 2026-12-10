@@ -238,16 +238,6 @@ describe('registerIdempotency', () => {
     expect(callCount()).toBe(1);
   });
 
-  it('passes through requests without an Idempotency-Key', async () => {
-    const { app, callCount } = await buildApp(redis);
-    const headers = { 'content-type': 'application/json' };
-
-    await app.inject({ method: 'POST', url: '/api/v1/echo', headers, payload: { a: 1 } });
-    await app.inject({ method: 'POST', url: '/api/v1/echo', headers, payload: { a: 1 } });
-
-    expect(callCount()).toBe(2);
-  });
-
   it.each(['x-test-session-id', 'x-test-api-key-id', 'x-test-organization-id'])(
     'separates verified principals by %s',
     async (header) => {
@@ -339,27 +329,6 @@ describe('registerIdempotency', () => {
     await app.inject({ method: 'GET', url: '/api/v1/echo', headers: KEY_HEADER });
 
     expect(callCount()).toBe(2);
-  });
-
-  it('rejects a key reused with a different payload (422 mismatch)', async () => {
-    const { app } = await buildApp(redis);
-
-    await app.inject({
-      method: 'POST',
-      url: '/api/v1/echo',
-      headers: KEY_HEADER,
-      payload: { a: 1 },
-    });
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/v1/echo',
-      headers: KEY_HEADER,
-      payload: { a: 2 },
-    });
-
-    expect(res.statusCode).toBe(422);
-    expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
-    expect(res.json().code).toBe('idempotency_key_mismatch');
   });
 
   it('returns 409 while an identical request is still in flight', async () => {

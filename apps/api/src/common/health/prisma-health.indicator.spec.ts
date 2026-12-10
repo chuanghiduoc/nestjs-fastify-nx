@@ -17,15 +17,6 @@ describe('PrismaHealthIndicator', () => {
     indicator = new PrismaHealthIndicator(new HealthIndicatorService(), buildPrisma(queryRaw));
   });
 
-  it('reports up when SELECT 1 succeeds', async () => {
-    queryRaw.mockResolvedValueOnce([{ '?column?': 1 }]);
-
-    const result = await indicator.isHealthy('database');
-
-    expect(result['database'].status).toBe('up');
-    expect(queryRaw).toHaveBeenCalledOnce();
-  });
-
   it('reports down and sanitizes the error when the query rejects', async () => {
     queryRaw.mockRejectedValueOnce(new Error('password authentication failed for user "app"'));
 

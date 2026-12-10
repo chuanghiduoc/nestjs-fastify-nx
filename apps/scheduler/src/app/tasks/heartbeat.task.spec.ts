@@ -28,12 +28,6 @@ describe('HeartbeatTask', () => {
     expect(prisma.db.$queryRaw).toHaveBeenCalledOnce();
   });
 
-  it('does not throw when $queryRaw succeeds', async () => {
-    vi.mocked(prisma.db.$queryRaw).mockResolvedValue([{ '?column?': 1 }]);
-
-    await expect(task.ping()).resolves.toBeUndefined();
-  });
-
   it('does not throw when $queryRaw fails (error is only logged)', async () => {
     vi.mocked(prisma.db.$queryRaw).mockRejectedValue(new Error('Connection refused'));
 

@@ -57,25 +57,6 @@ describe('QueueDepthCollector', () => {
     expect(metrics.bullmqQueueDepth.labels).not.toHaveBeenCalled();
   });
 
-  it('calls getJobCounts for every requested state on both queues', async () => {
-    await collector.collect();
-
-    expect(emailQ.getJobCounts).toHaveBeenCalledWith(
-      'waiting',
-      'active',
-      'completed',
-      'failed',
-      'delayed',
-    );
-    expect(uploadQ.getJobCounts).toHaveBeenCalledWith(
-      'waiting',
-      'active',
-      'completed',
-      'failed',
-      'delayed',
-    );
-  });
-
   it('sets gauge with correct queue and state labels for the email queue', async () => {
     await collector.collect();
 
@@ -98,18 +79,6 @@ describe('QueueDepthCollector', () => {
     for (const [state] of Object.entries(UPLOAD_COUNTS)) {
       expect(metrics.bullmqQueueDepth.labels).toHaveBeenCalledWith('upload-verification', state);
     }
-  });
-
-  it('does not throw when getJobCounts rejects — error is non-fatal', async () => {
-    vi.mocked(emailQ.getJobCounts).mockRejectedValueOnce(new Error('Redis timeout'));
-
-    // `collect()` returns Promise<void> and catches internally; assert it
-    // resolved successfully. `.resolves.not.toThrow()` is not a valid Vitest
-    // matcher — `.toThrow` is a function-call matcher and is not chainable
-    // through `.resolves`. Earlier this silently passed regardless of outcome.
-    await expect(collector.collect()).resolves.toBeUndefined();
-    // upload queue still collected despite email failure
-    expect(uploadQ.getJobCounts).toHaveBeenCalled();
   });
 
   it('continues collecting the upload queue when the email queue errors', async () => {

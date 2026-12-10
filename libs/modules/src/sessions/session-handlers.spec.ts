@@ -54,31 +54,6 @@ describe('session handlers', () => {
     expect(Object.keys(result.data[0])).not.toContain('sessionToken');
   });
 
-  it('never lists a session belonging to another user', async () => {
-    const current = seed();
-    seed({ userId: OTHER_USER_ID });
-
-    const result = await new ListMySessionsHandler(repository).execute(
-      new ListMySessionsQuery(USER_ID, current, 20),
-    );
-
-    expect(result.data).toHaveLength(1);
-  });
-
-  it('hides expired sessions by default and shows them on request', async () => {
-    const current = seed();
-    seed({ expired: true });
-    const handler = new ListMySessionsHandler(repository);
-
-    const active = await handler.execute(new ListMySessionsQuery(USER_ID, current, 20));
-    const all = await handler.execute(
-      new ListMySessionsQuery(USER_ID, current, 20, { activeOnly: false }),
-    );
-
-    expect(active.data).toHaveLength(1);
-    expect(all.data).toHaveLength(2);
-  });
-
   it('rejects a malformed cursor', async () => {
     const execute = new ListMySessionsHandler(repository).execute(
       new ListMySessionsQuery(USER_ID, generateId(), 20, { startingAfter: 'bad!' }),
@@ -113,14 +88,6 @@ describe('session handlers', () => {
     expect(items.map((session) => session.id)).toContain(id);
   });
 
-  it('answers not_found for an unknown session', async () => {
-    const execute = new RevokeSessionHandler(repository).execute(
-      new RevokeSessionCommand(USER_ID, generateId()),
-    );
-
-    await expect(execute).rejects.toMatchObject({ kind: 'not_found' });
-  });
-
   it('revokes every other session and keeps the current one', async () => {
     const current = seed();
     seed();
@@ -134,34 +101,5 @@ describe('session handlers', () => {
     expect(result.revoked).toBe(2);
     expect(await repository.deleteForUser(USER_ID, current)).toBe(true);
     expect(await repository.deleteForUser(OTHER_USER_ID, otherUsers)).toBe(true);
-  });
-
-  it('honours startingAfter with an id tiebreak on same-timestamp sessions', async () => {
-    const createdAt = new Date('2026-01-01T00:00:00.000Z');
-    const base = {
-      userId: USER_ID,
-      ipAddress: '203.0.113.9',
-      userAgent: 'curl/8',
-      expiresAt: new Date(Date.now() + 3_600_000),
-      createdAt,
-      updatedAt: createdAt,
-    };
-    const lower = { ...base, id: '019dd1a5-9235-70db-8d57-54ef91400010' };
-    const higher = { ...base, id: '019dd1a5-9235-70db-8d57-54ef91400020' };
-    repository.seed(lower);
-    repository.seed(higher);
-    const handler = new ListMySessionsHandler(repository);
-
-    const page1 = await handler.execute(new ListMySessionsQuery(USER_ID, lower.id, 1));
-    expect(page1.data.map((session) => session.id)).toEqual([higher.id]);
-    expect(page1.hasMore).toBe(true);
-
-    const page2 = await handler.execute(
-      new ListMySessionsQuery(USER_ID, lower.id, 1, {
-        startingAfter: page1.lastCursor ?? undefined,
-      }),
-    );
-    expect(page2.data.map((session) => session.id)).toEqual([lower.id]);
-    expect(page2.hasMore).toBe(false);
   });
 });

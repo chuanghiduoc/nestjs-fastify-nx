@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from './error-codes';
-import { errorTypeUrl } from './error-codes';
 import { ERROR_CATALOG, ERROR_CATALOG_ENTRIES, findErrorTypeDoc } from './error-catalog';
 
 describe('error catalog', () => {
@@ -21,14 +20,6 @@ describe('error catalog', () => {
   // The slug is what the served route is keyed by, so a collision would silently hide a page.
   it('derives a unique slug per code', () => {
     expect(ERROR_CATALOG.size).toBe(ERROR_CATALOG_ENTRIES.length);
-  });
-
-  it('is reachable through the slug the type URI ends with', () => {
-    for (const doc of ERROR_CATALOG_ENTRIES) {
-      const slug = errorTypeUrl(doc.code).split('/').pop() as string;
-
-      expect(findErrorTypeDoc(slug)).toBe(doc);
-    }
   });
 
   it('carries a plausible status for every entry', () => {

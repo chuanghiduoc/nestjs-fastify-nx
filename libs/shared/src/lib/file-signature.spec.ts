@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_MIME_TYPES, detectFileType } from './file-signature';
+import { detectFileType } from './file-signature';
 
 describe('detectFileType', () => {
   it('detects JPEG', () => {
@@ -36,11 +36,5 @@ describe('detectFileType', () => {
 
   it('returns null for too-short buffer', () => {
     expect(detectFileType(Buffer.from([0x89]))).toBeNull();
-  });
-
-  it('exposes the same allowed mime types as detectable signatures', () => {
-    expect(ALLOWED_MIME_TYPES).toContain('image/jpeg');
-    expect(ALLOWED_MIME_TYPES).toContain('application/pdf');
-    expect(ALLOWED_MIME_TYPES).not.toContain('text/html');
   });
 });

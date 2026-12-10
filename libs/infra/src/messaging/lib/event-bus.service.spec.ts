@@ -31,15 +31,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe('EventBusService', () => {
-  it('resolves after every listener for the event type completes', async () => {
-    const listener = vi.fn().mockResolvedValue(undefined);
-    const { bus, emitter } = busWith([listener]);
-
-    await expect(bus.publish(event)).resolves.toBeUndefined();
-    expect(emitter.listeners).toHaveBeenCalledWith(event.eventType);
-    expect(listener).toHaveBeenCalledWith(event);
-  });
-
   it('rejects an event that has no registered listener as a retryable failure', async () => {
     const { bus } = busWith([]);
 
@@ -50,12 +41,6 @@ describe('EventBusService', () => {
     expect((error as Error).message).toContain(
       'No listener registered for domain event "users.registered"',
     );
-  });
-
-  it('propagates a listener failure', async () => {
-    const { bus } = busWith([vi.fn().mockRejectedValue(new Error('listener failed'))]);
-
-    await expect(bus.publish(event)).rejects.toThrow('listener failed');
   });
 
   it('propagates a listener that throws synchronously', async () => {

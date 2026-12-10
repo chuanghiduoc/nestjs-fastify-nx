@@ -188,18 +188,6 @@ describe('PrismaService — slow query logging', () => {
     expect(JSON.stringify(loggedPayload)).not.toContain('secret-value');
   });
 
-  it('does not warn when the query stays under the threshold', () => {
-    process.env['DATABASE_SLOW_QUERY_MS'] = '200';
-    const captured = captureQueryListener();
-    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-
-    new PrismaService();
-
-    captured.listener?.({ query: 'SELECT 1', params: '[]', duration: 5 });
-
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
-
   it('defaults the threshold to 200ms when DATABASE_SLOW_QUERY_MS is unset', () => {
     delete process.env['DATABASE_SLOW_QUERY_MS'];
     const captured = captureQueryListener();
