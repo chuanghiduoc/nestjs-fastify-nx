@@ -155,7 +155,7 @@ describe('Bull Board E2E', () => {
       expect(counter).toEqual([]);
     });
 
-    it('lets a valid operator in even after that IP burned the budget', async () => {
+    it('refuses a valid operator too once that network burned the budget', async () => {
       for (let i = 0; i < 12; i++) {
         await app.inject({
           method: 'GET',
@@ -163,6 +163,42 @@ describe('Bull Board E2E', () => {
           headers: { authorization: authHeader(USER, 'wrong-password') },
         });
       }
+
+      const res = await app.inject({
+        method: 'GET',
+        url: BASE_PATH,
+        headers: { authorization: authHeader(USER, PASSWORD) },
+      });
+
+      expect(res.statusCode).toBe(429);
+      expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+      expect(res.json()).toMatchObject({ status: 429, code: 'rate_limited' });
+    });
+
+    it('stops counting once the budget is spent, so the window is not extended', async () => {
+      for (let i = 0; i < 25; i++) {
+        await app.inject({
+          method: 'GET',
+          url: BASE_PATH,
+          headers: { authorization: authHeader(USER, 'wrong-password') },
+        });
+      }
+
+      const [key] = await redis.keys('bull-board:auth-fail:*');
+
+      expect(await redis.get(String(key))).toBe('10');
+    });
+
+    it('serves the operator again once the budget window is over', async () => {
+      for (let i = 0; i < 12; i++) {
+        await app.inject({
+          method: 'GET',
+          url: BASE_PATH,
+          headers: { authorization: authHeader(USER, 'wrong-password') },
+        });
+      }
+      const keys = await redis.keys('bull-board:auth-fail:*');
+      await redis.del(...keys);
 
       const res = await app.inject({
         method: 'GET',

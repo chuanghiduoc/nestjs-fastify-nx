@@ -10,7 +10,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { closeQueueQuietly } from '@nestjs-fastify-nx/infra/redis';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { QUEUE_NAMES, sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
-import { redisFixedWindowIncr } from '../rate-limit/redis-fixed-window';
+import { clientNetworkKey } from '../auth-http/client-network';
+import { redisFixedWindowAdmit, type FixedWindowAdmission } from '../rate-limit/redis-fixed-window';
 import {
   buildProblemDetails,
   sendProblem,
@@ -44,11 +45,6 @@ export interface BullBoardOptions {
 interface BasicCredentials {
   user: string;
   password: string;
-}
-
-interface AuthFailureState {
-  count: number;
-  ttlMs: number;
 }
 
 // `@bull-board/fastify` installs its own `setErrorHandler` inside the scope it owns, so the Nest
@@ -130,11 +126,16 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-export async function recordAuthFailure(redis: Redis, ip: string): Promise<AuthFailureState> {
-  return redisFixedWindowIncr(
+export async function admitAuthAttempt(
+  redis: Redis,
+  ip: string,
+  authenticated: boolean,
+): Promise<FixedWindowAdmission> {
+  return redisFixedWindowAdmit(
     redis,
-    `${AUTH_FAILURE_KEY_PREFIX}${ip}`,
-    BULL_BOARD_AUTH_FAILURE_WINDOW_MS,
+    `${AUTH_FAILURE_KEY_PREFIX}${clientNetworkKey(ip)}`,
+    { windowMs: BULL_BOARD_AUTH_FAILURE_WINDOW_MS, max: BULL_BOARD_AUTH_FAILURE_MAX },
+    !authenticated,
   );
 }
 
@@ -170,16 +171,17 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
     // sent, not thrown, so the shape never depends on which error handler owns the enclosing scope.
     fastify.addHook('onRequest', async (request, reply) => {
       const credentials = parseBasicAuth(request.headers['authorization']);
+      let authenticated = false;
       if (credentials) {
         // Both checks must run regardless of first result to stay constant-time.
         const userOk = safeEqual(credentials.user, opts.user);
         const passOk = safeEqual(credentials.password, opts.password);
-        if (userOk && passOk) return;
+        authenticated = userOk && passOk;
       }
 
-      let failure: AuthFailureState;
+      let admission: FixedWindowAdmission;
       try {
-        failure = await recordAuthFailure(opts.redis, request.ip);
+        admission = await admitAuthAttempt(opts.redis, request.ip, authenticated);
       } catch (err) {
         // Fail closed: without a counter there is no ceiling on credential guessing, and on an admin
         // surface that ceiling outweighs availability — unlike the public auth routes, where failing
@@ -196,8 +198,8 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
         });
       }
 
-      if (failure.count > BULL_BOARD_AUTH_FAILURE_MAX) {
-        const retryAfter = Math.max(1, Math.ceil(failure.ttlMs / 1000));
+      if (admission.blocked) {
+        const retryAfter = Math.max(1, Math.ceil(admission.ttlMs / 1000));
         return sendProblem(request, reply, {
           status: HttpStatus.TOO_MANY_REQUESTS,
           detail: `Too many failed sign-in attempts. Try again in ${retryAfter} seconds.`,
@@ -205,6 +207,7 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
           headers: { 'retry-after': String(retryAfter) },
         });
       }
+      if (authenticated) return;
 
       return sendProblem(request, reply, {
         status: HttpStatus.UNAUTHORIZED,

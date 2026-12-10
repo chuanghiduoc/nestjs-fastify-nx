@@ -114,6 +114,15 @@ describe('Auth rate-limit parity', () => {
     expect(res.status).toBe(400);
   });
 
+  it('counts a credential request against its network before the account bucket sees it', async () => {
+    const res = await request(ctx.app.getHttpServer())
+      .post('/api/auth/sign-in/email')
+      .send({ email: [uniqueEmail('array')], password: WRONG_PASSWORD });
+
+    expect(res.status).toBe(400);
+    expect(res.headers['x-ratelimit-limit']).toBe(process.env['AUTH_IP_RATE_LIMIT_MAX']);
+  });
+
   it('does not charge successful sign-ins against the account bucket', async () => {
     const email = uniqueEmail('regular');
     await request(ctx.app.getHttpServer())

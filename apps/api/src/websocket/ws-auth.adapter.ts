@@ -152,7 +152,7 @@ export async function revalidateWsSession(auth: BetterAuthInstance, socket: Sock
 
 export async function renewWsConnectionLease(redis: Redis, socket: Socket): Promise<void> {
   const lease = wsData(socket).connectionLease;
-  if (!lease) return;
+  if (!lease || !socket.connected) return;
   await redis.eval(
     ACQUIRE_CONNECTION_SCRIPT,
     1,
@@ -169,6 +169,7 @@ export async function renewWsConnectionLease(redis: Redis, socket: Socket): Prom
 export async function releaseWsConnectionLease(redis: Redis, socket: Socket): Promise<void> {
   const lease = wsData(socket).connectionLease;
   if (!lease) return;
+  wsData(socket).connectionLease = undefined;
   await redis.eval(RELEASE_CONNECTION_SCRIPT, 1, lease.key, lease.member);
 }
 
@@ -200,9 +201,11 @@ export function createWsAuthMiddleware(auth: BetterAuthInstance, options: WsAuth
             return next(new Error('TOO_MANY_CONNECTIONS: Per-IP limit exceeded'));
           }
           wsData(socket).connectionLease = { key, member: socket.id };
-          socket.on('disconnect', () => {
+          const release = () => {
             void releaseWsConnectionLease(redis, socket).catch(() => undefined);
-          });
+          };
+          socket.on('disconnect', release);
+          socket.conn.once('close', release);
         } catch {
           // Fail open on Redis errors — session auth already passed; IP cap is secondary defence.
         }
