@@ -265,7 +265,9 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
   the upstream image tag is rebuilt.
 - Non-root user (UID 1001), `STOPSIGNAL SIGTERM`, tini PID 1.
 - `compose.prod.yml` drops every capability on **both** tiers. Apps additionally run
-  `read_only: true` with a `noexec,nosuid` tmpfs; postgres, redis and garage cannot
+  `read_only: true` with a `noexec,nosuid` tmpfs — the api also mounts the `upload_spool`
+  volume for its multipart spool, a writable path that is not `noexec` (files there are created
+  `0600`); postgres, redis and garage cannot
   (they write to their volumes) and instead keep only the five capabilities their
   entrypoints need to chown the data directory and drop to a service account —
   `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`. `no-new-privileges:true`

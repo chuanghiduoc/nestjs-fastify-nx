@@ -34,6 +34,7 @@ const CHECKSUM_MODES: readonly ChecksumMode[] = ['WHEN_SUPPORTED', 'WHEN_REQUIRE
 
 const DEFAULT_PRESIGN_EXPIRY_SECONDS = 300;
 const SDK_MAX_ATTEMPTS = 3;
+const SDK_SOCKET_IDLE_TIMEOUT_MS = 120_000;
 const ABSENT_BUCKET_CODES = ['NotFound', 'NoSuchBucket'] as const;
 const ABSENT_OBJECT_CODES = ['NotFound', 'NoSuchKey'] as const;
 
@@ -100,6 +101,7 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnModuleDest
       credentials,
       forcePathStyle,
       maxAttempts: SDK_MAX_ATTEMPTS,
+      requestHandler: { socketTimeout: SDK_SOCKET_IDLE_TIMEOUT_MS },
       requestChecksumCalculation,
       responseChecksumValidation: requestChecksumCalculation,
     };
