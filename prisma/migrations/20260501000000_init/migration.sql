@@ -8,19 +8,19 @@ CREATE TABLE "users" (
     "image" TEXT,
     "role" TEXT NOT NULL DEFAULT 'USER',
     "status" TEXT NOT NULL DEFAULT 'ACTIVE',
-    "statusChangedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "statusChangedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "users_pkey" PRIMARY KEY ("id")
 );
 
 CREATE TABLE "sessions" (
     "id" UUID NOT NULL DEFAULT uuidv7(),
-    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "expiresAt" TIMESTAMPTZ(3) NOT NULL,
     "token" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
     "ipAddress" TEXT,
     "userAgent" TEXT,
     "userId" UUID NOT NULL,
@@ -39,12 +39,12 @@ CREATE TABLE "accounts" (
     "accessToken" TEXT,
     "refreshToken" TEXT,
     "idToken" TEXT,
-    "accessTokenExpiresAt" TIMESTAMP(3),
-    "refreshTokenExpiresAt" TIMESTAMP(3),
+    "accessTokenExpiresAt" TIMESTAMPTZ(3),
+    "refreshTokenExpiresAt" TIMESTAMPTZ(3),
     "scope" TEXT,
     "password" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "accounts_pkey" PRIMARY KEY ("id")
 );
@@ -53,9 +53,9 @@ CREATE TABLE "verifications" (
     "id" UUID NOT NULL DEFAULT uuidv7(),
     "identifier" TEXT NOT NULL,
     "value" TEXT NOT NULL,
-    "expiresAt" TIMESTAMP(3) NOT NULL,
-    "createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3),
+    "expiresAt" TIMESTAMPTZ(3) NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "verifications_pkey" PRIMARY KEY ("id")
 );
@@ -66,7 +66,7 @@ CREATE TABLE "organizations" (
     "slug" TEXT NOT NULL,
     "logo" TEXT,
     "metadata" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "organizations_pkey" PRIMARY KEY ("id")
 );
@@ -76,7 +76,7 @@ CREATE TABLE "members" (
     "organizationId" UUID NOT NULL,
     "userId" UUID NOT NULL,
     "role" TEXT NOT NULL DEFAULT 'member',
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "members_pkey" PRIMARY KEY ("id")
 );
@@ -88,9 +88,9 @@ CREATE TABLE "invitations" (
     "role" TEXT,
     "teamId" UUID,
     "status" TEXT NOT NULL DEFAULT 'pending',
-    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "expiresAt" TIMESTAMPTZ(3) NOT NULL,
     "inviterId" UUID NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "invitations_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "invitations_status_check" CHECK ("status" IN ('pending', 'accepted', 'rejected', 'canceled'))
@@ -102,8 +102,8 @@ CREATE TABLE "teams" (
     "organizationId" UUID NOT NULL,
     "memberCount" INTEGER NOT NULL DEFAULT 0,
     "version" INTEGER NOT NULL DEFAULT 0,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "teams_pkey" PRIMARY KEY ("id")
 );
@@ -113,7 +113,7 @@ CREATE TABLE "team_members" (
     "teamId" UUID NOT NULL,
     "userId" UUID NOT NULL,
     "membershipKey" TEXT,
-    "createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "team_members_pkey" PRIMARY KEY ("id")
 );
@@ -124,8 +124,8 @@ CREATE TABLE "organization_roles" (
     "role" TEXT NOT NULL,
     "permission" TEXT NOT NULL,
     "version" INTEGER NOT NULL DEFAULT 0,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "organization_roles_pkey" PRIMARY KEY ("id")
 );
@@ -147,10 +147,10 @@ CREATE TABLE "stored_files" (
     -- CLEAN or SKIPPED_TOO_LARGE. Null until verification runs; SKIPPED_TOO_LARGE marks an object
     -- published past ClamAV's 2 GiB scan ceiling, so READY alone never implies it was inspected.
     "scanOutcome" TEXT,
-    "verifiedAt" TIMESTAMP(3),
-    "deletedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "verifiedAt" TIMESTAMPTZ(3),
+    "deletedAt" TIMESTAMPTZ(3),
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "stored_files_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "stored_files_size_check" CHECK ("size" > 0),
@@ -166,14 +166,14 @@ CREATE TABLE "outbox_events" (
     "eventType" TEXT NOT NULL,
     "aggregateId" TEXT NOT NULL,
     "payload" JSONB NOT NULL,
-    "processedAt" TIMESTAMP(3),
+    "processedAt" TIMESTAMPTZ(3),
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "lastError" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- Earliest time the relay may re-claim this row after a failed attempt. Stamped by the CLAIM
     -- statement itself (not the error handler) so a relay that dies mid-dispatch still leaves the
     -- row invisible for the backoff window instead of being re-claimed on the very next poll tick.
-    "nextAttemptAt" TIMESTAMP(3),
+    "nextAttemptAt" TIMESTAMPTZ(3),
 
     CONSTRAINT "outbox_events_pkey" PRIMARY KEY ("id")
 );
@@ -190,7 +190,7 @@ CREATE TABLE "audit_logs" (
     "metadata" JSONB NOT NULL,
     "ipAddress" TEXT,
     "userAgent" TEXT,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "audit_logs_pkey" PRIMARY KEY ("id", "createdAt")
 ) PARTITION BY RANGE ("createdAt");
@@ -206,11 +206,11 @@ CREATE TABLE "api_keys" (
     "keyHash" TEXT NOT NULL,
     "scopes" TEXT[] NOT NULL,
     "createdById" UUID,
-    "lastUsedAt" TIMESTAMP(3),
-    "expiresAt" TIMESTAMP(3),
-    "revokedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "lastUsedAt" TIMESTAMPTZ(3),
+    "expiresAt" TIMESTAMPTZ(3),
+    "revokedAt" TIMESTAMPTZ(3),
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "api_keys_pkey" PRIMARY KEY ("id")
 );
@@ -223,8 +223,8 @@ CREATE TABLE "notifications" (
     "title" TEXT NOT NULL,
     "body" TEXT NOT NULL,
     "data" JSONB NOT NULL DEFAULT '{}',
-    "readAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "readAt" TIMESTAMPTZ(3),
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")
 );
@@ -239,8 +239,8 @@ CREATE TABLE "feature_flags" (
     "enabled" BOOLEAN NOT NULL DEFAULT false,
     "rolloutPercentage" INTEGER NOT NULL DEFAULT 0,
     "version" INTEGER NOT NULL DEFAULT 0,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "feature_flags_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "feature_flags_rollout_check" CHECK ("rolloutPercentage" BETWEEN 0 AND 100)
@@ -253,9 +253,9 @@ CREATE TABLE "terms" (
     "type" TEXT NOT NULL,
     "version" TEXT NOT NULL,
     "content" TEXT NOT NULL,
-    "publishedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "publishedAt" TIMESTAMPTZ(3),
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "terms_pkey" PRIMARY KEY ("id")
 );
@@ -264,7 +264,7 @@ CREATE TABLE "term_acceptances" (
     "id" UUID NOT NULL DEFAULT uuidv7(),
     "termId" UUID NOT NULL,
     "userId" UUID,
-    "acceptedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "acceptedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "ipAddress" TEXT,
 
     CONSTRAINT "term_acceptances_pkey" PRIMARY KEY ("id")
@@ -431,9 +431,8 @@ DECLARE
   -- a session on a non-UTC offset (e.g. UTC+2, just after local midnight) can truncate to the
   -- previous month. Converting to a naive UTC timestamp before truncating removes the session
   -- TimeZone from the calculation entirely, so the boundary is always the UTC month.
-  start_ts timestamptz := date_trunc('month', target_month AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
-  end_ts   timestamptz := start_ts + INTERVAL '1 month';
-  pname    text := 'audit_logs_' || to_char(start_ts AT TIME ZONE 'UTC', 'YYYY_MM');
+  month_start timestamp := date_trunc('month', target_month AT TIME ZONE 'UTC');
+  pname text := 'audit_logs_' || to_char(month_start, 'YYYY_MM');
 BEGIN
   -- Target schema must be qualified: `search_path = pg_catalog, public` makes pg_catalog the
   -- current schema for unqualified DDL, and CREATE TABLE there is rejected outright ("permission
@@ -442,7 +441,7 @@ BEGIN
   -- search_path is set, including the seed calls below and the scheduler's monthly cron.
   EXECUTE format(
     'CREATE TABLE IF NOT EXISTS public.%I PARTITION OF "audit_logs" FOR VALUES FROM (%L) TO (%L)',
-    pname, start_ts AT TIME ZONE 'UTC', end_ts AT TIME ZONE 'UTC'
+    pname, month_start AT TIME ZONE 'UTC', (month_start + INTERVAL '1 month') AT TIME ZONE 'UTC'
   );
   -- The parent's tenant policies apply only to statements that name "audit_logs". A statement that
   -- names a partition directly is checked against that partition's own RLS state, which is off by
@@ -816,7 +815,7 @@ CREATE TRIGGER teams_version BEFORE UPDATE ON "teams" FOR EACH ROW WHEN (OLD."na
 
 CREATE OR REPLACE FUNCTION stamp_user_status_change() RETURNS TRIGGER AS $$
 BEGIN
-  NEW."statusChangedAt" := CURRENT_TIMESTAMP AT TIME ZONE 'UTC';
+  NEW."statusChangedAt" := CURRENT_TIMESTAMP;
   RETURN NEW;
 END; $$ LANGUAGE plpgsql;
 CREATE TRIGGER users_status_changed BEFORE UPDATE ON "users" FOR EACH ROW WHEN (OLD."status" IS DISTINCT FROM NEW."status") EXECUTE FUNCTION stamp_user_status_change();
