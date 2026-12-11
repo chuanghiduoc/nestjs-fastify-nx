@@ -15,7 +15,7 @@ export default defineConfig({
     hookTimeout: 120_000,
     fileParallelism: false,
     isolate: false,
-    pool: 'threads',
+    pool: 'forks',
     reporters: ['default'],
     // Boot Postgres + Redis once for the entire e2e run; each spec calls
     // databaseCleaner.truncateAll() in beforeEach to maintain isolation.
