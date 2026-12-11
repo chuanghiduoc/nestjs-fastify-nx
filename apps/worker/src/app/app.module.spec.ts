@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
+import { ClsService } from 'nestjs-cls';
+import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { AppModule } from './app.module';
 
@@ -28,5 +30,15 @@ describe('worker AppModule', () => {
   // it — which is how VerifyUploadHandler could not see MALWARE_SCANNER_PORT.
   it('resolves every dependency, including the scanner port the shared handler injects', () => {
     expect(compiled).toBeDefined();
+  });
+
+  it('gives the database layer the tenant context that a job sets', () => {
+    const cls = compiled.get<ClsService<RequestContextStore>>(ClsService, { strict: false });
+    const prisma = compiled.get(PrismaService, { strict: false });
+
+    cls.run(() => {
+      cls.set(REQUEST_CONTEXT_KEYS.organizationId, '01900000-0000-7000-8000-00000000a001');
+      expect(prisma.hasTenantContext).toBe(true);
+    });
   });
 });

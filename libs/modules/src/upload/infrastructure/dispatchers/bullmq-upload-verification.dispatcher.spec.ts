@@ -5,6 +5,8 @@ import {
   verificationJobId,
 } from './bullmq-upload-verification.dispatcher';
 
+const ORGANIZATION_ID = '01900000-0000-7000-8000-00000000a001';
+
 describe('verificationJobId', () => {
   it('is stable for retries and collision-resistant for delimiter variants', () => {
     expect(verificationJobId('users/a/b_c')).toBe(verificationJobId('users/a/b_c'));
@@ -28,6 +30,7 @@ describe('BullMqUploadVerificationDispatcher', () => {
     const dispatcher = new BullMqUploadVerificationDispatcher(queue as unknown as Queue);
 
     await dispatcher.dispatch({
+      organizationId: ORGANIZATION_ID,
       key: 'files/u/f.png',
       declaredContentType: 'image/png',
       bucket: 'uploads',
@@ -49,7 +52,12 @@ describe('BullMqUploadVerificationDispatcher', () => {
     const dispatcher = new BullMqUploadVerificationDispatcher(queue as unknown as Queue);
 
     await expect(
-      dispatcher.dispatch({ key: 'k', declaredContentType: 'image/png', bucket: 'b' }),
+      dispatcher.dispatch({
+        organizationId: ORGANIZATION_ID,
+        key: 'k',
+        declaredContentType: 'image/png',
+        bucket: 'b',
+      }),
     ).rejects.toThrow('redis down');
   });
 });
@@ -60,15 +68,23 @@ describe('verification recovery', () => {
     async (state) => {
       const job = {
         getState: vi.fn().mockResolvedValue(state),
+        updateData: vi.fn().mockResolvedValue(undefined),
         retry: vi.fn().mockResolvedValue(undefined),
       };
       const queue = { getJob: vi.fn().mockResolvedValue(job), add: vi.fn() };
       await new BullMqUploadVerificationDispatcher(queue as unknown as Queue).dispatch({
+        organizationId: ORGANIZATION_ID,
         key: 'k',
         declaredContentType: 'image/png',
         bucket: 'b',
       });
+      expect(job.updateData).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: ORGANIZATION_ID }),
+      );
       expect(job.retry).toHaveBeenCalledWith(state);
+      expect(job.updateData.mock.invocationCallOrder[0]).toBeLessThan(
+        job.retry.mock.invocationCallOrder[0],
+      );
       expect(queue.add).not.toHaveBeenCalled();
     },
   );
@@ -76,6 +92,7 @@ describe('verification recovery', () => {
     const job = { getState: vi.fn().mockResolvedValue('active'), retry: vi.fn() };
     const queue = { getJob: vi.fn().mockResolvedValue(job), add: vi.fn() };
     await new BullMqUploadVerificationDispatcher(queue as unknown as Queue).dispatch({
+      organizationId: ORGANIZATION_ID,
       key: 'k',
       declaredContentType: 'image/png',
       bucket: 'b',

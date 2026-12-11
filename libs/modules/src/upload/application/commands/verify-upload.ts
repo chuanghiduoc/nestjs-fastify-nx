@@ -12,6 +12,7 @@ import {
   MALWARE_SCANNER_PORT,
   type MalwareScannerPort,
 } from '../../domain/ports/malware-scanner.port';
+import type { StoredFile } from '../../domain/entities/stored-file.entity';
 import { UPLOAD_LIMITS, type UploadLimits } from '../upload-limits';
 import { readHeadAndAssertMagicBytes } from '../ports/read-magic-bytes';
 
@@ -76,7 +77,7 @@ export class VerifyUploadHandler implements ICommandHandler<
         { key, declaredContentType, correlationId, reason },
         'upload-verification: signature rejected — deleting object',
       );
-      return this.reject(key, bucket, reason);
+      return this.reject(key, bucket, reason, correlationId);
     }
 
     // Streamed, not read into a Buffer: an object here can be tens of gigabytes, and one job
@@ -95,7 +96,7 @@ export class VerifyUploadHandler implements ICommandHandler<
         { key, declaredContentType, correlationId },
         'upload-verification: infected object rejected and deleted',
       );
-      return this.reject(key, bucket, 'Malware scan rejected the object');
+      return this.reject(key, bucket, 'Malware scan rejected the object', correlationId);
     }
 
     if (verdict === 'incomplete') {
@@ -103,7 +104,7 @@ export class VerifyUploadHandler implements ICommandHandler<
         { key, declaredContentType, correlationId },
         'upload-verification: scanner gave up inside the object — rejected and deleted',
       );
-      return this.reject(key, bucket, SCAN_INCOMPLETE_REASON);
+      return this.reject(key, bucket, SCAN_INCOMPLETE_REASON, correlationId);
     }
 
     if (verdict === 'timed_out') {
@@ -112,7 +113,7 @@ export class VerifyUploadHandler implements ICommandHandler<
         { key, declaredContentType, correlationId },
         'upload-verification: scan ran out of time on the last attempt — rejected and deleted',
       );
-      return this.reject(key, bucket, SCAN_TIMED_OUT_REASON);
+      return this.reject(key, bucket, SCAN_TIMED_OUT_REASON, correlationId);
     }
 
     // ClamAV cannot scan past its own 2 GiB per-file ceiling. The object is published anyway, but
@@ -139,10 +140,7 @@ export class VerifyUploadHandler implements ICommandHandler<
     );
     if (!flipped) {
       // A duplicate or retried job — or a row already flipped or purged — is a safe no-op.
-      this.logger.warn(
-        { key, declaredContentType, correlationId },
-        'upload-verification: ready-flip skipped — record not in VERIFYING state',
-      );
+      this.reportSkipped(await this.files.findByKey(key), key, correlationId);
       return 'skipped';
     }
 
@@ -157,6 +155,7 @@ export class VerifyUploadHandler implements ICommandHandler<
     key: string,
     bucket: string,
     failureReason: string,
+    correlationId?: string,
   ): Promise<'rejected' | 'skipped'> {
     const claimed = await this.files.transitionByKey(
       key,
@@ -170,14 +169,25 @@ export class VerifyUploadHandler implements ICommandHandler<
         await this.storage.delete(key, bucket);
         return 'rejected';
       }
-      this.logger.warn(
-        { key },
-        'upload-verification: reject skipped — record not in VERIFYING state',
-      );
+      this.reportSkipped(record, key, correlationId);
       return 'skipped';
     }
 
     await this.storage.delete(key, bucket);
     return 'rejected';
+  }
+
+  private reportSkipped(record: StoredFile | null, key: string, correlationId?: string): void {
+    if (record) {
+      this.logger.warn(
+        { key, status: record.status, correlationId },
+        'upload-verification: skipped — record not in VERIFYING state',
+      );
+      return;
+    }
+    this.logger.error(
+      { key, correlationId },
+      'upload-verification: skipped — no record visible to the organization of the job',
+    );
   }
 }

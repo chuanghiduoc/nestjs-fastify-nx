@@ -193,6 +193,15 @@ describe('stored_files tenant isolation (integration)', () => {
       expect(rows[0].status).toBe('READY');
     });
 
+    it('lets a background job publish only a file of its own organization', async () => {
+      await admin.query(`UPDATE stored_files SET status = 'VERIFYING'`);
+      const publish = (key: string) => repository.transitionByKey(key, 'VERIFYING', 'READY');
+
+      await expect(publish('files/a')).resolves.toBe(false);
+      await expect(asOrganization(ORG_B, () => publish('files/a'))).resolves.toBe(false);
+      await expect(asOrganization(ORG_A, () => publish('files/a'))).resolves.toBe(true);
+    });
+
     it('refuses tenant-scoped access when no organization is in context', async () => {
       await expect(repository.findByKey('files/a')).resolves.toBeNull();
     });

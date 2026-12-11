@@ -25,6 +25,7 @@ export class UploadPublicationService {
     if (file.status === STORED_FILE_STATUS.VERIFYING) {
       await this.verification
         .dispatch({
+          organizationId: file.organizationId,
           key: file.key,
           bucket: file.bucket,
           declaredContentType: file.contentType,

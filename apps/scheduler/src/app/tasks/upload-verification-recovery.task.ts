@@ -9,6 +9,7 @@ import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
 
 interface RecoveryCandidate {
   id: string;
+  organizationId: string;
   key: string;
   bucket: string;
   contentType: string;
@@ -42,6 +43,7 @@ export class UploadVerificationRecoveryTask {
       for (const candidate of candidates) {
         if (!this.leadership.isLeader()) return;
         await enqueueUploadVerification(this.queue, {
+          organizationId: candidate.organizationId,
           key: candidate.key,
           bucket: candidate.bucket,
           declaredContentType: candidate.contentType,
@@ -61,7 +63,7 @@ export class UploadVerificationRecoveryTask {
     const graceCutoff = new Date(now - RECOVERY_GRACE_MS);
     const staleCutoff = new Date(now - this.staleHours * HOUR_MS);
     return this.prisma.db.$queryRaw<RecoveryCandidate[]>`
-      SELECT id, key, bucket, "contentType", "updatedAt"
+      SELECT id, "organizationId", key, bucket, "contentType", "updatedAt"
       FROM stored_files
       WHERE status = 'VERIFYING' AND "deletedAt" IS NULL
         AND "updatedAt" >= ${staleCutoff} AND "updatedAt" < ${graceCutoff}
