@@ -10,7 +10,6 @@ import {
   type PgClientLike,
 } from './pgbouncer-health.indicator';
 
-// Build a controlled stub client. Each test resets individual methods via mockReset().
 function makeClientStub(): PgClientLike {
   return {
     connect: vi.fn(),
@@ -30,7 +29,6 @@ describe('PgBouncerHealthIndicator', () => {
     process.env = { ...originalEnv };
     clientStub = makeClientStub();
     factorySpy = vi.fn<PgClientFactory>(() => clientStub);
-    // Inject a factory that always returns the same stub — no pg module needed.
     indicator = new PgBouncerHealthIndicator(new HealthIndicatorService(), factorySpy);
   });
 
@@ -46,7 +44,6 @@ describe('PgBouncerHealthIndicator', () => {
     expect(result).toMatchObject({
       pgbouncer: { status: 'up', skipped: true },
     });
-    // Factory should never have been called — probe is disabled.
     expect(clientStub.connect).not.toHaveBeenCalled();
   });
 
@@ -78,7 +75,6 @@ describe('PgBouncerHealthIndicator', () => {
     expect(result).toMatchObject({
       pgbouncer: { status: 'down', message: 'PgBouncer unreachable' },
     });
-    // end() must still be called in the finally block even when connect() throws.
     expect(clientStub.end).toHaveBeenCalledOnce();
   });
 
@@ -102,12 +98,10 @@ describe('PgBouncerHealthIndicator', () => {
     process.env['DATABASE_URL'] = 'postgresql://postgres:postgres@pgbouncer:6432/nestjs_db';
 
     (clientStub.connect as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('timeout'));
-    // end() also fails — the finally block swallows it via .catch(() => undefined).
     (clientStub.end as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error('socket already closed'),
     );
 
-    // Must resolve to a down result, not reject with the end() error.
     const result = await indicator.isHealthy('pgbouncer');
 
     expect(result).toMatchObject({ pgbouncer: { status: 'down' } });
@@ -132,7 +126,6 @@ describe('PgBouncerHealthIndicator', () => {
 
     it('reads DB_PASSWORD_FILE and injects the password into the connectionString', async () => {
       process.env['DATABASE_DIRECT_URL'] = 'postgresql://postgres@postgres:5432/nestjs_db';
-      // Password-less URL — the DB_PASSWORD_FILE pattern.
       process.env['DATABASE_URL'] = 'postgresql://postgres@pgbouncer:6432/nestjs_db';
       process.env['DB_PASSWORD_FILE'] = passwordFile;
 

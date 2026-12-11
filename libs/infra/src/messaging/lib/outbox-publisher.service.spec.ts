@@ -43,7 +43,6 @@ describe('OutboxPublisher', () => {
     expect(outbox.createMany).toHaveBeenCalledOnce();
     expect(outbox.created).toHaveLength(1);
     const [row] = outbox.created;
-    // Application-stamped UUIDv7 — verify shape, not the random value.
     expect(row['id']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(row).toMatchObject({
       eventType: 'users.registered',

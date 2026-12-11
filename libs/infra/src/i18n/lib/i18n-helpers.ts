@@ -66,7 +66,6 @@ function readHeader(source: LocaleSource, name: string): string | undefined {
   const headers = (source as { headers?: unknown }).headers;
   if (!headers) return undefined;
 
-  // Fetch API Headers instance.
   if (typeof (headers as { get?: unknown }).get === 'function') {
     const value = (headers as { get(n: string): string | null }).get(name);
     return value ?? undefined;

@@ -52,7 +52,6 @@ export class OutboxLagCollector implements OnModuleInit {
       this.metrics.outboxLagSeconds.set(rows[0]?.lag_seconds ?? 0);
       this.metrics.outboxParkedEvents.set(rows[0]?.parked_events ?? 0);
     } catch (err) {
-      // Non-fatal — metric is stale until next tick.
       this.logger.warn({ err }, 'Outbox lag collector failed');
     }
   }

@@ -79,7 +79,6 @@ describe('EmailNotificationProcessor', () => {
       { id: '99', attemptsMade: 2 },
     );
     await expect(processor.process(job)).rejects.toThrow();
-    // Marker must be cleared so the next BullMQ retry can attempt delivery.
     expect(redis.set).not.toHaveBeenCalled();
   });
 
@@ -93,7 +92,6 @@ describe('EmailNotificationProcessor', () => {
       await processor.process(job);
       await processor.process(job);
 
-      // mail.send must have been invoked exactly once across both calls.
       expect(mail.send).toHaveBeenCalledTimes(1);
     });
 

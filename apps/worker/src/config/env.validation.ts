@@ -21,7 +21,6 @@ const workerEnvSchema = z
     // Database persists durable upload verification state.
     ...databaseEnvShape('nestjs-fastify-worker'),
 
-    // Redis queue
     ...redisQueueEnvShape(),
 
     // Storage (S3 / Garage) — needed by the upload-verification processor.
@@ -44,7 +43,6 @@ const workerEnvSchema = z
       .max(2 * 1024 * 1024 * 1024)
       .default(2 * 1024 * 1024 * 1024),
 
-    // Mail (Nodemailer SMTP)
     ...mailEnvShape(),
 
     // Per-queue worker concurrency. The `@Processor` decorator seeds it at module load — i.e. before
@@ -66,7 +64,6 @@ const workerEnvSchema = z
       .max(3_600_000)
       .default(60_000),
 
-    // App
     ...nodeEnvShape(),
 
     // OpenTelemetry (read by tracing.ts via process.env directly; included here for

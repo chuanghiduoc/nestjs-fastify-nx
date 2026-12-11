@@ -83,5 +83,4 @@ function mapValidatorToCode(rule: string): string {
   return validatorToCode(rule);
 }
 
-// Re-export so callers don't need to import both modules.
 export { VALIDATION_CONSTRAINT_KEYS };

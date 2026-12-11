@@ -40,9 +40,6 @@ function colorMethod(method: string): string {
   return `${color}${method.padEnd(7)}${colors.reset}`;
 }
 
-/**
- * Summarize body as field names only - never log sensitive values.
- */
 function summarizeBody(body: unknown): string {
   if (!body || typeof body !== 'object') return '(non-object)';
   const keys = Object.keys(body);

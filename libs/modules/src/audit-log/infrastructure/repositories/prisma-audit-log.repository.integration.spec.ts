@@ -68,13 +68,11 @@ describe('PrismaAuditLogRepository (integration)', () => {
     });
 
     await repository.append(entry);
-    // P2002 is caught and treated as a no-op on redelivery.
     await expect(repository.append(entry)).resolves.toBeUndefined();
 
     const rows = await prismaService.db.auditLog.findMany({
       where: { id: deterministicId },
     });
-    // The duplicate INSERT was silently dropped.
     expect(rows).toHaveLength(1);
   });
 

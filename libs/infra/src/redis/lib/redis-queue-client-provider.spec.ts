@@ -43,7 +43,6 @@ describe('RedisQueueClientProvider', () => {
   });
 
   it('swallows quit() errors so a broken Redis never blocks Nest shutdown', async () => {
-    // Simulate ioredis throwing when the connection is already closed.
     const quitMock = (provider.client as unknown as { quit: ReturnType<typeof vi.fn> }).quit;
     quitMock.mockRejectedValueOnce(new Error('Connection is already closed'));
 

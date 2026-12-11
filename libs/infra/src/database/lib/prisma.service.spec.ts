@@ -40,7 +40,6 @@ describe('PrismaService — client aliasing', () => {
 
     const svc = new PrismaService();
 
-    // Two separate PrismaClient instances — routing diverges.
     expect(svc.dbRead).not.toBe(svc.db);
     expect(svc.hasReplica).toBe(true);
   });
@@ -272,7 +271,6 @@ describe('PrismaService — DATABASE_LOG_QUERIES full query debug logging', () =
     captured.listener?.({ query: 'SELECT 1', params: '["secret"]', duration: 3 });
 
     expect(debugSpy).not.toHaveBeenCalled();
-    // The boot warning must announce that the flag was ignored.
     const warnedIgnore = warnSpy.mock.calls.some((c) =>
       String(c[0]).includes('ignored in production'),
     );

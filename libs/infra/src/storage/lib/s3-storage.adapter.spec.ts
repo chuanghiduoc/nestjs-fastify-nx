@@ -76,7 +76,6 @@ function makeConfigService(overrides: Record<string, string> = {}): ConfigServic
 /** Replace `client.send` with a controlled mock; AWS SDK is otherwise untouched. */
 function mockSend(adapter: S3StorageAdapter): ReturnType<typeof vi.fn> {
   const send = vi.fn();
-  // `client` is private; we patch via cast for test purposes only.
   (adapter as unknown as { client: { send: typeof send } }).client.send = send;
   return send;
 }

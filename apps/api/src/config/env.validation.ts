@@ -43,7 +43,6 @@ const envSchema = z
     // Service identity — exposed at `GET /`. Defaults derive from the build; override via env.
     APP_NAME: z.string().default('nestjs-fastify-nx'),
     APP_VERSION: z.string().default(pkg.version),
-    // Database
     ...databaseEnvShape('nestjs-fastify-api'),
     // Flips /health/dependencies to 503 when exceeded (NOT the readiness probe — see HealthController).
     // 30s suits most streaming replication topologies.
@@ -54,7 +53,6 @@ const envSchema = z
     REDIS_CACHE_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
     REDIS_CACHE_PASSWORD: z.string().min(1).optional(),
 
-    // Redis queue
     ...redisQueueEnvShape(),
     // Separate from cache (db=0) and BullMQ to avoid keyspace-event noise in pub/sub.
     REDIS_PUBSUB_DB: z.coerce.number().int().min(0).max(15).default(2),
@@ -72,7 +70,6 @@ const envSchema = z
     FACEBOOK_CLIENT_ID: z.string().optional(),
     FACEBOOK_CLIENT_SECRET: z.string().optional(),
 
-    // Storage (S3 / Garage)
     ...storageEnvShape(),
     UPLOAD_PRESIGN_EXPIRES_SECONDS: z.coerce.number().int().min(60).max(3_600).default(300),
     MALWARE_SCANNER_ENABLED: z
@@ -95,15 +92,12 @@ const envSchema = z
       .refine(isAbsolute, { error: 'UPLOAD_SPOOL_DIR must be an absolute path' })
       .optional(),
 
-    // Throttler
     THROTTLER_ENABLED: envFlag(true),
     THROTTLER_LIMIT: z.coerce.number().int().min(1).default(100),
     THROTTLER_TTL: z.coerce.number().int().min(1).default(60),
 
-    // Mail
     ...mailEnvShape(),
 
-    // App
     ...nodeEnvShape(),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     // Defaults to every interface because a container must bind that way to be reachable through a
@@ -154,12 +148,10 @@ const envSchema = z
     // Comma-separated CIDRs/IPs allowed to scrape /metrics. Loopback always allowed. Empty = loopback-only.
     METRICS_ALLOW_CIDRS: z.string().default(''),
 
-    // OpenTelemetry
     ...otelEnvShape('nestjs-fastify-api'),
     // Only a trusted gateway should be allowed to assign the support/log lookup id.
     TRUST_INBOUND_REQUEST_ID: envFlag(false),
 
-    // Domain event publisher
     EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('inprocess'),
     ...outboxRelayEnvShape(),
     ...outboxPurgeEnvShape(),
@@ -196,7 +188,6 @@ const envSchema = z
     // owns its lock when it writes the result — preventing a lock-steal after expiry.
     IDEMPOTENCY_LOCK_TTL_SECONDS: z.coerce.number().int().min(1).default(60),
 
-    // Bull Board
     BULL_BOARD_ENABLED: envFlag(true),
     BULL_BOARD_USER: z.string().default('admin'),
     BULL_BOARD_PASSWORD: z.string().default('admin'),

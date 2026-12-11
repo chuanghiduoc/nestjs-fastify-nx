@@ -290,7 +290,6 @@ describe('createWsAuthMiddleware', () => {
 
     it('rejects the connection when the per-IP cap is exceeded', async () => {
       const auth = makeAuth(VALID_SESSION);
-      // incr returns 51 — one over the default cap of 50.
       const redis = makeRedis(51);
       const middleware = createWsAuthMiddleware(auth, { redis, maxConcurrentPerIp: 50 });
       const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress: '10.0.0.2' });
