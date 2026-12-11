@@ -502,20 +502,17 @@ exceeds `max_connections`.
 docker compose --env-file .env \
   -f docker/compose.yml \
   -f docker/compose.prod.yml \
-  -f examples/pgbouncer/compose.pgbouncer.prod.yml \
+  -f examples/pgbouncer/compose.pgbouncer.yml \
   up -d
 ```
 
 See [`examples/pgbouncer/`](../examples/pgbouncer/) for the full walkthrough,
-pool-sizing guide, and Docker secrets pattern for production credentials.
+pool-sizing guide, and the database roles that the pooler serves.
 
-Set these in `.env` when the overlay is active:
+The overlay sets `DATABASE_URL` (pooler) and `DATABASE_DIRECT_URL` (direct Postgres) for the api and
+the scheduler, each with its own database role. Set the pool size in `.env`:
 
 ```bash
-# App traffic → pooler
-DATABASE_URL=postgresql://user:pass@pgbouncer:6432/nestjs_db
-# Prisma CLI + migration container → direct Postgres (bypasses pooler for DDL)
-DATABASE_DIRECT_URL=postgresql://user:pass@postgres:5432/nestjs_db
 PGBOUNCER_POOL_SIZE=30          # server-side connections to Postgres
 PGBOUNCER_MAX_CLIENT_CONN=500   # client-side cap
 ```
@@ -543,17 +540,12 @@ the full walkthrough, failover verification steps, and production secrets patter
 docker compose --env-file .env \
   -f docker/compose.yml \
   -f docker/compose.prod.yml \
-  -f examples/pgbouncer/compose.pgbouncer.prod.yml \
+  -f examples/pgbouncer/compose.pgbouncer.yml \
   -f examples/pgbouncer-ha/compose.pgbouncer-ha.yml \
   up -d
 ```
 
-Set `DATABASE_URL` to route through HAProxy:
-
-```bash
-DATABASE_URL=postgresql://user:pass@haproxy:6432/nestjs_db
-DATABASE_DIRECT_URL=postgresql://user:pass@postgres:5432/nestjs_db
-```
+The overlay points the `DATABASE_URL` of the api and the scheduler at HAProxy.
 
 > **Note**: this option addresses pooler availability, NOT Postgres availability.
 > For HA Postgres use Patroni, Stolon, or a managed service (RDS Multi-AZ, Cloud SQL HA).

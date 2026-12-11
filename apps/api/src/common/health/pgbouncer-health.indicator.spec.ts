@@ -132,7 +132,7 @@ describe('PgBouncerHealthIndicator', () => {
 
     it('reads DB_PASSWORD_FILE and injects the password into the connectionString', async () => {
       process.env['DATABASE_DIRECT_URL'] = 'postgresql://postgres@postgres:5432/nestjs_db';
-      // Password-less URL — matches examples/pgbouncer/compose.pgbouncer.prod.yml.
+      // Password-less URL — the DB_PASSWORD_FILE pattern.
       process.env['DATABASE_URL'] = 'postgresql://postgres@pgbouncer:6432/nestjs_db';
       process.env['DB_PASSWORD_FILE'] = passwordFile;
 

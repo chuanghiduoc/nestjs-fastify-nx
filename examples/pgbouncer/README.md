@@ -31,8 +31,8 @@ many app replicas are running.
 ```bash
 # 1. Copy and configure your environment
 cp .env.example .env
-# Edit .env — leave DATABASE_DIRECT_URL blank if starting fresh;
-# the overlay sets both URLs automatically for the compose network.
+./scripts/gen-env.sh
+# The overlay sets DATABASE_URL and DATABASE_DIRECT_URL for api and scheduler.
 
 # 2. Start the full stack with pgbouncer
 docker compose --env-file .env \
@@ -47,53 +47,41 @@ docker compose ps pgbouncer
 
 # 4. Confirm backend connection count stays bounded
 docker exec -it <postgres-container> \
-  psql -U postgres -c "SELECT count(*) FROM pg_stat_activity WHERE state='active';"
-# Should stay ≤ 35 (default_pool_size=30 + reserve_pool_size=5)
+  psql -U postgres -c "SELECT usename, count(*) FROM pg_stat_activity GROUP BY 1;"
+# Should stay ≤ 35 for each role (default_pool_size=30 + reserve_pool_size=5)
 # regardless of API_REPLICAS.
 ```
 
-> **Dev convenience vs production security**: The dev overlay (`compose.pgbouncer.yml`)
-> passes `DB_PASSWORD` as an environment variable, which is readable via `docker inspect`.
-> This is acceptable for local development. **Never use the dev overlay in production.**
-
 ## Production deployment
 
-Production uses Docker secrets so the plaintext password is never passed as an
-environment variable or baked into an image layer.
+Use the same overlay with the production base file. Run `./scripts/gen-env.sh --prod` first.
 
 ```bash
-# 1. Create the secret (once per swarm / compose project)
-echo "your-strong-postgres-password" | docker secret create postgres_password -
-
-# 2. Deploy with the production overlay
 docker compose --env-file .env \
   -f docker/compose.yml \
   -f docker/compose.prod.yml \
-  -f examples/pgbouncer/compose.pgbouncer.prod.yml \
+  -f examples/pgbouncer/compose.pgbouncer.yml \
   up -d
 ```
 
-The `compose.pgbouncer.prod.yml` overlay:
+## Database roles
 
-- Mounts the secret at `/run/secrets/postgres_password`.
-- Passes `DB_PASSWORD_FILE` (not `DB_PASSWORD`) to `edoburu/pgbouncer`, which
-  reads and SCRAM-SHA-256 hashes it at startup — plaintext never touches disk.
-- Sets `DATABASE_URL` (pooler) and `DATABASE_DIRECT_URL` (direct Postgres) on
-  api, scheduler, and migration services **without** a password segment.
-- Sets `DB_PASSWORD_FILE=/run/secrets/postgres_password` on the same services.
-  `PrismaService` (api, scheduler, worker) and the migration bootstrap read
-  the file at startup and rewrite the URL into
-  `postgresql://user:<password>@host/db` before opening any connection — the
-  plaintext password is never exposed via `docker inspect`, env-var dumps, or
-  process listings.
+The overlay keeps the least-privilege roles. The api connects as `API_DB_USER` and the scheduler as
+`SCHEDULER_DB_USER`. The pooler holds only these two credentials and refuses all other users,
+which includes the schema owner. Do not put `POSTGRES_USER` in an application URL: a superuser
+bypasses row-level security, so one tenant could read the data of another tenant.
+
+The two passwords go into a URL list that the image parses with simple text tools. Use only letters,
+digits, `-` and `_` in them. `gen-env.sh` generates passwords that obey this rule.
 
 ## Environment variables
 
-| Variable                    | Default   | Description                                       |
-| --------------------------- | --------- | ------------------------------------------------- |
-| `PGBOUNCER_POOL_SIZE`       | `30`      | Max server-side connections to Postgres           |
-| `PGBOUNCER_MAX_CLIENT_CONN` | `500`     | Max simultaneous client connections to pgbouncer  |
-| `DATABASE_DIRECT_URL`       | _(unset)_ | Direct Postgres URL for Prisma CLI and migrations |
+| Variable                    | Default   | Description                                                              |
+| --------------------------- | --------- | ------------------------------------------------------------------------ |
+| `PGBOUNCER_POOL_SIZE`       | `30`      | Max server-side connections to Postgres                                  |
+| `PGBOUNCER_MAX_CLIENT_CONN` | `500`     | Max simultaneous client connections to pgbouncer                         |
+| `PGBOUNCER_QUERY_TIMEOUT`   | `30`      | Query limit in seconds. The pooler drops `DATABASE_STATEMENT_TIMEOUT_MS` |
+| `DATABASE_DIRECT_URL`       | _(unset)_ | Direct Postgres URL for Prisma CLI and migrations                        |
 
 Set `DATABASE_DIRECT_URL` in your `.env` when running `prisma migrate dev` locally
 against a stack that is already using this overlay:
@@ -108,7 +96,7 @@ DATABASE_DIRECT_URL=postgresql://postgres:postgres@localhost:5432/nestjs_db
 required_server_conns = (API_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX
 ```
 
-`default_pool_size` must be ≥ `required_server_conns`. `reserve_pool_size=5` adds
+`default_pool_size` applies to each role (api, scheduler) separately, so this value is an upper bound. It must be ≥ `required_server_conns`. `reserve_pool_size=5` adds
 a burst buffer on top. Keep `default_pool_size + reserve_pool_size` well below
 Postgres `max_connections` (leave at least 5–10 connections for `psql` admin access
 and replication slots, plus `WORKER_REPLICAS × DATABASE_POOL_MAX` for the workers).
@@ -128,11 +116,11 @@ required = (10 + 1) × 5 = 55   ← raise PGBOUNCER_POOL_SIZE=55 or lower DATABA
 ## Prepared statements
 
 `max_prepared_statements=200` in `pgbouncer.ini` enables Prisma's statement cache
-in transaction mode (requires PgBouncer ≥ 1.21, satisfied by `edoburu/pgbouncer:1.23.1`).
+in transaction mode (requires PgBouncer ≥ 1.21, satisfied by `edoburu/pgbouncer:v1.26.1-p0`).
 
 If you see `ERROR: prepared statement "..." does not exist`, verify:
 
-1. You are running `edoburu/pgbouncer:1.23.1` or newer.
+1. You are running `edoburu/pgbouncer:v1.26.1-p0` or newer.
 2. `max_prepared_statements` is set in the pgbouncer config.
 3. You are not connecting with `?prepared_statements=false` in the connection string.
 

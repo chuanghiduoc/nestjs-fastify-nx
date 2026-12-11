@@ -1,37 +1,26 @@
-# PgBouncer opt-in overlay — development / staging
+# PgBouncer opt-in overlay (transaction mode, SCRAM-SHA-256).
 #
-# Usage:
+# Development:
 #   docker compose --env-file .env \
 #     -f docker/compose.yml \
 #     -f docker/compose.dev.yml \
 #     -f examples/pgbouncer/compose.pgbouncer.yml \
 #     up -d
 #
-# What this overlay does:
-#   1. Adds a pgbouncer service (transaction mode, SCRAM-SHA-256).
-#   2. Overrides DATABASE_URL on api and scheduler to route through pgbouncer.
-#   3. Sets DATABASE_DIRECT_URL on api, scheduler, and migration so Prisma CLI
-#      and the migration container bypass the pooler for DDL.
-#   4. Adds pgbouncer health dependency to api and scheduler.
+# Production: replace docker/compose.dev.yml with docker/compose.prod.yml.
 #
+# api and scheduler keep their own least-privilege role through the pooler. The pooler holds only
+# those two credentials, so no client can reach Postgres as the schema owner through it.
 # Worker is excluded: its pool connects directly to Postgres (count it in max_connections).
-#
-# Production: use compose.pgbouncer.prod.yml instead (Docker secrets pattern).
 
 services:
   pgbouncer:
-    image: edoburu/pgbouncer:1.23.1
+    image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
     restart: unless-stopped
     environment:
-      # edoburu/pgbouncer generates a SCRAM-SHA-256 hashed userlist.txt at startup
-      # from these env vars — the plaintext password is unset after hashing.
-      # NEVER use these defaults in production; see compose.pgbouncer.prod.yml.
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_NAME: ${POSTGRES_DB:-nestjs_db}
+      DATABASE_URLS: postgresql://${API_DB_USER:-api_user}:${API_DB_PASSWORD:?API_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db},postgresql://${SCHEDULER_DB_USER:-scheduler_user}:${SCHEDULER_DB_PASSWORD:?SCHEDULER_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db}
       AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: '6432'
       POOL_MODE: transaction
       DEFAULT_POOL_SIZE: ${PGBOUNCER_POOL_SIZE:-30}
       RESERVE_POOL_SIZE: 5
@@ -39,6 +28,10 @@ services:
       MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-500}
       MAX_PREPARED_STATEMENTS: 200
       IDLE_TRANSACTION_TIMEOUT: 30
+      # The apps send statement_timeout at connect. The pooler refuses that parameter unless it is
+      # listed here, and then drops it, so query_timeout replaces DATABASE_STATEMENT_TIMEOUT_MS.
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits,statement_timeout
+      QUERY_TIMEOUT: ${PGBOUNCER_QUERY_TIMEOUT:-30}
       SERVER_IDLE_TIMEOUT: 600
     depends_on:
       postgres:
@@ -52,25 +45,18 @@ services:
       retries: 5
       start_period: 5s
 
-  migration:
-    environment:
-      # Migration container bypasses pgbouncer — DDL requires a direct connection.
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
-      DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
-
   api:
     environment:
-      # App traffic routes through pgbouncer; Prisma CLI uses direct URL.
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/${POSTGRES_DB:-nestjs_db}
-      DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_URL: postgresql://${API_DB_USER:-api_user}:${API_DB_PASSWORD:?API_DB_PASSWORD is required — run ./scripts/gen-env.sh}@pgbouncer:6432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_DIRECT_URL: postgresql://${API_DB_USER:-api_user}:${API_DB_PASSWORD:?API_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db}
     depends_on:
       pgbouncer:
         condition: service_healthy
 
   scheduler:
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/${POSTGRES_DB:-nestjs_db}
-      DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_URL: postgresql://${SCHEDULER_DB_USER:-scheduler_user}:${SCHEDULER_DB_PASSWORD:?SCHEDULER_DB_PASSWORD is required — run ./scripts/gen-env.sh}@pgbouncer:6432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_DIRECT_URL: postgresql://${SCHEDULER_DB_USER:-scheduler_user}:${SCHEDULER_DB_PASSWORD:?SCHEDULER_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db}
     depends_on:
       pgbouncer:
         condition: service_healthy

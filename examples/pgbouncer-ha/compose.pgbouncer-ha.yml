@@ -12,9 +12,6 @@
 #     -f examples/pgbouncer-ha/compose.pgbouncer-ha.yml \
 #     up -d
 #
-# IMPORTANT: app services must connect to haproxy:6432, NOT pgbouncer:6432.
-#   DATABASE_URL=postgresql://user:pass@haproxy:6432/nestjs_db
-#
 # See examples/pgbouncer-ha/README.md for the full walkthrough.
 
 services:
@@ -28,19 +25,13 @@ services:
       replicas: 0
 
   pgbouncer-1: &pgbouncer
-    image: edoburu/pgbouncer:1.23.1
+    image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
     restart: unless-stopped
     hostname: pgbouncer-1
     environment:
-      # edoburu/pgbouncer generates a SCRAM-SHA-256 hashed userlist.txt at startup
-      # from these env vars — the plaintext password is unset after hashing.
-      # NEVER use these defaults in production; use DB_PASSWORD_FILE + docker secrets.
-      DB_USER: ${POSTGRES_USER:-postgres}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_NAME: ${POSTGRES_DB:-nestjs_db}
+      DATABASE_URLS: postgresql://${API_DB_USER:-api_user}:${API_DB_PASSWORD:?API_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db},postgresql://${SCHEDULER_DB_USER:-scheduler_user}:${SCHEDULER_DB_PASSWORD:?SCHEDULER_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db}
       AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: '6432'
       POOL_MODE: transaction
       DEFAULT_POOL_SIZE: ${PGBOUNCER_POOL_SIZE:-30}
       RESERVE_POOL_SIZE: 5
@@ -48,6 +39,10 @@ services:
       MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-500}
       MAX_PREPARED_STATEMENTS: 200
       IDLE_TRANSACTION_TIMEOUT: 30
+      # The apps send statement_timeout at connect. The pooler refuses that parameter unless it is
+      # listed here, and then drops it, so query_timeout replaces DATABASE_STATEMENT_TIMEOUT_MS.
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits,statement_timeout
+      QUERY_TIMEOUT: ${PGBOUNCER_QUERY_TIMEOUT:-30}
       SERVER_IDLE_TIMEOUT: 600
     depends_on:
       postgres:
@@ -76,7 +71,7 @@ services:
     volumes:
       - ${PWD}/examples/pgbouncer-ha/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - '6432:6432'
+      - '127.0.0.1:6432:6432'
     depends_on:
       pgbouncer-1:
         condition: service_healthy
@@ -93,8 +88,7 @@ services:
   # single pgbouncer that the base P3 overlay wired up.
   api:
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@haproxy:6432/${POSTGRES_DB:-nestjs_db}
-      DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_URL: postgresql://${API_DB_USER:-api_user}:${API_DB_PASSWORD:?API_DB_PASSWORD is required — run ./scripts/gen-env.sh}@haproxy:6432/${POSTGRES_DB:-nestjs_db}
     depends_on:
       pgbouncer:
         condition: service_started
@@ -103,8 +97,7 @@ services:
 
   scheduler:
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@haproxy:6432/${POSTGRES_DB:-nestjs_db}
-      DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_URL: postgresql://${SCHEDULER_DB_USER:-scheduler_user}:${SCHEDULER_DB_PASSWORD:?SCHEDULER_DB_PASSWORD is required — run ./scripts/gen-env.sh}@haproxy:6432/${POSTGRES_DB:-nestjs_db}
     depends_on:
       pgbouncer:
         condition: service_started
