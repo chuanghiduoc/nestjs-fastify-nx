@@ -408,39 +408,62 @@ Place any L7 reverse proxy in front of the api service that appends the connecti
 
 > **Important**: Throttler limits (`THROTTLER_LIMIT`, `AUTH_RATE_LIMIT_MAX`) are cluster-wide counters backed by Redis shared state — set them for **total** expected traffic, not per-replica. With `API_REPLICAS=5` and `THROTTLER_LIMIT=100`, each IP is limited to 100 req/min total, not 500.
 >
-> **Connection pool budget**: `(API_REPLICAS + 1) × DATABASE_POOL_MAX` must stay below your Postgres `max_connections` (typically 80–100 for a default installation). The worker contributes 0 database connections. If replicas × pool would exceed the budget, add PgBouncer in transaction mode in front of Postgres — see [Connection Pooling](#connection-pooling) below.
+> **Connection pool budget**: `(API_REPLICAS + WORKER_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX` must stay below your Postgres `max_connections` (100 on a default installation). If replicas × pool would exceed the budget, add PgBouncer in transaction mode in front of Postgres — see [Connection Pooling](#connection-pooling) below.
 
 - **Scheduler**: Multiple replicas are supported through the Redis owner-token lease at `bull:scheduler:leader`; followers keep their cron and outbox loops idle. The production compose file remains at one replica by default to minimize idle resources. During failover, the 30-second lease TTL bounds takeover time.
+
+## Capacity limits
+
+These limits come from the configuration. Nobody measured them under load. Run a load test before
+you commit to a throughput value.
+
+| Component                           | Default limit                                                                                                                                                             | What happens at the limit                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Outbox relay                        | One leader claims at most `OUTBOX_BATCH_SIZE` × `OUTBOX_MAX_BATCHES_PER_TICK` (50 × 20 = 1000) events per poll and dispatches 8 at a time (`OUTBOX_DISPATCH_CONCURRENCY`) | `outbox_lag_seconds` increases. More scheduler replicas give failover, not throughput   |
+| Email queue                         | 5 jobs at a time per worker replica, and 100 jobs per minute for all replicas together (`WORKER_EMAIL_LIMITER_MAX`)                                                       | Jobs wait. More worker replicas do not increase the rate limit                          |
+| Upload verification queue           | 5 jobs at a time per worker replica (`WORKER_UPLOAD_CONCURRENCY`)                                                                                                         | Files stay in `VERIFYING`                                                               |
+| `postgres` in `compose.prod.yml`    | 1 CPU, 1 GB, `max_connections=100`                                                                                                                                        | Queries become slow, or connections are refused                                         |
+| `redis-queue` in `compose.prod.yml` | 256 MB, no `maxmemory`                                                                                                                                                    | The kernel stops the container. The append-only file can lose the last second of writes |
+
+- **The queues and the outbox have no limit per organization.** All organizations share them, so a
+  large backlog from one organization delays the others. Add a limit per organization before you let
+  a tenant start bulk work, such as a campaign or an import.
+- **A slow listener decides the real outbox rate.** Events for one aggregate run in sequence, and a
+  listener can hold a dispatch slot for `OUTBOX_DISPATCH_TIMEOUT_MS` (30 s).
+- **The container limits are a start value.** Increase them for your load. Compose needs the same
+  value in `mem_limit`/`cpus` and in `deploy.resources`.
+- **Nothing schedules a database backup.** See [Backups](./runbook.md#12-backups).
 
 ## Connection Pooling
 
 ### When you need a pooler
 
 ```text
-(API_REPLICAS + 1 scheduler) × DATABASE_POOL_MAX > Postgres max_connections
+(API_REPLICAS + WORKER_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX > Postgres max_connections
 ```
 
-The worker contributes **zero** database connections. A default Postgres install
-has `max_connections=100`. With `DATABASE_POOL_MAX=20` you hit the limit at
-5 API replicas; with `DATABASE_POOL_MAX=5` you have room for 19 replicas.
+The worker and each standby scheduler have their own pool. A default Postgres install
+has `max_connections=100`. With `DATABASE_POOL_MAX=20` you hit the limit at 5 processes in
+total, which is the Swarm default (2 api, 2 worker, 1 scheduler).
 
 ### Sizing formula
 
 ```text
-required_server_conns = (API_REPLICAS + 1) × DATABASE_POOL_MAX
+required_server_conns = (API_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX   (through the pooler)
+worker_conns          = WORKER_REPLICAS × DATABASE_POOL_MAX                        (direct to Postgres)
 
 pgbouncer default_pool_size  ≥ required_server_conns
 pgbouncer reserve_pool_size   = 5   (burst buffer)
 
 Postgres max_connections must be:
-  ≥ default_pool_size + reserve_pool_size + 5  (admin headroom)
+  ≥ default_pool_size + reserve_pool_size + worker_conns + 5  (admin headroom)
 ```
 
-Example — `API_REPLICAS=10`, `DATABASE_POOL_MAX=5`:
+Example — `API_REPLICAS=10`, `WORKER_REPLICAS=1`, `SCHEDULER_REPLICAS=1`, `DATABASE_POOL_MAX=5`:
 
 ```text
-required = (10 + 1) × 5 = 55
-→ set PGBOUNCER_POOL_SIZE=55, Postgres max_connections ≥ 65
+required = (10 + 1) × 5 = 55, worker_conns = 1 × 5 = 5
+→ set PGBOUNCER_POOL_SIZE=55, Postgres max_connections ≥ 70
 ```
 
 ### How the app uses the connection strings

@@ -14,7 +14,7 @@
 #      and the migration container bypass the pooler for DDL.
 #   4. Adds pgbouncer health dependency to api and scheduler.
 #
-# Worker is intentionally excluded — it has zero database connections.
+# Worker is excluded: its pool connects directly to Postgres (count it in max_connections).
 #
 # Production: use compose.pgbouncer.prod.yml instead (Docker secrets pattern).
 

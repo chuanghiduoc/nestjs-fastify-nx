@@ -4,16 +4,17 @@ Transaction-mode connection pooler as a compose overlay. Use this when your
 connection count exceeds Postgres `max_connections`:
 
 ```text
-(API_REPLICAS + 1 scheduler) × DATABASE_POOL_MAX > max_connections
+(API_REPLICAS + WORKER_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX > max_connections
 ```
 
 The default Postgres install allows 100 connections. With `DATABASE_POOL_MAX=20`
-and `API_REPLICAS=4` you need 100 server connections — already at the limit.
+and `API_REPLICAS=3` (plus one worker and one scheduler) you need 100 server connections — already at the limit.
 PgBouncer caps backend connections at `default_pool_size=30` regardless of how
 many app replicas are running.
 
-> **Note**: The worker contributes **zero** database connections and is excluded
-> from both the formula above and this overlay.
+> **Note**: This overlay does not route the worker through the pooler. Each worker replica opens up
+> to `DATABASE_POOL_MAX` connections directly to Postgres. Count them in `max_connections`, not in
+> `default_pool_size`.
 
 ## When to use each option
 
@@ -104,13 +105,13 @@ DATABASE_DIRECT_URL=postgresql://postgres:postgres@localhost:5432/nestjs_db
 ## Pool sizing formula
 
 ```text
-required_server_conns = (API_REPLICAS + 1) × DATABASE_POOL_MAX
+required_server_conns = (API_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX
 ```
 
 `default_pool_size` must be ≥ `required_server_conns`. `reserve_pool_size=5` adds
 a burst buffer on top. Keep `default_pool_size + reserve_pool_size` well below
 Postgres `max_connections` (leave at least 5–10 connections for `psql` admin access
-and replication slots).
+and replication slots, plus `WORKER_REPLICAS × DATABASE_POOL_MAX` for the workers).
 
 Example for `API_REPLICAS=5`, `DATABASE_POOL_MAX=5`:
 

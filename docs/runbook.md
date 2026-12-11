@@ -231,7 +231,7 @@ docker stats # per-container resource use
 curl -s http://localhost:3000/api/v1/health/ready | jq .
 ```
 
-**Escalation:** If Redis keeps crashing (OOM killer, maxmemory policy eviction storm), set `maxmemory-policy allkeys-lru` and size `maxmemory` appropriately. Engage infrastructure team if running on managed Redis (ElastiCache, Upstash, Redis Cloud).
+**Escalation:** If Redis stops again because of memory (OOM killer), increase the memory limit of that container. Do not set an eviction policy on `redis-queue`: BullMQ needs `noeviction`, and an evicted key is a lost job. You can set `maxmemory-policy allkeys-lru` on `redis-cache` only. An evicted key there resets a rate limit or removes an idempotency record. Engage infrastructure team if running on managed Redis (ElastiCache, Upstash, Redis Cloud).
 
 ---
 
@@ -697,6 +697,14 @@ still fails the dispatch and is retried.
 
 ```bash
 ./scripts/pg-backup.sh restore ./backups/<db>-<timestamp>.dump
+```
+
+**In production**, the script needs the production compose files and the schema owner. Its defaults
+point at the dev stack. This cron entry makes one backup each day at 02:15 (host time). Replace the
+values in angle brackets. The script uses `docker compose exec`, so it does not work on a Swarm stack:
+
+```cron
+15 2 * * * cd <repo-dir> && COMPOSE_FILES="docker/compose.yml -f docker/compose.prod.yml" POSTGRES_USER=<POSTGRES_ADMIN_USER> ./scripts/pg-backup.sh backup <backup-dir> && <copy-off-host-command>
 ```
 
 **Before going to production, wire this in:**
