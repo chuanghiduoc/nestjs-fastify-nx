@@ -247,8 +247,10 @@ Redis (cache DB 5) and replayed byte-for-byte on retries, with an
 `Idempotent-Replayed: true` header. Reuse with a different body → `422`
 (`idempotency_key_mismatch`); a still-in-flight duplicate → `409`
 (`idempotency_key_conflict`). A Redis outage fails **open** (the write proceeds
-without protection). Non-2xx responses release the lock so the client may retry —
-safe because command handlers roll back their transaction on error.
+without protection). A 4xx response releases the lock so that the client can retry.
+A 5xx response keeps the key pending until `IDEMPOTENCY_LOCK_TTL_SECONDS` elapses, because
+the write can be committed already. Do not use this layer to deduplicate payments or
+webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-timeout).
 
 | Variable                       | Default | Required | Description                                                                        |
 | ------------------------------ | ------- | -------- | ---------------------------------------------------------------------------------- |
