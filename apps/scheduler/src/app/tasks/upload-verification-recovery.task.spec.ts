@@ -11,6 +11,7 @@ vi.mock('@nestjs-fastify-nx/modules/upload', () => ({
 
 const candidate = {
   id: '019dd1a7-443a-7dd2-a546-2169d81d796a',
+  organizationId: '01900000-0000-7000-8000-00000000a001',
   key: 'files/user/file.png',
   bucket: 'uploads',
   contentType: 'image/png',
@@ -36,6 +37,7 @@ describe('UploadVerificationRecoveryTask', () => {
     const { task, queue, query } = setup();
     await task.recover();
     expect(enqueueUploadVerification).toHaveBeenCalledWith(queue, {
+      organizationId: candidate.organizationId,
       key: candidate.key,
       bucket: candidate.bucket,
       declaredContentType: 'image/png',

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
+import { ClsModule } from 'nestjs-cls';
 import { LoggerModule } from 'nestjs-pino';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
 import { DeadLetterModule, RedisQueueModule } from '@nestjs-fastify-nx/infra/redis';
@@ -21,6 +22,7 @@ import { MalwareScannerModule } from './security/malware-scanner.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateWorkerConfig }),
+    ClsModule.forRoot({ global: true }),
     LoggerModule.forRoot(buildPinoLoggerConfig()),
     // Registers VerifyUploadHandler, which the upload processor dispatches to — the api and this
     // worker therefore run the same stored-file state machine instead of two copies.

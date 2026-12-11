@@ -22,7 +22,10 @@ export async function enqueueUploadVerification(
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
-    if (state === 'failed' || state === 'completed') await existing.retry(state);
+    if (state === 'failed' || state === 'completed') {
+      await existing.updateData(request);
+      await existing.retry(state);
+    }
     if (state !== 'unknown') return;
   }
   await queue.add(BULL_JOB_NAMES.VERIFY_MAGIC_BYTES, request, { jobId, ...RETRIED_JOB_OPTIONS });
