@@ -110,12 +110,10 @@ async function buildApp(redis: Redis): Promise<AppSetup> {
     calls += 1;
     return reply.status(504).send({ calls, timeout: true });
   });
-  // A 2xx that carries no body — the shape a DELETE endpoint returns.
   app.post('/api/v1/nocontent', async (_req, reply) => {
     calls += 1;
     return reply.status(204).send();
   });
-  // A 2xx whose payload reaches onSend as a Buffer rather than a string.
   app.post('/api/v1/binary', async (_req, reply) => {
     calls += 1;
     return reply

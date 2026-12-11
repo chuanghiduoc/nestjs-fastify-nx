@@ -25,7 +25,6 @@ describe('ListUsersCursorHandler', () => {
 
   beforeEach(() => {
     repo = new MockUserRepository();
-    // Inject repo directly (bypasses NestJS DI in unit tests)
     handler = new ListUsersCursorHandler(repo as never);
     UserFactory.reset();
     repo.clear();

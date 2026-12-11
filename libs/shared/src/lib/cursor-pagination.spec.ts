@@ -27,7 +27,6 @@ describe('cursor-pagination helpers', () => {
     });
 
     it('returns null for a string that lacks the Z: separator', () => {
-      // "nodot" has no 'Z:' sequence after decoding
       const nosep = Buffer.from('nodot').toString('base64url');
       expect(decodeCursor(nosep)).toBeNull();
     });
@@ -38,7 +37,6 @@ describe('cursor-pagination helpers', () => {
     });
 
     it('returns null when the id portion is empty after Z: separator', () => {
-      // "2026-05-18T09:54:28.000Z:" — id is empty string after split
       const bad = Buffer.from(fixedDate.toISOString() + ':').toString('base64url');
       expect(decodeCursor(bad)).toBeNull();
     });

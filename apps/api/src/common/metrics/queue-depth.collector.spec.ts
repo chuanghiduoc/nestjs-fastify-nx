@@ -86,7 +86,6 @@ describe('QueueDepthCollector', () => {
 
     await collector.collect();
 
-    // Upload queue labels were set despite email failure
     for (const [state] of Object.entries(UPLOAD_COUNTS)) {
       expect(metrics.bullmqQueueDepth.labels).toHaveBeenCalledWith('upload-verification', state);
     }

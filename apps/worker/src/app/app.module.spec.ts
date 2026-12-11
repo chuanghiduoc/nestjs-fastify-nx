@@ -13,7 +13,6 @@ describe('worker AppModule', () => {
   let compiled: Awaited<ReturnType<ReturnType<typeof Test.createTestingModule>['compile']>>;
 
   beforeAll(async () => {
-    // Only the process-external connections are stubbed; the module graph itself stays real.
     vi.spyOn(PrismaService.prototype, 'onModuleInit').mockResolvedValue(undefined);
     vi.spyOn(PrismaService.prototype, 'onApplicationShutdown').mockResolvedValue(undefined);
 

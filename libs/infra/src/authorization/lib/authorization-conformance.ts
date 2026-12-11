@@ -17,9 +17,7 @@ export interface ConformanceHarness {
   readonly name: string;
   create(): Promise<{
     authorization: AuthorizationPort;
-    /** Registers `userId` in `organizationId` holding `roles`. */
     grantRoles(organizationId: string, userId: string, roles: readonly string[]): Promise<void>;
-    /** Defines a tenant-defined role carrying `permissions`. */
     defineCustomRole(
       organizationId: string,
       role: string,

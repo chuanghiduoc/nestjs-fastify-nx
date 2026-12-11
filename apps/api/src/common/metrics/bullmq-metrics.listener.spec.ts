@@ -95,17 +95,14 @@ describe('EmailNotificationMetricsListener', () => {
       vi.mocked(metrics.bullmqJobDurationSeconds.observe).mockClear();
       listener.onCompleted({ jobId: 'job-c', returnvalue: '', prev: 'active' });
 
-      // No stale Map entry — duration must NOT be emitted.
       expect(metrics.bullmqJobDurationSeconds.observe).not.toHaveBeenCalled();
     });
   });
 
   describe('duration histogram — missing active (cross-replica scenario)', () => {
     it('skips duration observation when active was not seen on this replica', () => {
-      // Only completed arrives — active was on a different API replica.
       listener.onCompleted({ jobId: 'job-x', returnvalue: '', prev: 'active' });
 
-      // Counter is still incremented; histogram is skipped to avoid NaN sample.
       expect(metrics.bullmqJobsTotal.inc).toHaveBeenCalledWith({
         queue: 'email-notification',
         status: 'completed',

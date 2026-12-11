@@ -34,7 +34,6 @@ describe('Auth E2E (Better Auth)', () => {
       expect(res.body.user).toBeDefined();
       expect(res.body.user.email).toBe('new@example.com');
       expect(res.headers['set-cookie']).toBeDefined();
-      // Session token cookie is named `better-auth.session_token` by default.
       const setCookie = Array.isArray(res.headers['set-cookie'])
         ? res.headers['set-cookie'].join('\n')
         : res.headers['set-cookie'];
@@ -293,7 +292,6 @@ describe('Auth E2E (Better Auth)', () => {
 
       const cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
 
-      // Confirm session works before sign-out.
       await request(ctx.app.getHttpServer())
         .get('/api/v1/users/me')
         .set('Cookie', cookie)

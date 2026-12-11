@@ -17,7 +17,6 @@ vi.mock('pg', () => ({
   }),
 }));
 
-/** Minimal PrismaService mock that covers the methods used by CleanupTask. */
 function makePrismaMock() {
   return {
     db: {
@@ -65,7 +64,6 @@ describe('CleanupTask', () => {
       expect(where.status).toBe('INACTIVE');
       expect(where.statusChangedAt.lt).toBeInstanceOf(Date);
 
-      // Cutoff must be ~90 days before now (allow ±1 second for test timing)
       const expectedMin = new Date(before.getTime() - 90 * 24 * 60 * 60 * 1_000 - 1_000);
       const expectedMax = new Date(after.getTime() - 90 * 24 * 60 * 60 * 1_000 + 1_000);
       expect(where.statusChangedAt.lt.getTime()).toBeGreaterThanOrEqual(expectedMin.getTime());

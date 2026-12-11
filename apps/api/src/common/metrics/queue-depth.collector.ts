@@ -37,7 +37,6 @@ export class QueueDepthCollector implements OnModuleInit {
           this.metrics.bullmqQueueDepth.labels(q.name, state).set(n);
         }
       } catch (err) {
-        // Non-fatal — gauge is stale until next tick.
         this.logger.warn({ err, queue: q.name }, 'Queue depth collector failed');
       }
     }

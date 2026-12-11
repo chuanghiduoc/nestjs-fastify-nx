@@ -33,7 +33,6 @@ describe('Users E2E', () => {
       expect(res.body.email).toBe(userEmail);
       expect(res.body.id).toBeDefined();
       expect(res.body.role).toBe('USER');
-      // No `data`/`meta` envelope — Stripe-style direct response.
       expect(res.body).not.toHaveProperty('data');
       expect(res.body).not.toHaveProperty('meta');
     });
@@ -136,7 +135,6 @@ describe('Users E2E', () => {
         // Cursor is base64url(`${createdAt.toISOString()}:${id}`) — sanity-check the alphabet.
         expect(res.body.lastCursor).toMatch(/^[A-Za-z0-9_-]+$/);
       }
-      // Cursor envelope must NOT include offset fields
       expect(res.body).not.toHaveProperty('page');
       expect(res.body).not.toHaveProperty('pageSize');
       expect(res.body).not.toHaveProperty('totalCount');

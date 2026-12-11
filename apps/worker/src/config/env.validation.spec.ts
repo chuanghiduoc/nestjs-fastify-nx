@@ -34,7 +34,6 @@ describe('validateWorkerConfig', () => {
         MALWARE_SCANNER_ENABLED: 'true',
         MAIL_DEFAULT_EMAIL: 'noreply@company.example',
         REDIS_QUEUE_PASSWORD: 'queue-pw',
-        // MAIL_HOST omitted → defaults to 'localhost'
       }),
     ).toThrow(/MAIL_HOST/);
   });
