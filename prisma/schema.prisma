@@ -18,9 +18,9 @@ model User {
   image           String?
   role            String           @default("USER")
   status          String           @default("ACTIVE")
-  statusChangedAt DateTime         @default(now())
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  statusChangedAt DateTime         @default(now()) @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
   sessions        Session[]
   accounts        Account[]
   memberships     Member[]
@@ -47,10 +47,10 @@ model User {
 
 model Session {
   id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  expiresAt DateTime
+  expiresAt DateTime @db.Timestamptz(3)
   token     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
   ipAddress String?
   userAgent String?
   userId    String   @db.Uuid
@@ -81,12 +81,12 @@ model Account {
   accessToken           String?
   refreshToken          String?
   idToken               String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
   scope                 String?
   password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
 
   @@unique([providerId, accountId])
   @@index([userId])
@@ -97,9 +97,9 @@ model Verification {
   id         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   identifier String
   value      String
-  expiresAt  DateTime
-  createdAt  DateTime? @default(now())
-  updatedAt  DateTime? @updatedAt
+  expiresAt  DateTime  @db.Timestamptz(3)
+  createdAt  DateTime? @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime? @updatedAt @db.Timestamptz(3)
 
   // Better Auth reads this table only by `identifier`, ordered by createdAt — every password-reset,
   // email-verification and delete-account confirmation. `expiresAt` backs the scheduler's purge.
@@ -114,7 +114,7 @@ model Organization {
   slug      String   @unique
   logo      String?
   metadata  String?
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   members           Member[]
   invitations       Invitation[]
@@ -134,7 +134,7 @@ model Member {
   organizationId String   @db.Uuid
   userId         String   @db.Uuid
   role           String   @default("member")
-  createdAt      DateTime @default(now())
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -152,9 +152,9 @@ model Invitation {
   role           String?
   teamId         String?  @db.Uuid
   status         String   @default("pending")
-  expiresAt      DateTime
+  expiresAt      DateTime @db.Timestamptz(3)
   inviterId      String   @db.Uuid
-  createdAt      DateTime @default(now())
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inviter      User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
@@ -175,8 +175,8 @@ model Team {
   memberCount    Int       @default(0)
   organizationId String    @db.Uuid
   version        Int       @default(0)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime? @updatedAt
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime? @updatedAt @db.Timestamptz(3)
 
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   members        TeamMember[]
@@ -193,7 +193,7 @@ model TeamMember {
   id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   teamId        String    @db.Uuid
   userId        String    @db.Uuid
-  createdAt     DateTime? @default(now())
+  createdAt     DateTime? @default(now()) @db.Timestamptz(3)
 
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -209,8 +209,8 @@ model OrganizationRole {
   role           String
   permission     String
   version        Int       @default(0)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime? @updatedAt
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime? @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -235,10 +235,10 @@ model StoredFile {
   // CLEAN or SKIPPED_TOO_LARGE. Null until verification runs; SKIPPED_TOO_LARGE marks an object
   // published past the scanner's per-file ceiling, so READY alone never implies it was inspected.
   scanOutcome    String?
-  verifiedAt     DateTime?
-  deletedAt      DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  verifiedAt     DateTime? @db.Timestamptz(3)
+  deletedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
   @@index([userId, status])
   @@index([status, updatedAt])
@@ -256,14 +256,14 @@ model OutboxEvent {
   eventType      String
   aggregateId    String
   payload        Json
-  processedAt    DateTime?
+  processedAt    DateTime? @db.Timestamptz(3)
   attempts       Int       @default(0)
   lastError      String?
-  createdAt      DateTime  @default(now())
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
   // Earliest time the relay may claim this row again. Stamped by the CLAIM statement itself (not
   // by the error handler) so a relay that crashes mid-dispatch still leaves the row invisible for
   // the backoff window instead of being re-claimed on the very next poll tick.
-  nextAttemptAt  DateTime?
+  nextAttemptAt  DateTime? @db.Timestamptz(3)
 
   // Relay scan path — must come first because (processedAt, createdAt) is the
   // leftmost prefix `WHERE processedAt IS NULL ORDER BY createdAt` uses.
@@ -292,7 +292,7 @@ model AuditLog {
   metadata       Json
   ipAddress      String?
   userAgent      String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([id, createdAt])
   @@index([userId, createdAt])
@@ -316,11 +316,11 @@ model ApiKey {
   keyHash        String    @unique
   scopes         String[]
   createdById    String?   @db.Uuid
-  lastUsedAt     DateTime?
-  expiresAt      DateTime?
-  revokedAt      DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  lastUsedAt     DateTime? @db.Timestamptz(3)
+  expiresAt      DateTime? @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
@@ -339,8 +339,8 @@ model Notification {
   title          String
   body           String
   data           Json      @default("{}")
-  readAt         DateTime?
-  createdAt      DateTime  @default(now())
+  readAt         DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -360,8 +360,8 @@ model FeatureFlag {
   enabled           Boolean  @default(false)
   rolloutPercentage Int      @default(0)
   version           Int      @default(0)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -377,9 +377,9 @@ model Term {
   type        String
   version     String
   content     String
-  publishedAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
 
   acceptances TermAcceptance[]
 
@@ -392,10 +392,10 @@ model TermAcceptance {
   id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   termId     String   @db.Uuid
   userId     String?  @db.Uuid
-  acceptedAt DateTime @default(now())
+  acceptedAt DateTime @default(now()) @db.Timestamptz(3)
   ipAddress  String?
 
-  term Term @relation(fields: [termId], references: [id], onDelete: Cascade)
+  term Term  @relation(fields: [termId], references: [id], onDelete: Cascade)
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@unique([termId, userId])

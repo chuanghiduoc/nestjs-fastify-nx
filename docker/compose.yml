@@ -22,10 +22,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-nestjs_db}
-      # Pinned to UTC on purpose, independent of the app-level TZ. Every DateTime column is
-      # TIMESTAMP(3) without time zone and Prisma writes UTC wall-clock into it, while trigger
-      # predicates and retention purges compare those columns against NOW() cast in the SESSION
-      # timezone. A non-UTC PGTZ would shift sign-out detection and purge cutoffs by the offset.
+      # Pinned to UTC on purpose, independent of the app-level TZ. Columns are
+      # TIMESTAMPTZ, but the Prisma pg adapter sends UTC wall-clock without an offset and drops the
+      # offset of every value it reads. A non-UTC session would store the wrong instant and shift
+      # sign-out detection and purge cutoffs.
       TZ: UTC
       PGTZ: UTC
     # TZ/PGTZ only decide what initdb bakes into postgresql.conf, so a cluster whose volume was
