@@ -31,11 +31,10 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'worker_user') \gexec
 SELECT format('CREATE ROLE %I LOGIN', :'scheduler_user')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'scheduler_user') \gexec
 
--- api_user is the RLS-enforced request path: it must NOT hold BYPASSRLS. worker and scheduler are
--- the cross-tenant system path (queue processing, retention sweeps, outbox relay) and cannot carry a
--- per-request organization context, so they bypass instead.
+-- api_user and worker_user must NOT hold BYPASSRLS: each request and each job carries its organization.
+-- scheduler_user is the cross-tenant system path (retention sweeps, outbox relay), so it bypasses.
 ALTER ROLE :"api_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
-ALTER ROLE :"worker_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS PASSWORD :'worker_password';
+ALTER ROLE :"worker_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'worker_password';
 ALTER ROLE :"scheduler_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS PASSWORD :'scheduler_password';
 
 -- The Prisma pg adapter sends and reads UTC wall-clock time without an offset, so PostgreSQL
