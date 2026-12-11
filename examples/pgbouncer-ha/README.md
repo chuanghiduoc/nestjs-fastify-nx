@@ -17,7 +17,7 @@ For simpler setups (uptime SLO < 99.9 %) the single-instance overlay at
                                 ▼
                    ┌──────────────────────────┐
                    │         HAProxy           │  TCP mode, leastconn
-                   │    pgsql-aware healthcheck│  failover within 4-6 s
+                   │    TCP healthcheck        │  failover within 4-6 s
                    └──────┬───────────┬────────┘
                           │           │
                ┌──────────┘           └──────────┐
@@ -45,45 +45,6 @@ pgbouncer-1 recovers, HAProxy re-admits it after 2 consecutive successes
 > availability. For HA Postgres use Patroni, Stolon, or a managed service
 > (RDS Multi-AZ, Cloud SQL HA, Supabase). See
 > [docs/deployment.md](../../docs/deployment.md) → "High-availability pooling".
-
-## Prerequisites
-
-### 1. Create the `healthcheck_user` Postgres role
-
-HAProxy's `pgsql-check` issues a real authentication probe against this role.
-The role needs LOGIN permission only — no table access.
-
-```sql
-CREATE ROLE healthcheck_user
-  LOGIN
-  PASSWORD 'unused'
-  NOINHERIT
-  NOCREATEDB
-  NOCREATEROLE
-  NOSUPERUSER;
--- No GRANT statements — the probe connects and immediately disconnects.
-```
-
-Run this once against your Postgres instance before bringing up the stack.
-Without this role, HAProxy's pgsql-check fails authentication against both
-backends and marks them DOWN permanently — the stack will be unable to serve
-any traffic. If you cannot create the role, edit `haproxy.cfg` to remove
-`option pgsql-check user healthcheck_user` so HAProxy uses a plain TCP-connect
-probe instead (less robust — won't catch an authenticated-but-broken pgbouncer).
-
-### 2. Update `DATABASE_URL`
-
-The HA overlay routes app traffic through HAProxy, not directly through
-pgbouncer. Change the host in `DATABASE_URL` from `pgbouncer` → `haproxy`:
-
-```bash
-# .env (or exported in your shell)
-DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@haproxy:6432/${POSTGRES_DB}
-DATABASE_DIRECT_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-```
-
-`DATABASE_DIRECT_URL` continues to point at Postgres directly so the migration
-container and Prisma CLI bypass the pooler for DDL operations.
 
 ## Enable
 
@@ -149,37 +110,10 @@ docker compose start pgbouncer-1
 
 ## Production hardening
 
-### Docker secrets for credentials
+### Credentials
 
-In production never pass `DB_PASSWORD` as a plain environment variable —
-it is visible via `docker inspect`. Use Docker secrets instead:
-
-```bash
-# Create the secret once per swarm / compose project
-echo "your-strong-postgres-password" | docker secret create postgres_password -
-```
-
-Then override the pgbouncer environment in a production secrets overlay:
-
-```yaml
-# compose.pgbouncer-ha.prod.yml (create alongside this file)
-secrets:
-  postgres_password:
-    external: true
-
-services:
-  pgbouncer-1: &pgbouncer
-    secrets:
-      - postgres_password
-    environment:
-      DB_PASSWORD_FILE: /run/secrets/postgres_password
-
-  pgbouncer-2:
-    <<: *pgbouncer
-```
-
-`edoburu/pgbouncer` reads `DB_PASSWORD_FILE` and hashes it to SCRAM-SHA-256 at
-startup — the plaintext secret never touches disk or appears in `docker inspect`.
+The overlay uses the api and scheduler roles only. See
+[Database roles](../pgbouncer/README.md#database-roles).
 
 ### HAProxy is the remaining SPOF
 
@@ -203,14 +137,3 @@ This template does not terminate TLS between HAProxy and pgbouncer. For
 zero-trust networks, configure pgbouncer's `server_tls_*` settings and run
 HAProxy in TCP passthrough mode — connections are encrypted end-to-end and
 HAProxy only proxies the bytes without decrypting.
-
-### Note on `healthcheck_user`
-
-Verify no role inheritance accidentally grants table access:
-
-```sql
-SELECT rolname, rolinherit, rolsuper, rolcreatedb, rolcreaterole
-FROM pg_roles
-WHERE rolname = 'healthcheck_user';
--- rolinherit must be false, all others false.
-```

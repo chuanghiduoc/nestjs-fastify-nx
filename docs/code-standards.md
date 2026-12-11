@@ -220,6 +220,12 @@ and uncompressed serialized body for exact replay.
 - Switching active organizations selects a separate verified cache scope; responses from
   the previous organization are never replayed into the new one.
 
+> **Do not use `Idempotency-Key` to deduplicate payments or webhooks.** The keys are in
+> `redis-cache`, which has no persistent volume, and the layer fails open. A Redis restart or
+> outage lets the same request run twice. An anonymous webhook bypasses the layer fully.
+> Store the event id of the provider in a PostgreSQL column with a `UNIQUE` constraint. Insert
+> that row in the same transaction as the business write.
+
 **Request timeout** — a global `TimeoutInterceptor` (`HTTP_REQUEST_TIMEOUT_MS`, default
 30s) aborts a handler that runs too long with `504 request_timeout`. WebSocket handlers
 are exempt. Node cannot cancel the orphaned promise, so background work still completes;

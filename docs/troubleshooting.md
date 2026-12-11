@@ -238,17 +238,16 @@ Symptom: pgbouncer logs `wrong password` or `SASL authentication failed` at
 startup, and all client connections immediately fail.
 
 Cause: `userlist.txt` was generated with the wrong password, or the password
-changed in Postgres without regenerating the hash.
+changed in Postgres without a restart of the pooler.
 
 Resolution:
 
-1. Check `docker logs <pgbouncer-container>` for the hash-generation step.
-   `edoburu/pgbouncer` logs `Generating SCRAM-SHA-256 hash` at startup.
+1. Check `docker logs <pgbouncer-container>` for `Wrote authentication credentials`. The log must
+   show one line for the api role and one line for the scheduler role.
 2. If the password changed in Postgres, destroy and recreate the pgbouncer
    container so the startup script regenerates `userlist.txt`.
-3. In production (Docker secrets pattern), verify the secret was created with
-   the correct password: `docker secret inspect postgres_password` (shows
-   metadata, not the value — recreate if in doubt).
+3. Verify that `API_DB_PASSWORD` and `SCHEDULER_DB_PASSWORD` in `.env` are the values that
+   `db-grants` applied.
 
 ### Migration container hangs or `prisma migrate deploy` fails through pooler
 
