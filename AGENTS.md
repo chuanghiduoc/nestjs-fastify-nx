@@ -38,8 +38,6 @@ Reply to the maintainer in **Vietnamese**. Code, identifiers, commit messages, a
 
 ## Stack
 
-Node 24 · pnpm 11.14 · TypeScript 6 · NestJS 12 + Fastify 5 · Prisma 7 (`@prisma/adapter-pg`) · Better Auth 1.7 · Vitest 5 + Testcontainers · Webpack 5 + swc.
-
 Three things that are **not** what you would guess:
 
 - Auth is **Better Auth cookie sessions, not JWT**. Cookie `better-auth.session_token`, mounted at `/api/auth/*`. Never reintroduce refresh-token / access-token / JWT-blacklist plumbing.
@@ -50,19 +48,9 @@ Three things that are **not** what you would guess:
 
 DDD layering enforced by Nx tags + `@nx/enforce-module-boundaries` (`eslint.config.mjs`); folder-to-folder edges inside the `modules` and `infra` groups are enforced by the custom `libs-groups/no-cross-context-imports` rule:
 
-| Tag                                                | May depend on                                                |
-| -------------------------------------------------- | ------------------------------------------------------------ |
-| `scope:api`                                        | modules, composition, infra, core, shared, contracts         |
-| `scope:worker` / `scope:scheduler`                 | modules, infra, core, shared, contracts (**no** composition) |
-| `scope:composition`                                | modules, composition, infra, core, shared, contracts         |
-| `scope:modules`                                    | infra, core, shared, contracts                               |
-| `scope:infra`                                      | core, shared, contracts, infra                               |
-| `scope:core` / `scope:contracts`                   | shared                                                       |
-| `scope:shared` / `scope:tools` / `scope:migration` | nothing (leaves)                                             |
-| `scope:client`                                     | shared, contracts                                            |
-| `scope:testing`                                    | modules, infra, core, shared, contracts                      |
+The tag matrix is in `docs/architecture.md` (Module Boundary Rules).
 
-**Boundaries are sacred.** If lint fails on `@nx/enforce-module-boundaries` or `libs-groups/no-cross-context-imports`, fix the architecture — never relax the rule and never add a cross-module import. Cross-context aggregation goes through `scope:composition`, one-way. The `scope:modules` and `scope:infra` rows are scope-level only: all contexts live in one `modules` project and all adapters in one `infra` project, so they say nothing about edges between folders — those are what `libs-groups/no-cross-context-imports` constrains.
+**Boundaries are sacred.** If lint fails on `@nx/enforce-module-boundaries` or `libs-groups/no-cross-context-imports`, fix the architecture — never relax the rule and never add a cross-module import. Cross-context aggregation goes through `scope:composition`, one-way. The `scope:modules` and `scope:infra` rows of that matrix are scope-level only: all contexts live in one `modules` project and all adapters in one `infra` project, so they say nothing about edges between folders — those are what `libs-groups/no-cross-context-imports` constrains.
 
 Inside `libs/modules/src/<ctxA>/`, importing `@nestjs-fastify-nx/modules/<ctxB>` (`ctxB !== ctxA`) is an error, and every consumer (apps, composition) must import through a context barrel — `@nestjs-fastify-nx/modules/<ctx>/<internal-path>` is an error everywhere. The one allowed subpath is `@nestjs-fastify-nx/modules/<ctx>/contract`: the per-event payload schemas a context publishes. Apps and composition may import it freely; another context may import it only along an edge declared in `CONTRACT_EDGES` (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the edges must stay acyclic. A contract file may import only `zod`, `@nestjs-fastify-nx/shared` and files inside its own `contract/` folder.
 
@@ -74,26 +62,9 @@ The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `da
 
 Test files (`*.spec.ts`, `*.integration.ts`, `e2e/**`) are exempt from boundary rules.
 
-## Where things live
-
-```
-apps/{api,worker,scheduler,migration}/     api owns HTTP+GraphQL+WS; e2e at apps/api/e2e/
-libs/modules/src/<context>/                 bounded-context folders — one group project (see below)
-libs/composition/admin/                    cross-context orchestration + Bull Board
-libs/infra/src/<folder>/                   adapters — one group project (see above)
-libs/{core,contracts,shared}/              errors, outbox · DTOs · utils
-libs/testing/                              Testcontainers + DatabaseCleaner harness
-libs/api-client/                           Orval output from the live OpenAPI spec
-prisma/ docker/ scripts/ docs/ tools/generators/
-```
-
 ## Module anatomy (tier ladder)
 
-A bounded context is a **folder** under `libs/modules/src/<context>/` — the whole group is ONE Nx project (`modules`, tag `scope:modules`) and ONE workspace package. `libs/modules/package.json` maps `./<ctx>` → `./src/<ctx>/index.ts` per context; consumers import `@nestjs-fastify-nx/modules/<ctx>`. No per-context project, package, or tsconfig exists.
-
-- **Leaf** (default for a new context): flat folder. `<ctx>.module.ts`, `index.ts`, `<ctx>.controller.ts` + spec, `<ctx>.dto.ts`, one colocated operation file per command/query (`create-<ctx>.ts` holds both the `Command` and its `@CommandHandler`), `<ctx>-repository.port.ts`, `prisma-<ctx>.repository.ts` + colocated `.integration.spec.ts`. An entity or value-object file may sit flat when invariants demand it.
-- **Engine** (promoted, not preemptive): the same context folder **may** grow DDD subfolders — `domain/{entities,value-objects,ports}/` (optional), `application/{commands,queries,listeners,ports,dto}/` (optional), `infrastructure/{repositories,dispatchers}/` (optional), `presentation/{controllers,dto}/` (optional, plus context-specific subfolders such as `upload`'s `presentation/multipart/`), `testing/` (optional). A context creates only the ones it needs: `upload` has `application/ports/` + `infrastructure/dispatchers/`, `users` has `domain/value-objects/`, and several engines have no `application/dto/`. Command/query files stay **colocated** (one file per operation holding both the class and its handler), specs sit next to sources, and `<ctx>.module.ts` / `<ctx>-listeners.module.ts` / `index.ts` stay at the context-folder root.
-- **Composition**: unchanged (`libs/composition/*`), orchestrator-only, still one Nx project each.
+Read `docs/domain-module-anatomy.md` before you create, promote, or restructure a context. A new context starts as a flat leaf. Promote it to engine only when invariants or the listener count force it.
 
 Rules that bite:
 
@@ -114,9 +85,7 @@ pnpm nx test <project> -- --coverage    # coverage is CI-only locally; reproduce
 pnpm nx run api:e2e                     # Testcontainers; TESTCONTAINERS_REUSE=true to persist
 
 pnpm db:migrate --name <slug>           # new migration; see the migration policy below
-pnpm db:deploy | db:seed | db:studio | db:generate
 pnpm codegen:full                       # OpenAPI spec → orval → libs/api-client
-pnpm sync | reset | clean | graph        # after creating libs / stale caches
 pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:project
 ```
 
@@ -133,7 +102,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 4. **e2e lives at `apps/api/e2e/`**, never `apps/api/test/`. Use `createTestApp()`.
 5. **Conventional Commits** (lefthook + commitlint): `feat|fix|chore|test|docs|refactor|ci|perf|build|revert|style`, subject lowercase, ≤100 chars.
 6. **Validation is declarative.** Pipes and decorators, not hand-rolled `if`/regex. Id path params MUST be `@Param('id', new ParseUUIDPipe({ version: '7' }))` — a bare `ParseUUIDPipe` accepts any version. Read the caller via `@CurrentUser() user: AuthenticatedSession` from `@nestjs-fastify-nx/infra/auth` — never `@Req() req: FastifyRequest & { user }`, and never a per-module copy of that decorator. Reserve `if`/`else` for authorization logic no decorator can express.
-7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. Locally, lefthook runs on pre-commit lint-staged (staged files), `nx affected -t typecheck --uncommitted` and a staged secret scan (all three skipped on merge/rebase); on pre-push the origin/main-scoped lint+typecheck and a full-history gitleaks scan. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
+7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
 8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/contributor-gotchas.md`.
 
 ### API contract (fixed)
@@ -168,4 +137,4 @@ Full guides: `docs/error-handling.md`, `docs/code-standards.md`.
 
 ## Knowledge graph (code-review-graph MCP)
 
-Only when the `code-review-graph` MCP server is configured locally (`.mcp.json` is gitignored as machine-specific). Prefer the graph over Grep/Glob/Read when exploring: `semantic_search_nodes` / `query_graph` to find code and trace callers, callees, imports and tests; `get_impact_radius` and `get_affected_flows` for blast radius; `detect_changes` + `get_review_context` for reviews; `get_architecture_overview` for structure. It auto-updates on file changes. Fall back to file scanning only where the graph does not reach.
+If the `code-review-graph` MCP server is configured, prefer it to Grep/Glob/Read when you explore. Use file scans only where the graph does not reach.
