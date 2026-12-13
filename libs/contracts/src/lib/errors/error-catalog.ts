@@ -230,6 +230,14 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Wait for verification to settle before confirming again.',
   },
   {
+    code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
+    status: 409,
+    title: 'Uploaded object changed during confirmation',
+    meaning:
+      'The staged object was replaced after its confirmation began, so it no longer matches the reserved version.',
+    resolution: 'Do not retry this key. Request a new presigned upload and send the file again.',
+  },
+  {
     code: ERROR_CODES.STORAGE_UPLOAD_FAILED,
     status: 503,
     title: 'Storage upload failed',

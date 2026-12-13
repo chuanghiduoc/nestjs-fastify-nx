@@ -179,8 +179,9 @@ export class ConfirmUploadHandler implements ICommandHandler<
     }
 
     const staged = await this.storage.head(record.sourceKey, record.bucket);
-    if (!staged || staged.etag !== record.etag || !this.matchesStoredMetadata(record, staged)) {
-      throw this.inProgress();
+    if (!staged) throw this.inProgress();
+    if (staged.etag !== record.etag || !this.matchesStoredMetadata(record, staged)) {
+      throw this.sourceChanged();
     }
     if (
       !(await this.files.transition(
@@ -210,6 +211,21 @@ export class ConfirmUploadHandler implements ICommandHandler<
           path: 'key',
           code: 'upload_in_progress',
           message: 'Upload confirmation is still in progress; retry shortly',
+        },
+      ],
+    });
+  }
+
+  private sourceChanged(): DomainException {
+    return new DomainException({
+      kind: 'conflict',
+      code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
+      title: I18N_KEYS.common.conflict,
+      violations: [
+        {
+          path: 'key',
+          code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
+          message: 'The uploaded object changed during confirmation; request a new upload',
         },
       ],
     });

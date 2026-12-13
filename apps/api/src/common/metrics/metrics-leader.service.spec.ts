@@ -4,6 +4,7 @@ const redisMock = {
   set: vi.fn(),
   eval: vi.fn(),
   on: vi.fn(),
+  off: vi.fn(),
   disconnect: vi.fn(),
 };
 

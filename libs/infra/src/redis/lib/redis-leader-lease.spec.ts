@@ -6,6 +6,8 @@ function redisMock() {
   return {
     set: vi.fn(),
     eval: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
   } as unknown as Redis;
 }
 

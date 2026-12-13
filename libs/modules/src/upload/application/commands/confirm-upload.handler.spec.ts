@@ -388,14 +388,15 @@ describe('ConfirmUploadHandler — finalize failure', () => {
     expect(files.transition).toHaveBeenNthCalledWith(2, reserved.id, 'FINALIZING', 'VERIFYING');
   });
 
-  it('does not copy a different staged version when retrying a reservation', async () => {
+  it('tells the client to start over when the staged version was replaced', async () => {
     const { handler, storage, files } = build();
     files.findBySourceKey.mockResolvedValue(existingRecord({ status: 'FINALIZING' }));
     storage.head.mockResolvedValueOnce(null).mockResolvedValueOnce(validMeta({ etag: 'new-etag' }));
 
     await expect(handler.execute(command())).rejects.toMatchObject({
       kind: 'conflict',
-      permanent: false,
+      permanent: true,
+      code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
     });
 
     expect(storage.finalize).not.toHaveBeenCalled();
