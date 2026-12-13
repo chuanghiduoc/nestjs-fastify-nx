@@ -3,7 +3,10 @@ import { createRedisBackend, isRedisInstance } from 'bullmq';
 import { queueRedisBackend } from './queue-connection';
 
 vi.mock('bullmq', () => ({
-  createRedisBackend: vi.fn(),
+  createRedisBackend: vi.fn(() => ({
+    close: vi.fn().mockResolvedValue(undefined),
+    disconnect: vi.fn().mockResolvedValue(undefined),
+  })),
   isRedisInstance: vi.fn(() => false),
 }));
 
@@ -33,6 +36,32 @@ describe('queue Redis connection policy', () => {
     );
     expect(connection.maxRetriesPerRequest).toBeNull();
     expect(connection).not.toHaveProperty('commandTimeout');
+  });
+
+  it('disconnects the producer if offline Redis rejects QUIT during teardown', async () => {
+    const close = vi.fn().mockRejectedValue(new Error('offline queue disabled'));
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(createRedisBackend).mockReturnValueOnce({
+      close,
+      disconnect,
+    } as unknown as ReturnType<typeof createRedisBackend>);
+    const backend = queueRedisBackend('mail', options, { blocking: false });
+    await backend.close();
+    expect(close).toHaveBeenCalledOnce();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('keeps graceful and forced shutdown semantics when the producer closes', async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const disconnect = vi.fn();
+    vi.mocked(createRedisBackend).mockReturnValueOnce({
+      close,
+      disconnect,
+    } as unknown as ReturnType<typeof createRedisBackend>);
+    const backend = queueRedisBackend('mail', options, { blocking: false });
+    await backend.close(true);
+    expect(close).toHaveBeenCalledWith(true);
+    expect(disconnect).not.toHaveBeenCalled();
   });
 
   it.each([{ blocking: true }, { withBlockingConnection: true }])(

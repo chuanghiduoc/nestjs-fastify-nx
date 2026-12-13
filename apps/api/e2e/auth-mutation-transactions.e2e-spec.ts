@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import {
@@ -12,12 +12,9 @@ describe('Atomic authentication mutations', () => {
   let ctx: TestAppContext;
 
   beforeAll(async () => {
+    // test-app owns this process-wide instance; closing it here breaks the next suite.
     ctx = await createTestApp();
   }, 60_000);
-
-  afterAll(async () => {
-    await ctx?.app.close();
-  });
 
   beforeEach(async () => {
     await ctx.cleaner.truncateAll();

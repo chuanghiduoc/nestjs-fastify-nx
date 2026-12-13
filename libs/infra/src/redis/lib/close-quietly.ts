@@ -12,7 +12,7 @@ export async function closeQuietly(client: Redis): Promise<void> {
   }
 }
 
-export async function closeQueueQuietly(queue: Queue): Promise<void> {
+export async function closeQueueQuietly(queue: Pick<Queue, 'close' | 'disconnect'>): Promise<void> {
   try {
     await withTimeout(queue.close(), CLOSE_TIMEOUT_MS, 'Queue close');
   } catch {

@@ -1,5 +1,6 @@
 import { createRedisBackend, isRedisInstance } from 'bullmq';
 import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
+import { closeQueueQuietly } from './close-quietly';
 
 // Reconnect in the background, but never buffer an HTTP mutation until a later reconnect.
 // A socket can remain open without replying, so retry count alone is not a deadline.
@@ -27,7 +28,7 @@ export const queueRedisBackend: typeof createRedisBackend = (name, options, role
   if (role?.blocking || role?.withBlockingConnection || isRedisInstance(options.connection)) {
     return createRedisBackend(name, options, role);
   }
-  return createRedisBackend(
+  const backend = createRedisBackend(
     name,
     {
       ...options,
@@ -36,4 +37,11 @@ export const queueRedisBackend: typeof createRedisBackend = (name, options, role
     },
     role,
   );
+  // Nest calls Queue.close() directly. With no Redis at startup (e.g. OpenAPI export),
+  // ioredis rejects QUIT before it cancels the reconnect timer. Fall back to a bounded
+  // disconnect on this producer only; a shared client still belongs to its caller.
+  const close = backend.close.bind(backend);
+  backend.close = (force) =>
+    closeQueueQuietly({ close: () => close(force), disconnect: () => backend.disconnect() });
+  return backend;
 };
