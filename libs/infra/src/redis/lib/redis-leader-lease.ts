@@ -48,6 +48,7 @@ export class RedisLeaderLease {
   private timer?: NodeJS.Timeout;
   private leader = false;
   private stopped = false;
+  private readonly onConnectionReady = (): void => void this.tick();
 
   constructor(private readonly options: RedisLeaderLeaseOptions) {}
 
@@ -57,7 +58,8 @@ export class RedisLeaderLease {
 
   async start(): Promise<void> {
     this.stopped = false;
-    await this.tick();
+    this.options.redis.on('ready', this.onConnectionReady);
+    if (this.options.redis.status === 'ready') await this.tick();
     this.timer = setInterval(() => void this.tick(), LEASE_RENEW_INTERVAL_MS);
     // Never keep the event loop alive just for the renew timer.
     this.timer.unref();
@@ -67,6 +69,7 @@ export class RedisLeaderLease {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    this.options.redis.off('ready', this.onConnectionReady);
     await Promise.allSettled([...this.inFlightTicks]);
     try {
       if (this.leader) await this.release();

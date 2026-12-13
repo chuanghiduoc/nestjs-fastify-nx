@@ -36,6 +36,7 @@ export const ERROR_CODES = {
   UPLOAD_MAGIC_BYTES_UNKNOWN: 'upload_magic_bytes_unknown',
   UPLOAD_MAGIC_BYTES_MISMATCH: 'upload_magic_bytes_mismatch',
   UPLOAD_IN_PROGRESS: 'upload_in_progress',
+  UPLOAD_SOURCE_CHANGED: 'upload_source_changed',
 
   AUTHORIZATION_RESULT_TRUNCATED: ACCESS_FILTER_TRUNCATED_CODE,
 
