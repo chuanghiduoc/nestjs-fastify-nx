@@ -6,6 +6,8 @@ import {
   closeQueueQuietly,
   dlqJobIdFor,
   dlqNameFor,
+  QUEUE_COMMAND_OPTIONS,
+  QUEUE_PRODUCER_OPTIONS,
   routeFailedJobToDlq,
 } from '@nestjs-fastify-nx/infra/redis';
 import { QUEUE_NAMES, positiveIntEnv } from '@nestjs-fastify-nx/shared';
@@ -36,6 +38,7 @@ export class DlqMonitorTask implements OnApplicationShutdown {
     private readonly leadership: SchedulerLeaderService,
   ) {
     const connection = {
+      ...QUEUE_COMMAND_OPTIONS,
       host: config.get('REDIS_QUEUE_HOST', { infer: true }),
       port: config.get('REDIS_QUEUE_PORT', { infer: true }),
       password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
@@ -44,8 +47,8 @@ export class DlqMonitorTask implements OnApplicationShutdown {
 
     // Own connections directly (not via BullModule) to avoid registering a worker at boot.
     this.pairs = Object.values(QUEUE_NAMES).map((name) => ({
-      source: new Queue(name, { connection, prefix }),
-      dlq: new Queue(dlqNameFor(name), { connection, prefix }),
+      source: new Queue(name, { connection, prefix, ...QUEUE_PRODUCER_OPTIONS }),
+      dlq: new Queue(dlqNameFor(name), { connection, prefix, ...QUEUE_PRODUCER_OPTIONS }),
     }));
   }
 

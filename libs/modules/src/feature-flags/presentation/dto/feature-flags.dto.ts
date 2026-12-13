@@ -1,5 +1,4 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsInt,
@@ -9,6 +8,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { KEY_PATTERN } from '../../domain/entities/feature-flag.entity';
 
@@ -21,26 +21,26 @@ export class CreateFeatureFlagDto {
   @Matches(KEY_PATTERN)
   key!: string;
 
-  @ApiPropertyOptional({ description: 'What the flag controls.', nullable: true })
+  @ApiPropertyOptional({ type: String, description: 'What the flag controls.', nullable: true })
   @IsOptional()
   @IsString()
   @MaxLength(500)
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional({ description: 'Master switch. Defaults to false.', default: false })
-  @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   enabled?: boolean;
 
   @ApiPropertyOptional({
+    type: 'integer',
     description:
       'Share of subjects the flag is on for, 0–100. Bucketing is deterministic per subject, so a subject does not flip between requests. Defaults to 100.',
     minimum: 0,
     maximum: 100,
     default: 100,
   })
-  @IsOptional()
-  @Type(() => Number)
+  @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsInt()
   @Min(0)
   @Max(100)
@@ -48,20 +48,19 @@ export class CreateFeatureFlagDto {
 }
 
 export class UpdateFeatureFlagDto {
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
   @MaxLength(500)
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   enabled?: boolean;
 
-  @ApiPropertyOptional({ minimum: 0, maximum: 100 })
-  @IsOptional()
-  @Type(() => Number)
+  @ApiPropertyOptional({ type: 'integer', minimum: 0, maximum: 100 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsInt()
   @Min(0)
   @Max(100)

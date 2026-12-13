@@ -832,7 +832,10 @@ export interface CreateTermDto {
   type: CreateTermDtoType;
   /** Version label, unique per type. */
   version: string;
-  /** Document body. */
+  /**
+   * Document body. Up to 1,000,000 UTF-8 bytes after JSON escaping, excluding the surrounding quotes. The whole request is also subject to the configured HTTP body limit.
+   * @maxLength 1000000
+   */
   content: string;
   /** Publish immediately. An unpublished version cannot be accepted. */
   publish?: boolean;

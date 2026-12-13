@@ -37,28 +37,50 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          ref: ${{ github.sha }}
 
-      - name: Create and push the version tag
+      - name: Ensure the version tag points to this commit
         id: tag
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SHA: ${{ github.sha }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          TAG="v${VERSION}"
-
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "::error::${TAG} already exists — refusing to move an existing release tag."
+          TAG="v$VERSION"
+          REF="refs/tags/$TAG"
+          git check-ref-format "$REF"
+          if [[ $(git rev-parse --verify HEAD) != "$RELEASE_SHA" ]]; then
+            echo "::error::Checked-out commit does not match the release event."
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG"
-          git push origin "$TAG"
+          remote_tag_commit() {
+            local refs
+            refs=$(git ls-remote --exit-code --tags origin "$REF" "$REF^{}") || return $?
+            awk -v ref="$REF" '$2 == ref { direct=$1 } $2 == ref "^{}" { peeled=$1 }
+              END { if (peeled) print peeled; else if (direct) print direct; else exit 1 }' <<< "$refs"
+          }
 
-          # The section for this version only: everything between its heading and the next one.
-          awk '/^## /{ if (seen) exit; seen=1 } seen' CHANGELOG.md > /tmp/release-notes.md
-          gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md
+          if remote_commit=$(remote_tag_commit); then
+            if [[ "$remote_commit" != "$RELEASE_SHA" ]]; then
+              echo "::error::$TAG points to a different commit; refusing to move it."
+              exit 1
+            fi
+            echo "$TAG already points to the intended commit; resuming."
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then
+              echo "::error::Could not verify the remote tag."
+              exit "$status"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$RELEASE_SHA" -m "$TAG"
+            git push origin "$REF:$REF" || true
+            if [[ $(remote_tag_commit) != "$RELEASE_SHA" ]]; then
+              echo "::error::Remote tag is missing or points to a different commit."
+              exit 1
+            fi
+          fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
@@ -67,6 +89,7 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
+      expected_sha: ${{ github.sha }}
     permissions:
       contents: read
       packages: write
@@ -74,3 +97,44 @@ jobs:
       security-events: write
     # No secrets are passed: release.yml only uses GITHUB_TOKEN, which a called workflow already
     # has. `secrets: inherit` would hand it every secret in the repository instead.
+
+  finalize:
+    needs: [tag, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Publish release notes after both images succeed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          ref="refs/tags/$RELEASE_TAG"
+          refs=$(git ls-remote --exit-code --tags origin "$ref" "$ref^{}")
+          target=$(awk -v ref="$ref" '$2 == ref { direct=$1 } $2 == ref "^{}" { peeled=$1 }
+            END { if (peeled) print peeled; else if (direct) print direct; else exit 1 }' <<< "$refs")
+          if [[ "$target" != "$RELEASE_SHA" ]]; then
+            echo "::error::Release tag no longer matches the commit that was built."
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "$RELEASE_TAG already has a release; leaving it unchanged."
+            exit 0
+          fi
+          notes=$(mktemp)
+          trap 'rm -f "$notes"' EXIT
+          version="${RELEASE_TAG#v}"
+          awk -v version="$version" '$1 == "##" { if (seen) exit; seen=($2 == version) } seen' \
+            CHANGELOG.md > "$notes"
+          if [[ ! -s "$notes" ]]; then
+            echo "::error::No changelog section found for $RELEASE_TAG."
+            exit 1
+          fi
+          if ! gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes-file "$notes"; then
+            gh release view "$RELEASE_TAG" >/dev/null
+          fi

@@ -48,6 +48,8 @@ Copy `.env.example` to `.env` and fill in the values.
 | `WS_CONNECTION_LIMIT_PER_IP` | `50`                 | No       | Maximum active WebSocket leases per resolved client IP                                                                                                                       |
 | `WS_SESSION_REVALIDATE_MS`   | `60000`              | No       | Recheck active sessions and renew socket leases; max 5 minutes                                                                                                               |
 
+Queue producers and raw commands have a two-second connection, socket and command timeout. They reconnect in the background but never buffer work for replay while Redis is offline. The worker and scheduler open their command clients eagerly; command errors go to the caller, not to a raw reconnect log. Producer-only options are applied to a copy of the connection settings so blocking workers and QueueEvents keep BullMQ's normal startup and version checks. If graceful close fails or times out during shutdown (including offline OpenAPI export), owned producers fall back to a bounded disconnect.
+
 ## Storage (S3-compatible)
 
 | Variable                               | Default                      | Required             | Description                                                                                                                                                                                                                                                                                                        |
@@ -222,6 +224,8 @@ space left answers `503` with `Retry-After` instead of failing the request with 
 directory must exist and be writable by the api process. Files a crashed process left behind are
 removed, when the next upload arrives, once they are older than twice `UPLOAD_REQUEST_TIMEOUT_MS`;
 that sweep runs only when `UPLOAD_SPOOL_DIR` is set.
+
+For a legal document, `content` can occupy at most 1,000,000 UTF-8 bytes after JSON escaping, excluding the surrounding quotes. The default 1 MiB HTTP limit leaves space for the request envelope. A lower `HTTP_BODY_LIMIT_BYTES` still applies to the entire request and can return HTTP 413 before field validation.
 
 ## Resilience & Idempotency
 

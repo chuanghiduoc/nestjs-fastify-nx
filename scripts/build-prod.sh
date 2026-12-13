@@ -1,227 +1,162 @@
 #!/usr/bin/env bash
-# Build all production Docker images (multi-stage, target=production) and tag
-# them with the same `${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}/<app>:${IMAGE_TAG}`
-# scheme that docker/compose.prod.yml expects, so a local prod-smoke can run
-# directly via:
-#
-#   ./scripts/build-prod.sh
-#   docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
-#
-# IMAGE_REGISTRY / IMAGE_NAMESPACE / IMAGE_TAG are read from .env (sourced
-# below) or from the calling shell. If IMAGE_NAMESPACE is empty a 'local'
-# fallback is used so the script always completes — set it before pushing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Source shared color helpers.
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/security/_lib.sh"
 
-if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-  echo "Usage: ./scripts/build-prod.sh [--help]"
-  echo ""
-  echo "Builds the production app image (api + worker + scheduler, per-service command) and the migration image, then"
-  echo "boots the full stack so /docs, /health, and the worker queues are reachable."
-  echo "Reads IMAGE_REGISTRY / IMAGE_NAMESPACE / IMAGE_TAG from .env or environment."
-  echo ""
-  echo "Auto-detection (after build, before up):"
-  echo "  STORAGE_ENDPOINT      empty / localhost / garage -> bundle local Garage"
-  echo "  MAIL_HOST             empty / localhost / mailpit -> bundle local Mailpit"
-  echo ""
-  echo "Env flags:"
-  echo "  NO_UP=1             Skip the auto-up step (build only)"
-  echo "  IMAGE_NAMESPACE     Required for registry push; defaults to 'local' for smoke"
-  echo ""
-  echo "Security scanning + SBOM/provenance attestations are NOT run here — they"
-  echo "live in CI (.github/workflows/release.yml: Trivy, Cosign, SBOM, provenance)."
-  echo "Local builds stay fast; run scripts/security/*.sh manually for local parity."
-  echo ""
-  echo "Examples:"
-  echo "  ./scripts/build-prod.sh"
-  echo "  NO_UP=1 ./scripts/build-prod.sh             # only build, do not start stack"
-  exit 0
-fi
+usage() {
+  cat <<'USAGE'
+Usage:
+  ./scripts/build-prod.sh [--context NAME]
+  ./scripts/build-prod.sh --boot --context LOCAL_NAME --project nestjs-fastify-nx-smoke-NAME
+
+Default: build and tag images only. No stack is started, stopped or removed.
+--boot starts a fresh Compose smoke project on a local socket with local fixtures.
+It refuses any already-used project name. See docs/deployment.md for real deploys.
+IMAGE_REGISTRY, IMAGE_NAMESPACE and IMAGE_TAG configure image tags.
+NO_UP=1 is still supported and conflicts with --boot.
+USAGE
+}
+
+boot=0
+context=''
+project=''
+while (($#)); do
+  case "$1" in
+    --help|-h) usage; exit 0 ;;
+    --boot) boot=1; shift ;;
+    --context|--project)
+      [[ -n "${2:-}" && "$2" != -* ]] || { sec::err "$1 requires a name"; exit 2; }
+      if [[ "$1" == --context ]]; then context="$2"; else project="$2"; fi
+      shift 2 ;;
+    *) sec::err "Unknown option: $1"; usage >&2; exit 2 ;;
+  esac
+done
+
+docker_cmd=(docker)
+if [[ -n "$context" ]]; then docker_cmd+=(--context "$context"); fi
 
 cd "$(sec::repo_root)"
-
-sec::source_env IMAGE_REGISTRY IMAGE_NAMESPACE IMAGE_TAG STORAGE_ENDPOINT MAIL_HOST \
-  API_PORT GARAGE_PORT MAILPIT_HTTP_PORT COMPOSE_PROJECT_NAME SWARM_STACK_NAME
-sec::source_env PROD_STARTUP_TIMEOUT_SECONDS
-
-IMAGE_REGISTRY="${IMAGE_REGISTRY:-ghcr.io}"
-IMAGE_NAMESPACE="${IMAGE_NAMESPACE:-}"
-IMAGE_TAG="${IMAGE_TAG:-latest}"
-
-if [[ -z "$IMAGE_NAMESPACE" ]]; then
-  sec::warn "IMAGE_NAMESPACE is not set — falling back to 'local' for smoke test."
-  sec::warn "Set IMAGE_NAMESPACE in .env (e.g. IMAGE_NAMESPACE=your-org/your-repo)"
-  sec::warn "before pushing to a registry or running docker/compose.prod.yml."
-  IMAGE_NAMESPACE="local"
+sec::source_env IMAGE_REGISTRY IMAGE_NAMESPACE IMAGE_TAG
+if ((boot)); then
+  [[ "${NO_UP:-0}" != 1 ]] || { sec::err "--boot conflicts with NO_UP=1"; exit 2; }
+  if [[ -z "$context" || ! "$project" =~ ^nestjs-fastify-nx-smoke-[a-z0-9][a-z0-9-]*$ ]]; then
+    sec::err "--boot requires --context and --project nestjs-fastify-nx-smoke-NAME"
+    exit 2
+  fi
+  [[ -z "${DOCKER_HOST:-}" ]] || { sec::err "Unset DOCKER_HOST before using --boot"; exit 2; }
+  endpoint=$("${docker_cmd[@]}" context inspect "$context" --format '{{ (index .Endpoints "docker").Host }}')
+  case "$endpoint" in
+    unix:///*|npipe:////./pipe/*) ;;
+    *) sec::err "Refusing to boot: Docker context does not use a local socket."; exit 2 ;;
+  esac
+  sec::source_env STORAGE_ENDPOINT MAIL_HOST API_PORT GARAGE_PORT MAILPIT_HTTP_PORT PROD_STARTUP_TIMEOUT_SECONDS
+  case "${STORAGE_ENDPOINT:-}" in
+    ''|http://localhost|http://localhost:*|http://127.0.0.1|http://127.0.0.1:*|http://garage:3900) ;;
+    *) sec::err "--boot is local-only; external S3 settings will not be overridden."; exit 2 ;;
+  esac
+  case "${MAIL_HOST:-}" in
+    ''|localhost|127.0.0.1|mailpit) ;;
+    *) sec::err "--boot is local-only; external SMTP settings will not be overridden."; exit 2 ;;
+  esac
+elif [[ -n "$project" ]]; then
+  sec::err "--project requires --boot"
+  exit 2
 fi
 
+ensure_unused_project() {
+  local resource existing name names format
+  local -a list_args
+  for resource in container network volume; do
+    list_args=(ls)
+    format='{{.Name}}'
+    if [[ "$resource" == container ]]; then
+      list_args+=(--all)
+      format='{{.Names}}'
+    fi
+    existing=$("${docker_cmd[@]}" "$resource" "${list_args[@]}" --quiet \
+      --filter "label=com.docker.compose.project=${project}") || return 1
+    if [[ -n "$existing" ]]; then
+      sec::err "Docker project ${project} already has a ${resource}; choose a new project."
+      return 2
+    fi
+    names=$("${docker_cmd[@]}" "$resource" "${list_args[@]}" --format "$format") || return 1
+    while IFS= read -r name; do
+      if [[ "$name" == "$project" || "$name" == "${project}_"* || "$name" == "${project}-"* ]]; then
+        sec::err "Docker project ${project} overlaps an existing ${resource}; choose another."
+        return 2
+      fi
+    done <<< "$names"
+  done
+}
+
+if ((boot)); then ensure_unused_project; fi
+IMAGE_REGISTRY="${IMAGE_REGISTRY:-ghcr.io}"
+IMAGE_NAMESPACE="${IMAGE_NAMESPACE:-local}"
+IMAGE_TAG="${IMAGE_TAG:-latest}"
+if ((boot)); then IMAGE_TAG="$project"; fi
 export IMAGE_REGISTRY IMAGE_NAMESPACE IMAGE_TAG
-PREFIX="${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}"
-
-sec::log "Building production images under ${PREFIX}/*:${IMAGE_TAG}"
-
-# SBOM + provenance attestations are produced by CI (release.yml) on the pushed
-# image, not here — local builds only `--load` into the daemon for smoke tests,
-# where attestations add minutes (syft filesystem indexing) for no benefit.
-# buildx still emits a default (min) provenance manifest unless told otherwise,
-# so disable default attestations explicitly — they double the export phase.
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+prefix="${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}"
 
-
-# api/worker/scheduler/migration all share a single Dockerfile so BuildKit
-# receives one Bake graph, so the shared workspace/build stage executes once.
-docker buildx bake -f docker-bake.hcl production --load
-
-echo ""
-sec::ok "All production images built:"
-printf '  %-14s %10s\n' 'service' 'size'
-printf '  %-14s %10s\n' '-------' '----'
+sec::log "Building production images under ${prefix}/*:${IMAGE_TAG}"
+"${docker_cmd[@]}" buildx bake -f docker-bake.hcl production --load
+printf '  %-14s %10s\n' service size
 for svc in app migration; do
-  image="${PREFIX}/${svc}:${IMAGE_TAG}"
-  size_bytes=$(docker image inspect "$image" --format '{{.Size}}')
-  size_mb=$(awk -v b="$size_bytes" 'BEGIN { printf "%.0f", b / 1024 / 1024 }')
-  printf '  %-14s %7s MB\n' "$svc" "$size_mb"
+  bytes=$("${docker_cmd[@]}" image inspect "${prefix}/${svc}:${IMAGE_TAG}" --format '{{.Size}}')
+  printf '  %-14s %7s MB\n' "$svc" "$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1024 / 1024 }')"
 done
 
-# compose.prod.yml pins each service to an immutable ref via ${*_IMAGE:?...} so a real deploy can
-# never boot a floating tag. Those refs are exactly what this script just built, so export them —
-# without this the boot below dies on "MIGRATION_IMAGE is missing a value" no matter how complete
-# the operator's .env is.
-export APP_IMAGE="${PREFIX}/app:${IMAGE_TAG}"
-export MIGRATION_IMAGE="${PREFIX}/migration:${IMAGE_TAG}"
-
-# Image vulnerability scanning is the CI gate's job (release.yml runs Trivy per
-# app and uploads SARIF to GitHub Security). Run ./scripts/security/scan-images.sh
-# manually if you need a local pre-push check.
-
-COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-nestjs-fastify-nx}"
-
-if [[ "${NO_UP:-0}" = "1" ]]; then
-  echo ""
-  sec::ok "Build complete. NO_UP=1 — skipping auto-boot."
-  # The image refs live only in this process, and compose.prod.yml requires them, so the printed
-  # command carries them inline — copying a bare `docker compose up` would fail on the first ${*_IMAGE:?}.
-  sec::ok "Bring the stack up manually:"
-  echo "    APP_IMAGE=${APP_IMAGE} MIGRATION_IMAGE=${MIGRATION_IMAGE} \\"
-  echo "    docker compose -p \"${COMPOSE_PROJECT}\" --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d"
+if ((!boot)); then
+  sec::ok "Build complete. No stack started or stopped."
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Tear down anything we may have left running before booting the fresh stack.
-# Covers: previous compose run, previous swarm-local-test deploy, dev stack.
-# Volumes are kept by default so iterative builds preserve user/queue data.
-# ---------------------------------------------------------------------------
-echo ""
-sec::log "Tearing down any previous local stack"
-
-# 1. Swarm leftover (swarm-local-test.sh uses SWARM_STACK_NAME, default `app`).
-SWARM_STACK_NAME="${SWARM_STACK_NAME:-app}"
-if docker stack ls --format '{{.Name}}' 2>/dev/null | grep -Fxq "$SWARM_STACK_NAME"; then
-  docker stack rm "$SWARM_STACK_NAME" >/dev/null 2>&1 || true
-  # Swarm removal is async — wait a beat for services to fully unwind so the
-  # compose up below doesn't race on overlapping networks.
-  sleep 5
-fi
-
-# 2. Compose stacks (dev + prod overlays). `down --remove-orphans` clears
-#    services from previous overlay combos. Volumes preserved.
-for OVERLAY in docker/compose.dev.yml docker/compose.prod.yml; do
-  docker compose -p "$COMPOSE_PROJECT" \
-    -f docker/compose.yml \
-    -f "$OVERLAY" \
-    down --remove-orphans >/dev/null 2>&1 || true
-done
-
-# ---------------------------------------------------------------------------
-# Detect whether the operator has wired external S3 / SMTP. If not, fold in
-# the swarm-local-test overlay which bundles Garage + Mailpit + valid prod-env
-# overrides so the strict NODE_ENV=production validator passes.
-# ---------------------------------------------------------------------------
-echo ""
-sec::log "Preparing prod stack"
-
-# Resolve the relevant env keys without unsetting them — read fresh from the
-# loaded .env, fall back to current shell, ignore everything else.
-STORAGE_HINT="${STORAGE_ENDPOINT:-}"
-MAIL_HINT="${MAIL_HOST:-}"
-
-case "${STORAGE_HINT}" in
-  ''|*localhost*|*127.0.0.1*|*garage*) USE_LOCAL_S3=1 ;;
-  *)                                   USE_LOCAL_S3=0 ;;
-esac
-
-case "${MAIL_HINT}" in
-  ''|localhost|mailpit) USE_LOCAL_SMTP=1 ;;
-  *)                    USE_LOCAL_SMTP=0 ;;
-esac
-
-COMPOSE_FILES=(-f docker/compose.yml -f docker/compose.prod.yml)
-if [[ $USE_LOCAL_S3 -eq 1 ]] || [[ $USE_LOCAL_SMTP -eq 1 ]]; then
-  COMPOSE_FILES+=(-f docker/compose.swarm-local-test.yml)
-  if [[ $USE_LOCAL_S3 -eq 1 ]]; then
-    sec::log "STORAGE_ENDPOINT not set to external S3 -> bundling Garage"
+ensure_unused_project
+random_db_password() {
+  local password
+  password=$(od -An -N24 -tx1 /dev/urandom | tr -d '[:space:]')
+  if [[ ! "$password" =~ ^[0-9a-f]{48}$ ]]; then
+    sec::err "Could not generate isolated PostgreSQL credentials."
+    return 1
   fi
-  if [[ $USE_LOCAL_SMTP -eq 1 ]]; then
-    sec::log "MAIL_HOST not set to external SMTP -> bundling Mailpit"
-  fi
-else
-  sec::log "External S3 + SMTP detected — bundled Garage / Mailpit skipped"
-fi
+  printf '%s' "$password"
+}
 
-echo ""
-sec::log "Booting prod stack"
-if ! docker compose -p "$COMPOSE_PROJECT" --env-file .env "${COMPOSE_FILES[@]}" \
-  up -d --remove-orphans --wait --wait-timeout "${PROD_STARTUP_TIMEOUT_SECONDS:-120}"; then
-  sec::err "Production stack did not become healthy"
-  # Postgres applies POSTGRES_PASSWORD only when it initialises an empty data directory. A volume
-  # left from an earlier run — the dev stack shares this project name, so it shares this volume —
-  # keeps the credentials it was created with, and the only symptom is migration retrying P1000.
-  if docker volume inspect "${COMPOSE_PROJECT}_postgres_data" >/dev/null 2>&1; then
-    sec::warn "If the migration logs below show P1000 (authentication failed): the existing"
-    sec::warn "${COMPOSE_PROJECT}_postgres_data volume was initialised with different credentials."
-    sec::warn "Postgres ignores POSTGRES_PASSWORD once its data directory exists. Wipe it with"
-    sec::warn "    ./scripts/teardown.sh --prod --delete-volumes"
-    sec::warn "or restore the credentials that volume was created with."
-  fi
-  docker compose -p "$COMPOSE_PROJECT" --env-file .env "${COMPOSE_FILES[@]}" ps -a || true
-  docker compose -p "$COMPOSE_PROJECT" --env-file .env "${COMPOSE_FILES[@]}" logs \
-    --tail=100 api worker scheduler migration garage-init || true
+POSTGRES_ADMIN_PASSWORD=$(random_db_password)
+API_DB_PASSWORD=$(random_db_password)
+WORKER_DB_PASSWORD=$(random_db_password)
+SCHEDULER_DB_PASSWORD=$(random_db_password)
+export POSTGRES_ADMIN_PASSWORD API_DB_PASSWORD WORKER_DB_PASSWORD SCHEDULER_DB_PASSWORD
+export POSTGRES_DB=nestjs_smoke POSTGRES_ADMIN_USER=smoke_admin
+export API_DB_USER=smoke_api WORKER_DB_USER=smoke_worker SCHEDULER_DB_USER=smoke_scheduler
+export APP_IMAGE="${prefix}/app:${IMAGE_TAG}" MIGRATION_IMAGE="${prefix}/migration:${IMAGE_TAG}"
+export API_BIND_HOST=127.0.0.1
+compose=("${docker_cmd[@]}" compose -p "$project" --env-file .env
+  -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.swarm-local-test.yml
+  -f docker/compose.prod-smoke-db.yml)
+
+sec::log "Booting local smoke project ${project}"
+if ! "${compose[@]}" up -d --no-recreate --wait --wait-timeout "${PROD_STARTUP_TIMEOUT_SECONDS:-120}"; then
+  sec::err "Local smoke project did not become healthy."
+  "${compose[@]}" ps -a || true
+  "${compose[@]}" logs --tail=100 api worker scheduler migration garage-init || true
   exit 1
 fi
 
-API_BASE="http://127.0.0.1:${API_PORT:-3000}"
-LIVE_CODE=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' \
-  "${API_BASE}/api/v1/health/live" || true)
-READY_CODE=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' \
-  "${API_BASE}/api/v1/health/ready" || true)
-DOCS_CODE=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' \
-  "${API_BASE}/docs-json" || true)
-if [[ "$LIVE_CODE" != "200" || "$READY_CODE" != "200" || "$DOCS_CODE" != "404" ]]; then
-  sec::err "Production smoke failed (live=${LIVE_CODE}, ready=${READY_CODE}, docs=${DOCS_CODE})"
-  docker compose -p "$COMPOSE_PROJECT" --env-file .env "${COMPOSE_FILES[@]}" logs \
-    --tail=100 api worker scheduler migration || true
+api="http://127.0.0.1:${API_PORT:-3000}"
+live=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' "$api/api/v1/health/live" || true)
+ready=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' "$api/api/v1/health/ready" || true)
+docs=$(curl -sS -o /dev/null --max-time 10 -w '%{http_code}' "$api/docs-json" || true)
+if [[ "$live" != 200 || "$ready" != 200 || "$docs" != 404 ]]; then
+  sec::err "Smoke failed (live=${live}, ready=${ready}, docs=${docs})."
+  "${compose[@]}" logs --tail=100 api worker scheduler migration || true
   exit 1
 fi
-sec::ok "Production smoke passed (live=200, ready=200, docs hidden=404)"
 
-echo ""
-sec::ok "Stack up. Useful endpoints:"
-echo "    API root:    http://localhost:${API_PORT:-3000}/api/v1"
-echo "    Healthcheck: http://localhost:${API_PORT:-3000}/api/v1/health"
-echo "    OpenAPI:     http://localhost:${API_PORT:-3000}/docs-json  (gated by NODE_ENV — prod hides it)"
-echo "    Bull Board:  http://localhost:${API_PORT:-3000}/api/admin/queues"
-if [[ $USE_LOCAL_S3 -eq 1 ]]; then
-  echo "    Garage S3:   http://localhost:${GARAGE_PORT:-9000}"
-fi
-if [[ $USE_LOCAL_SMTP -eq 1 ]]; then
-  echo "    Mailpit UI:  http://localhost:${MAILPIT_HTTP_PORT:-8025}"
-fi
-echo ""
-sec::ok "Tear down:  ./scripts/teardown.sh --prod"
-sec::ok "Done."
+sec::ok "Local smoke passed: ${api}/api/v1/health."
+sec::log "To stop only this smoke project later:"
+printf '    APP_IMAGE=%q MIGRATION_IMAGE=%q ' "$APP_IMAGE" "$MIGRATION_IMAGE"
+printf '%q ' "${compose[@]}"
+printf 'down\n'

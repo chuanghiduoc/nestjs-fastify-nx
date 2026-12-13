@@ -305,20 +305,101 @@ describe('ConfirmUploadHandler — concurrency and recovery', () => {
 });
 
 describe('ConfirmUploadHandler — finalize failure', () => {
-  it('rolls the FINALIZING row back and never queues verification', async () => {
+  it('keeps the FINALIZING reservation when a failed copy cannot be confirmed', async () => {
     const { handler, storage, files, verification } = build();
-    storage.head.mockResolvedValue(validMeta());
+    storage.head.mockResolvedValueOnce(validMeta()).mockResolvedValue(null);
     storage.finalize.mockRejectedValue(new Error('s3 down'));
 
     // Infrastructure faults stay generic 5xx errors, not client-correctable domain failures.
     const error = await handler.execute(command()).catch((e: unknown) => e);
     expect(isDomainException(error)).toBe(false);
 
-    expect(files.deleteIfStatus).toHaveBeenCalledWith(
-      expect.any(String),
-      STORED_FILE_STATUS.FINALIZING,
-    );
+    const reservedKey = files.create.mock.calls[0][0].key;
+    expect(storage.head).toHaveBeenLastCalledWith(reservedKey, 'uploads');
+    expect(files.deleteIfStatus).not.toHaveBeenCalled();
+    expect(files.transition).not.toHaveBeenCalled();
     expect(verification.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('recovers a committed copy when its response is lost without creating a new key or bypassing scanning', async () => {
+    const { handler, storage, files, verification } = build({ malwareScanEnabled: true });
+    storage.head
+      .mockResolvedValueOnce(validMeta())
+      .mockResolvedValueOnce(validMeta({ etag: 'destination-etag' }));
+    storage.finalize.mockRejectedValueOnce(new Error('copy response timed out'));
+
+    const result = await handler.execute(command());
+
+    expect(files.create).toHaveBeenCalledOnce();
+    expect(files.deleteIfStatus).not.toHaveBeenCalled();
+    expect(storage.head).toHaveBeenLastCalledWith(result.key, 'uploads');
+    expect(files.transition).toHaveBeenCalledWith(result.id, 'FINALIZING', 'VERIFYING');
+    expect(verification.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ key: result.key }),
+    );
+    expect(result).toMatchObject({ status: 'VERIFYING' });
+    expect(result.url).toBeUndefined();
+  });
+
+  it('preserves the reservation after a copy error if checking the destination also fails', async () => {
+    const { handler, storage, files } = build();
+    storage.head
+      .mockResolvedValueOnce(validMeta())
+      .mockRejectedValueOnce(new Error('HEAD timed out'));
+    storage.finalize.mockRejectedValueOnce(new Error('copy timed out'));
+
+    await expect(handler.execute(command())).rejects.toThrow('Failed to finalize upload');
+
+    expect(files.deleteIfStatus).not.toHaveBeenCalled();
+    expect(files.transition).not.toHaveBeenCalled();
+  });
+
+  it('does not publish a destination with unexpected metadata', async () => {
+    const { handler, storage, files, verification } = build();
+    files.findBySourceKey.mockResolvedValue(existingRecord({ status: 'FINALIZING' }));
+    storage.head.mockResolvedValueOnce(validMeta({ size: 1 }));
+
+    await expect(handler.execute(command())).rejects.toThrow('Failed to finalize upload');
+
+    expect(storage.finalize).not.toHaveBeenCalled();
+    expect(files.transition).not.toHaveBeenCalled();
+    expect(verification.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('retries an uncommitted copy with the same reserved key and expected ETag', async () => {
+    const { handler, storage, files } = build({ malwareScanEnabled: true });
+    const reserved = existingRecord({ status: 'FINALIZING' });
+    files.findBySourceKey.mockResolvedValue(reserved);
+    storage.head.mockResolvedValueOnce(null).mockResolvedValueOnce(validMeta());
+
+    await expect(handler.execute(command())).resolves.toMatchObject({
+      key: reserved.key,
+      status: 'VERIFYING',
+    });
+
+    expect(files.create).not.toHaveBeenCalled();
+    expect(files.transition).toHaveBeenNthCalledWith(1, reserved.id, 'FINALIZING', 'FINALIZING');
+    expect(storage.finalize).toHaveBeenCalledWith(
+      SOURCE_KEY,
+      reserved.key,
+      reserved.etag,
+      reserved.bucket,
+    );
+    expect(files.transition).toHaveBeenNthCalledWith(2, reserved.id, 'FINALIZING', 'VERIFYING');
+  });
+
+  it('does not copy a different staged version when retrying a reservation', async () => {
+    const { handler, storage, files } = build();
+    files.findBySourceKey.mockResolvedValue(existingRecord({ status: 'FINALIZING' }));
+    storage.head.mockResolvedValueOnce(null).mockResolvedValueOnce(validMeta({ etag: 'new-etag' }));
+
+    await expect(handler.execute(command())).rejects.toMatchObject({
+      kind: 'conflict',
+      permanent: false,
+    });
+
+    expect(storage.finalize).not.toHaveBeenCalled();
+    expect(files.transition).not.toHaveBeenCalled();
   });
 
   it('fails without queueing when the row vanished before the VERIFYING transition', async () => {

@@ -10,14 +10,25 @@ import {
 } from 'better-auth/api';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { bearer, openAPI, organization } from 'better-auth/plugins';
-import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import { isOwnerRetainedViolation, type PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
 import { resolveRequestLocale, translateOrFallback } from '@nestjs-fastify-nx/infra/i18n';
 import type { AuthSessionPolicy } from './auth-session-policy';
 import { usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { assertMemberRolesDefined } from './member-role-guard';
-import { assertOwnershipTransferred, releaseMemberships } from './organization-ownership';
+import {
+  createAuthMutationTransactions,
+  hasDeletionToken,
+  authMutation,
+  commitDeletionProtocolOutcome,
+} from './auth-mutation-transaction';
+import {
+  assertOwnershipTransferred,
+  ownershipNotTransferred,
+  ownershipNotTransferredResponse,
+  releaseMemberships,
+} from './organization-ownership';
 import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
   EMAIL_TEMPLATES,
@@ -87,12 +98,19 @@ export function buildSocialProviders(): NonNullable<BetterAuthOptions['socialPro
   return providers;
 }
 
+function readObjectProperty(input: unknown, key: string): unknown {
+  if (typeof input !== 'object' || input === null) return undefined;
+  return (input as Record<string, unknown>)[key];
+}
+
 export function createBetterAuth(
-  prisma: PrismaClient,
+  rootPrisma: PrismaClient,
   mail: AuthMailDispatcher,
   i18n: I18nService,
   sessionPolicy: AuthSessionPolicy,
 ) {
+  const mutation = createAuthMutationTransactions(rootPrisma);
+  const prisma = mutation.client;
   const secret = process.env['BETTER_AUTH_SECRET'];
   const baseURL = process.env['BETTER_AUTH_URL'];
   const frontendBase = resolveFrontendBase();
@@ -130,7 +148,7 @@ export function createBetterAuth(
     }
   };
 
-  return betterAuth({
+  const auth = betterAuth({
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         enforcePasswordChangeRevocation(ctx.path, ctx.body as Record<string, unknown> | undefined);
@@ -354,6 +372,57 @@ export function createBetterAuth(
       }),
     ],
   });
+
+  function wrap<Endpoint extends (...args: never[]) => Promise<unknown>>(
+    endpoint: Endpoint,
+    needsTransaction: (input: unknown) => boolean,
+    useDeletionProtocol = false,
+  ): Endpoint {
+    return new Proxy(endpoint, {
+      apply(target, thisArg: unknown, argumentsList: unknown[]) {
+        const [input] = argumentsList;
+        const work = () => Reflect.apply(target, thisArg, argumentsList) as Promise<unknown>;
+        if (!needsTransaction(input)) return work();
+        return mutation
+          .run(work, useDeletionProtocol ? commitDeletionProtocolOutcome : undefined)
+          .catch((err: unknown) => {
+            if (!isOwnerRetainedViolation(err)) throw err;
+            if (readObjectProperty(input, 'asResponse') === true) {
+              return ownershipNotTransferredResponse();
+            }
+            throw ownershipNotTransferred();
+          });
+      },
+    });
+  }
+
+  const transactionalAuth: typeof auth = {
+    ...auth,
+    api: {
+      ...auth.api,
+      acceptInvitation: wrap(auth.api.acceptInvitation, () => true),
+      deleteUser: wrap(
+        auth.api.deleteUser,
+        (input) => hasDeletionToken(readObjectProperty(input, 'body')),
+        true,
+      ),
+      deleteUserCallback: wrap(auth.api.deleteUserCallback, () => true, true),
+    },
+    async handler(request: Request) {
+      const kind = await authMutation(request);
+      if (!kind) return auth.handler(request);
+      try {
+        return await mutation.run(
+          () => auth.handler(request),
+          kind === 'deletion' ? commitDeletionProtocolOutcome : undefined,
+        );
+      } catch (err) {
+        if (isOwnerRetainedViolation(err)) return ownershipNotTransferredResponse();
+        throw err;
+      }
+    },
+  };
+  return transactionalAuth;
 }
 
 export type BetterAuthInstance = ReturnType<typeof createBetterAuth>;

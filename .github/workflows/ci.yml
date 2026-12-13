@@ -263,19 +263,25 @@ jobs:
 
       - name: Worker functional — welcome email delivered via mailpit
         run: |
-          email="worker-smoke-$(date +%s)@smoke.test"
+          set -o pipefail
+          email="worker-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(date +%s)@smoke.test"
           pass="password""1234"
           curl -sf -m 10 -X POST http://127.0.0.1:3000/api/auth/sign-up/email \
             -H 'content-type: application/json' \
             -d "{\"email\":\"${email}\",\"password\":\"${pass}\",\"name\":\"WorkerSmoke\"}" >/dev/null \
             || { echo "sign-up failed"; exit 1; }
           for _ in $(seq 1 30); do
-            total=$(curl -sf -m 5 http://127.0.0.1:8025/api/v1/messages | jq -r '.total // 0')
-            echo "mailpit messages: ${total}"
-            [ "${total}" -ge 1 ] && { echo "worker consumed job → email delivered"; exit 0; }
+            if curl -sf -m 5 http://127.0.0.1:8025/api/v1/messages |
+              jq -e --arg email "$email" --arg subject 'Welcome to the platform!' '
+                any(.messages[]?; .Subject == $subject and any(.To[]?; .Address == $email))
+              ' >/dev/null; then
+              echo "welcome email delivered to the smoke recipient"
+              exit 0
+            fi
             sleep 2
           done
-          echo "no welcome email in mailpit within 60s — worker/outbox chain broken"; exit 1
+          echo "no welcome email for the smoke recipient after 30 checks - verify worker/outbox delivery"
+          exit 1
 
       - name: Scheduler functional — heartbeat cron + startup
         run: |

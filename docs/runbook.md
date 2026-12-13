@@ -466,6 +466,8 @@ leader-gated; quantile queries across replicas are fine.
 
 **Mitigation in code:** presign writes staging under `uploads/`. Confirm creates a `stored_files` row before copying the exact ETag-checked version to a fresh `files/` key; with `MALWARE_SCANNER_ENABLED=true` the row advances to `VERIFYING` and a verification job is durably enqueued, while the default `false` verifies magic bytes inline and returns `READY`. Retrying after a lost response recovers the same database record and final object. `StoredFileCleanupTask` claims stale/rejected rows with optimistic concurrency before deleting S3 data, and removes committed files whose user no longer exists. Abandoned staging remains bounded by the lifecycle rule below.
 
+A copy timeout does not prove that the write failed. Keep the reserved row even when the destination cannot be checked: the lifecycle rule does not cover `files/`. A retry checks the reserved object's size and content type (its ETag can change under encryption). If missing, it refreshes the reservation and repeats the conditional copy to the same key only for the original staging ETag. Stale cleanup leaves soft-deleted pending files for the retention purge, while rejected files still follow quarantine cleanup.
+
 **Required bucket lifecycle rule (apply at infra time, NOT in code):**
 
 ```json

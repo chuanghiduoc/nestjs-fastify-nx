@@ -1,0 +1,29 @@
+services:
+  migration:
+    environment:
+      DATABASE_URL: &migration-dsn postgresql://${POSTGRES_ADMIN_USER}:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_DIRECT_URL: *migration-dsn
+      DATABASE_REPLICA_URL: ''
+      DB_PASSWORD_FILE: ''
+      RUN_SEED: 'false'
+
+  api:
+    environment:
+      DATABASE_URL: &api-dsn postgresql://${API_DB_USER}:${API_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_DIRECT_URL: *api-dsn
+      DATABASE_REPLICA_URL: ''
+      DB_PASSWORD_FILE: ''
+
+  worker:
+    environment:
+      DATABASE_URL: &worker-dsn postgresql://${WORKER_DB_USER}:${WORKER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_DIRECT_URL: *worker-dsn
+      DATABASE_REPLICA_URL: ''
+      DB_PASSWORD_FILE: ''
+
+  scheduler:
+    environment:
+      DATABASE_URL: &scheduler-dsn postgresql://${SCHEDULER_DB_USER}:${SCHEDULER_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_DIRECT_URL: *scheduler-dsn
+      DATABASE_REPLICA_URL: ''
+      DB_PASSWORD_FILE: ''

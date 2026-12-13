@@ -1,4 +1,9 @@
-export { RedisQueueModule, REDIS_QUEUE_CLIENT } from './lib/redis-queue.module';
+export {
+  RedisQueueModule,
+  RedisQueueCommandsModule,
+  REDIS_QUEUE_CLIENT,
+} from './lib/redis-queue.module';
+export { QUEUE_COMMAND_OPTIONS, QUEUE_PRODUCER_OPTIONS } from './lib/queue-connection';
 export { DeadLetterModule, dlqNameFor } from './lib/dead-letter.module';
 export {
   createDeadLetterRouterClass,

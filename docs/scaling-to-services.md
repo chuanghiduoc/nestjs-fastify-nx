@@ -123,5 +123,5 @@ it means:
 - [ ] Its listeners parse payloads (`safeParse`) instead of casting
 - [ ] Health probes split correctly: only core serving deps on `/health/ready`
 - [ ] New `scope:*` tag added to `eslint.config.mjs`, boundary test green
-- [ ] Prod image boots (`./scripts/build-prod.sh`) — the pruned `package.json` is where extraction
+- [ ] Prod image boots ([opt-in local smoke test](deployment.md)) — the pruned `package.json` is where extraction
       failures surface first

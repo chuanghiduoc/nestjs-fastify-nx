@@ -36,6 +36,7 @@ export const VALIDATOR_CODES: Readonly<Record<string, keyof typeof I18N_KEYS.val
 
   minLength: 'too_short',
   maxLength: 'too_long',
+  maxTermContentJsonBytes: 'too_long',
   length: 'wrong_length',
   arrayMinSize: 'too_short',
   arrayMaxSize: 'too_long',

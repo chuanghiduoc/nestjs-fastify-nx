@@ -1,7 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
-import { RedisLeaderLease } from '@nestjs-fastify-nx/infra/redis';
+import { QUEUE_COMMAND_OPTIONS, RedisLeaderLease } from '@nestjs-fastify-nx/infra/redis';
 import Redis from 'ioredis';
 import type { EnvConfig } from '../../config/env.validation';
 
@@ -25,9 +24,7 @@ export class MetricsLeaderService implements OnModuleInit, OnModuleDestroy {
       host: config.get('REDIS_QUEUE_HOST', { infer: true }),
       port: config.get('REDIS_QUEUE_PORT', { infer: true }),
       password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
-      lazyConnect: true,
-      maxRetriesPerRequest: 1,
-      retryStrategy: redisReconnectStrategy,
+      ...QUEUE_COMMAND_OPTIONS,
     });
     // Surfaced as leader=false on the next failed tick — never crash the process on a Redis blip.
     this.redis.on('error', () => undefined);
