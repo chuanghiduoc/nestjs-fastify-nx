@@ -6,11 +6,21 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 export const OWNERSHIP_NOT_TRANSFERRED_MESSAGE =
   'Transfer ownership of every organization that still has other members before deleting this account';
 
-function ownershipNotTransferred(): APIError {
+export function ownershipNotTransferred(): APIError {
   return new APIError('CONFLICT', {
     code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
     message: OWNERSHIP_NOT_TRANSFERRED_MESSAGE,
   });
+}
+
+export function ownershipNotTransferredResponse(): Response {
+  return Response.json(
+    {
+      code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
+      message: OWNERSHIP_NOT_TRANSFERRED_MESSAGE,
+    },
+    { status: 409 },
+  );
 }
 
 export async function releaseMemberships(prisma: PrismaClient, userId: string): Promise<void> {

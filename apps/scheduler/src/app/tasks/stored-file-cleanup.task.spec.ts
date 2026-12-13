@@ -81,6 +81,47 @@ describe('StoredFileCleanupTask', () => {
       expect(prisma.db.storedFile.delete).not.toHaveBeenCalled();
     });
 
+    it('excludes soft-deleted pending rows from stale scans and rechecks at claim, but still cleans rejected files', async () => {
+      const rejected = makeCandidate({ status: 'REJECTED' });
+      const pending = makeCandidate({ status: 'FINALIZING' });
+      const queryRaw = vi
+        .fn()
+        .mockResolvedValueOnce([rejected])
+        .mockResolvedValueOnce([pending])
+        .mockResolvedValueOnce([]);
+      const { task, prisma } = buildTask({ queryRaw });
+
+      await task.cleanup();
+
+      const selectModes = queryRaw.mock.calls.map(([sql, status, _cutoff, includeSoftDeleted]) => ({
+        filtersDeleted: (sql as TemplateStringsArray).join(' ').includes('OR "deletedAt" IS NULL'),
+        status,
+        includeSoftDeleted,
+      }));
+      expect(selectModes).toEqual([
+        { filtersDeleted: true, status: 'REJECTED', includeSoftDeleted: true },
+        { filtersDeleted: true, status: 'FINALIZING', includeSoftDeleted: false },
+        { filtersDeleted: true, status: 'VERIFYING', includeSoftDeleted: false },
+      ]);
+      expect(prisma.db.storedFile.updateMany).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          where: { id: rejected.id, status: 'REJECTED', updatedAt: rejected.updatedAt },
+        }),
+      );
+      expect(prisma.db.storedFile.updateMany).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: {
+            id: pending.id,
+            status: 'FINALIZING',
+            updatedAt: pending.updatedAt,
+            deletedAt: null,
+          },
+        }),
+      );
+    });
+
     it('does nothing on a follower replica', async () => {
       const { task, prisma } = buildTask({ leader: false });
 

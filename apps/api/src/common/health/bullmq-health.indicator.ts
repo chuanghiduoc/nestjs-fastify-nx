@@ -3,7 +3,12 @@ import type { HealthIndicatorResult } from '@nestjs/terminus';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
-import { redisReconnectStrategy, withTimeout } from '@nestjs-fastify-nx/shared';
+import {
+  closeQueueQuietly,
+  QUEUE_COMMAND_OPTIONS,
+  QUEUE_PRODUCER_OPTIONS,
+} from '@nestjs-fastify-nx/infra/redis';
+import { withTimeout } from '@nestjs-fastify-nx/shared';
 import type { EnvConfig } from '../../config/env.validation';
 import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
 
@@ -26,17 +31,8 @@ export class BullMqHealthIndicator implements OnModuleDestroy {
     const password: string | undefined = config.get('REDIS_QUEUE_PASSWORD', { infer: true });
 
     this.queue = new Queue(QUEUE_NAMES.EMAIL_NOTIFICATION, {
-      connection: {
-        host,
-        port,
-        password,
-        maxRetriesPerRequest: 1,
-        connectTimeout: PROBE_TIMEOUT_MS,
-        // A number, not null: null makes ioredis give up reconnecting for good, so one Redis blip
-        // would leave this probe reporting down forever. The timeouts above bound each probe call.
-        retryStrategy: redisReconnectStrategy,
-        lazyConnect: true,
-      },
+      ...QUEUE_PRODUCER_OPTIONS,
+      connection: { host, port, password, ...QUEUE_COMMAND_OPTIONS },
       prefix: config.get('REDIS_QUEUE_PREFIX', { infer: true }),
     });
 
@@ -44,7 +40,7 @@ export class BullMqHealthIndicator implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.queue.close();
+    await closeQueueQuietly(this.queue);
   }
 
   async isHealthy(key: string): Promise<HealthIndicatorResult> {

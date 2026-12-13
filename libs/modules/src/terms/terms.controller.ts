@@ -106,7 +106,7 @@ export class TermsController {
       'Versions are immutable once created — publish a new version rather than editing a published one.',
   })
   @ApiCreatedResponse({ type: TermResponseDto, description: 'Version created.' })
-  @ApiCommonErrors({ validation: true, conflict: true })
+  @ApiCommonErrors({ validation: true, conflict: true, payloadTooLarge: true })
   create(@Body() dto: CreateTermDto): Promise<TermDto> {
     return this.commandBus.execute(
       new CreateTermCommand({

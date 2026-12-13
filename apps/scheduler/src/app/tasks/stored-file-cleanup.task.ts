@@ -79,6 +79,9 @@ export class StoredFileCleanupTask {
       ];
 
       for (const [label, status, cutoff] of scans) {
+        // User-deleted pending files belong to the retention purge, not stale upload recovery.
+        // Actually rejected files (e.g. malware) still follow the quarantine cleanup policy.
+        const includeSoftDeleted = status === STORED_FILE_STATUS.REJECTED;
         await this.processCandidates(
           label,
           () =>
@@ -86,8 +89,10 @@ export class StoredFileCleanupTask {
             SELECT id, key, bucket, status, "updatedAt"
               FROM stored_files
              WHERE status = ${status} AND "updatedAt" < ${cutoff}
+               AND (${includeSoftDeleted} OR "deletedAt" IS NULL)
              ORDER BY "updatedAt"
              LIMIT ${this.batchSize}`,
+          !includeSoftDeleted,
         );
       }
     } finally {
@@ -195,6 +200,7 @@ export class StoredFileCleanupTask {
   private async processCandidates(
     label: string,
     fetchCandidates: () => Promise<CleanupCandidate[]>,
+    preserveSoftDeleted = false,
   ): Promise<void> {
     let candidates: CleanupCandidate[];
     try {
@@ -207,7 +213,7 @@ export class StoredFileCleanupTask {
     let deleted = 0;
     for (const candidate of candidates) {
       try {
-        if (await this.reclaimCandidate(candidate)) deleted++;
+        if (await this.reclaimCandidate(candidate, preserveSoftDeleted)) deleted++;
       } catch (err) {
         this.logger.error(
           { err, scan: label, fileId: candidate.id, key: candidate.key },
@@ -219,7 +225,10 @@ export class StoredFileCleanupTask {
     if (deleted > 0) this.logger.log(`Deleted ${deleted} ${label} stored file(s)`);
   }
 
-  private async reclaimCandidate(candidate: CleanupCandidate): Promise<boolean> {
+  private async reclaimCandidate(
+    candidate: CleanupCandidate,
+    preserveSoftDeleted: boolean,
+  ): Promise<boolean> {
     if (isUnverified(candidate.status) && !(await this.confirmUnverifiedObject(candidate))) {
       return false;
     }
@@ -229,6 +238,7 @@ export class StoredFileCleanupTask {
         id: candidate.id,
         status: candidate.status,
         updatedAt: candidate.updatedAt,
+        ...(preserveSoftDeleted ? { deletedAt: null } : {}),
       },
       data: {
         status: STORED_FILE_STATUS.REJECTED,

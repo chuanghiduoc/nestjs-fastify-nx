@@ -66,7 +66,7 @@ export const getUpload = () => {
     return customAxiosInstance<StoredFileDto>({ url: `/api/v1/upload/${id}`, method: 'GET' });
   };
   /**
-   * Marks the file deleted and hides it from every read immediately. The object stays in storage until the scheduler purges it after STORED_FILE_PURGE_AFTER_DAYS, so a mistaken delete is recoverable until then. Repeating the call on an already-deleted file is a no-op.
+   * Marks the file deleted and hides it from every read immediately. The retention purge reclaims it after STORED_FILE_PURGE_AFTER_DAYS. Files rejected by verification or orphaned by deletion of the owning user or organization follow their separate cleanup policies. Repeating the call on an already-deleted file is a no-op.
    * @summary Soft-delete an uploaded file.
    */
   const uploadDeleteFile = (id: string) => {

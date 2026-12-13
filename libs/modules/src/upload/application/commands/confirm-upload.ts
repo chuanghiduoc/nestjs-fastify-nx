@@ -95,8 +95,8 @@ export class ConfirmUploadHandler implements ICommandHandler<
     meta: ObjectMetadata,
   ): Promise<StoredFileResult> {
     // Publish to a fresh immutable key. The ETag precondition binds the copy to the exact object
-    // version checked above, closing the HEAD/read/copy race. A replay can create another file but
-    // can never overwrite a key already returned to a client.
+    // version checked above, closing the HEAD/read/copy race. A replay uses this same reservation
+    // and can only copy the same staged version to it.
     const dotIndex = command.sourceKey.lastIndexOf('.');
     const extension = dotIndex >= 0 ? command.sourceKey.slice(dotIndex) : '';
     const fileId = generateId();
@@ -117,29 +117,52 @@ export class ConfirmUploadHandler implements ICommandHandler<
     const outcome = await this.files.create(props);
     if (outcome === 'duplicate') {
       const concurrent = await this.files.findBySourceKey(command.sourceKey);
-      if (concurrent) return this.recoverExisting(concurrent, command.correlationId);
+      if (concurrent) {
+        if (
+          concurrent.organizationId !== command.organizationId ||
+          concurrent.userId !== command.userId
+        ) {
+          throw objectNotFound();
+        }
+        return this.recoverExisting(concurrent, command.correlationId);
+      }
       throw this.commitFailed();
     }
 
+    const record = StoredFile.create(props);
+    await this.finalize(record);
+    return this.completeFinalizing(record, command.correlationId);
+  }
+
+  private async finalize(record: StoredFile): Promise<void> {
     try {
-      await this.storage.finalize(command.sourceKey, finalKey, meta.etag, meta.bucket);
+      await this.storage.finalize(record.sourceKey, record.key, record.etag, record.bucket);
     } catch (err) {
-      await this.files
-        .deleteIfStatus(fileId, STORED_FILE_STATUS.FINALIZING)
-        .catch((cleanupError: unknown) => {
-          this.logger.error(
-            { err: cleanupError, fileId },
-            'Failed to remove unfinished upload row',
+      // The copy may have committed before the connection failed. Keep its reserved key in the
+      // database even if HEAD is missing/unavailable so retries or the stale-file cleanup can
+      // still find that destination. Its prefix is not covered by staging lifecycle expiry.
+      const final = await this.storage
+        .head(record.key, record.bucket)
+        .catch((headError: unknown) => {
+          this.logger.warn(
+            { err: headError, fileId: record.id },
+            'Upload finalize outcome is unknown',
           );
+          return null;
         });
+      if (final && this.matchesStoredMetadata(record, final)) {
+        this.logger.warn(
+          { fileId: record.id },
+          'Recovered a completed upload copy after finalize failed',
+        );
+        return;
+      }
       this.logger.error(
-        { err, sourceKey: command.sourceKey, finalKey },
-        'upload finalize failed — staging object remains lifecycle-managed',
+        { err, fileId: record.id },
+        'Upload finalize not confirmed; keeping reservation',
       );
       throw this.commitFailed();
     }
-
-    return this.completeFinalizing(StoredFile.create(props), command.correlationId);
   }
 
   private async recoverExisting(
@@ -153,24 +176,50 @@ export class ConfirmUploadHandler implements ICommandHandler<
     }
 
     const finalMeta = await this.storage.head(record.key, record.bucket);
-    if (!finalMeta) {
-      throw new DomainException({
-        kind: 'conflict',
-        // A concurrent confirm is still finalizing; the retry that follows can win.
-        permanent: false,
-        code: ERROR_CODES.UPLOAD_IN_PROGRESS,
-        title: I18N_KEYS.common.conflict,
-        violations: [
-          {
-            path: 'key',
-            code: 'upload_in_progress',
-            message: 'Upload confirmation is still in progress; retry shortly',
-          },
-        ],
-      });
+    if (finalMeta) {
+      if (!this.matchesStoredMetadata(record, finalMeta)) throw this.commitFailed();
+      return this.completeFinalizing(record, correlationId);
     }
 
+    // If the same staged version still exists, repeat the original conditional operation on the
+    // same reserved key. Refresh the reservation first so cleanup cannot claim an old snapshot.
+    const staged = await this.storage.head(record.sourceKey, record.bucket);
+    if (!staged || staged.etag !== record.etag || !this.matchesStoredMetadata(record, staged)) {
+      throw this.inProgress();
+    }
+    if (
+      !(await this.files.transition(
+        record.id,
+        STORED_FILE_STATUS.FINALIZING,
+        STORED_FILE_STATUS.FINALIZING,
+      ))
+    ) {
+      throw this.inProgress();
+    }
+    await this.finalize(record);
     return this.completeFinalizing(record, correlationId);
+  }
+
+  private matchesStoredMetadata(record: StoredFile, meta: ObjectMetadata): boolean {
+    // A destination ETag need not equal the source ETag (e.g. storage encryption). The key is
+    // private to this reservation; every write to it uses the original source ETag precondition.
+    return record.size === meta.size && record.contentType === meta.contentType;
+  }
+
+  private inProgress(): DomainException {
+    return new DomainException({
+      kind: 'conflict',
+      permanent: false,
+      code: ERROR_CODES.UPLOAD_IN_PROGRESS,
+      title: I18N_KEYS.common.conflict,
+      violations: [
+        {
+          path: 'key',
+          code: 'upload_in_progress',
+          message: 'Upload confirmation is still in progress; retry shortly',
+        },
+      ],
+    });
   }
 
   private async completeFinalizing(

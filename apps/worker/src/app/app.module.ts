@@ -4,7 +4,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { ClsModule } from 'nestjs-cls';
 import { LoggerModule } from 'nestjs-pino';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
-import { DeadLetterModule, RedisQueueModule } from '@nestjs-fastify-nx/infra/redis';
+import { DeadLetterModule, RedisQueueCommandsModule } from '@nestjs-fastify-nx/infra/redis';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
 import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
 import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
@@ -28,7 +28,7 @@ import { MalwareScannerModule } from './security/malware-scanner.module';
     // worker therefore run the same stored-file state machine instead of two copies.
     CqrsModule.forRoot(),
     DatabaseModule,
-    RedisQueueModule,
+    RedisQueueCommandsModule,
     StorageModule,
     UploadVerificationModule.forRoot({ imports: [MalwareScannerModule] }),
     // Worker is the single owner of the DLQ router for these queues.

@@ -38,7 +38,10 @@ IMAGE_REGISTRY=your-registry IMAGE_NAMESPACE=your-project IMAGE_TAG=latest \
 The wrapper uses the same Bake graph and optionally boots the prod-parity stack:
 
 ```bash
-./scripts/build-prod.sh                       # build + boot only; Trivy/SBOM/sign live in CI (release.yml)
+./scripts/build-prod.sh  # build images only; no stack is started or stopped
+# Optional smoke test: choose a local Docker context and a new project name.
+./scripts/build-prod.sh --boot --context default --project nestjs-fastify-nx-smoke-check
+# Use local S3 and SMTP fixtures. Stop only the new project with the command printed on success.
 ```
 
 ## Database Migrations

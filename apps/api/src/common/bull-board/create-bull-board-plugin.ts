@@ -7,7 +7,11 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
-import { closeQueueQuietly } from '@nestjs-fastify-nx/infra/redis';
+import {
+  closeQueueQuietly,
+  QUEUE_COMMAND_OPTIONS,
+  QUEUE_PRODUCER_OPTIONS,
+} from '@nestjs-fastify-nx/infra/redis';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { QUEUE_NAMES, sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { clientNetworkKey } from '../auth-http/client-network';
@@ -147,7 +151,13 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
     const rawQueues = Object.values(QUEUE_NAMES).map(
       (name) =>
         new Queue(name, {
-          connection: { host: opts.redisHost, port: opts.redisPort, password: opts.redisPassword },
+          ...QUEUE_PRODUCER_OPTIONS,
+          connection: {
+            ...QUEUE_COMMAND_OPTIONS,
+            host: opts.redisHost,
+            port: opts.redisPort,
+            password: opts.redisPassword,
+          },
           prefix: opts.queuePrefix,
         }),
     );

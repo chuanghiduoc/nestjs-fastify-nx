@@ -3,6 +3,8 @@ import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
 import Redis from 'ioredis';
+import { closeQuietly } from './close-quietly';
+import { QUEUE_COMMAND_OPTIONS, queueRedisBackend } from './queue-connection';
 
 /**
  * DI token for the shared ioredis client connected to the BullMQ Redis
@@ -24,7 +26,7 @@ interface RedisQueueEnv {
 /**
  * Wraps the ioredis client used by processors for idempotency guards.
  * Registered as the `REDIS_QUEUE_CLIENT` token so consumers see `Redis`
- * directly; the wrapper exists solely to hook `OnModuleDestroy` and close
+ * directly; the wrapper exists solely to hook `OnApplicationShutdown` and close
  * the socket on SIGTERM / test teardown — preventing fd leaks on rolling
  * deploys where the raw-factory pattern has no shutdown path.
  */
@@ -37,16 +39,14 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
       host: config.get('REDIS_QUEUE_HOST', { infer: true }),
       port: config.get('REDIS_QUEUE_PORT', { infer: true }),
       password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
-      maxRetriesPerRequest: null,
-      retryStrategy: redisReconnectStrategy,
-      // lazyConnect prevents opening a socket until the first command —
-      // importers that never call redis (e.g. health checks) pay no fd cost.
-      lazyConnect: true,
+      ...QUEUE_COMMAND_OPTIONS,
     });
+    // Commands surface failures to their callers. Do not print raw ioredis errors on reconnect.
+    this.client.on('error', () => undefined);
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.client.quit().catch(() => this.client.disconnect());
+    await closeQuietly(this.client);
   }
 }
 
@@ -66,11 +66,11 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
             host,
             port,
             password,
-            // BullMQ requires `maxRetriesPerRequest: null` — without it BullMQ
-            // throws on every connection blip instead of letting ioredis retry.
+            // Shared baseline for blocking consumers only. Producers override this in the factory.
             maxRetriesPerRequest: null,
             retryStrategy: redisReconnectStrategy,
           },
+          backendFactory: queueRedisBackend,
           prefix,
           defaultJobOptions: {
             attempts: 3,
@@ -84,6 +84,14 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
       },
     }),
   ],
+  exports: [BullModule],
+})
+export class RedisQueueModule {}
+
+// Only the worker and scheduler use raw commands. Keep their connection eager because a lazy
+// client with offline buffering disabled rejects its very first command, even on a healthy host.
+@Module({
+  imports: [ConfigModule, RedisQueueModule],
   providers: [
     RedisQueueClientProvider,
     {
@@ -92,6 +100,6 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
       useFactory: (wrapper: RedisQueueClientProvider): Redis => wrapper.client,
     },
   ],
-  exports: [BullModule, REDIS_QUEUE_CLIENT],
+  exports: [RedisQueueModule, REDIS_QUEUE_CLIENT],
 })
-export class RedisQueueModule {}
+export class RedisQueueCommandsModule {}
