@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { PrismaClient, TransactionClient } from '@nestjs-fastify-nx/infra/database';
-import { authMutation, createAuthMutationTransactions } from './auth-mutation-transaction';
+import { describe, expect, it } from 'vitest';
+import { APIError, createAuthEndpoint } from 'better-auth/api';
+import { authMutation, commitDeletionProtocolOutcome } from './auth-mutation-transaction';
 
 const base = 'https://api.example.test/api/auth';
 
@@ -31,86 +31,25 @@ describe('authMutation', () => {
   });
 });
 
-function transactionHarness() {
-  const primary = vi.fn().mockResolvedValue({ count: 1 });
-  const scoped = vi.fn().mockResolvedValue({ count: 1 });
-  const commits = vi.fn();
-  const rollbacks = vi.fn();
-  const transaction = vi.fn(async (run: (tx: TransactionClient) => Promise<unknown>) => {
-    const tx = { member: { deleteMany: scoped } } as unknown as TransactionClient;
-    try {
-      const result = await run(tx);
-      commits();
-      return result;
-    } catch (err) {
-      rollbacks();
-      throw err;
-    }
-  });
-  const prisma = {
-    member: { deleteMany: primary },
-    $transaction: transaction,
-  } as unknown as PrismaClient;
-  return { ...createAuthMutationTransactions(prisma), primary, scoped, commits, rollbacks };
-}
-
-describe('createAuthMutationTransactions', () => {
-  it('uses the scoped client for writes and only commits on success', async () => {
-    const scope = transactionHarness();
-    const response = await scope.run(async () => {
-      await scope.client.member.deleteMany({ where: { userId: 'fixture' } });
-      return new Response(null, { status: 204 });
-    });
-
-    expect(response.status).toBe(204);
-    expect(scope.scoped).toHaveBeenCalledOnce();
-    expect(scope.primary).not.toHaveBeenCalled();
-    expect(scope.commits).toHaveBeenCalledOnce();
-    expect(scope.rollbacks).not.toHaveBeenCalled();
-    await scope.client.member.deleteMany({ where: { userId: 'outside' } });
-    expect(scope.primary).toHaveBeenCalledOnce();
-  });
-
-  it('rolls back on a thrown operation error', async () => {
-    const scope = transactionHarness();
-    await expect(
-      scope.run(async () => {
-        await scope.client.member.deleteMany({ where: { userId: 'fixture' } });
-        throw new Error('Cannot finish transaction');
-      }),
-    ).rejects.toThrow('Cannot finish transaction');
-
-    expect(scope.scoped).toHaveBeenCalledOnce();
-    expect(scope.rollbacks).toHaveBeenCalledOnce();
-    expect(scope.commits).not.toHaveBeenCalled();
-  });
-
-  it('returns an unsuccessful response without staged cookies and rolls back', async () => {
-    const scope = transactionHarness();
-    const response = await scope.run(async () => {
-      await scope.client.member.deleteMany({ where: { userId: 'fixture' } });
-      return Response.json(
-        { code: 'FIXTURE_FAILURE' },
-        { status: 409, headers: { 'set-cookie': 'fixture=pending' } },
-      );
-    });
-
-    expect(response.status).toBe(409);
-    expect(response.headers.has('set-cookie')).toBe(false);
-    await expect(response.json()).resolves.toEqual({ code: 'FIXTURE_FAILURE' });
-    expect(scope.rollbacks).toHaveBeenCalledOnce();
-    expect(scope.commits).not.toHaveBeenCalled();
-  });
-
-  it('preserves a protocol failure which intentionally commits', async () => {
-    const scope = transactionHarness();
-    const response = await scope.run(
-      () => Promise.resolve(Response.json({ code: 'INVALID_TOKEN' }, { status: 404 })),
-      () => Promise.resolve(true),
+describe('commitDeletionProtocolOutcome', () => {
+  it('recognizes the redirect thrown by Better Call', async () => {
+    const redirect = createAuthEndpoint('/deletion-redirect', { method: 'GET' }, (ctx) =>
+      Promise.reject(ctx.redirect('/signed-out')),
     );
+    const failure: unknown = await redirect({ method: 'GET' }).catch((error: unknown) => error);
 
-    expect(response.status).toBe(404);
-    expect(scope.commits).toHaveBeenCalledOnce();
-    expect(scope.rollbacks).not.toHaveBeenCalled();
+    expect(failure).not.toBeInstanceOf(APIError);
+    expect(failure).toMatchObject({ statusCode: 302 });
+    await expect(commitDeletionProtocolOutcome(failure)).resolves.toBe(true);
+  });
+
+  it('rejects an ordinary Better Auth conflict', async () => {
+    await expect(commitDeletionProtocolOutcome(new APIError('CONFLICT'))).resolves.toBe(false);
+  });
+
+  it('recognizes a protocol response that consumes the invalid token', async () => {
+    const response = Response.json({ code: 'INVALID_TOKEN' }, { status: 404 });
+    await expect(commitDeletionProtocolOutcome(response)).resolves.toBe(true);
+    await expect(response.json()).resolves.toEqual({ code: 'INVALID_TOKEN' });
   });
 });

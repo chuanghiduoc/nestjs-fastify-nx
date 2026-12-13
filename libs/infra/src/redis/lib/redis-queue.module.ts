@@ -41,7 +41,6 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
       password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
       ...QUEUE_COMMAND_OPTIONS,
     });
-    // Commands surface failures to their callers. Do not print raw ioredis errors on reconnect.
     this.client.on('error', () => undefined);
   }
 
@@ -66,7 +65,6 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
             host,
             port,
             password,
-            // Shared baseline for blocking consumers only. Producers override this in the factory.
             maxRetriesPerRequest: null,
             retryStrategy: redisReconnectStrategy,
           },
@@ -88,8 +86,6 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
 })
 export class RedisQueueModule {}
 
-// Only the worker and scheduler use raw commands. Keep their connection eager because a lazy
-// client with offline buffering disabled rejects its very first command, even on a healthy host.
 @Module({
   imports: [ConfigModule, RedisQueueModule],
   providers: [

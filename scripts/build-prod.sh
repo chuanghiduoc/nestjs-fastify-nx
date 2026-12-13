@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build without changing Docker stacks. Optional local smoke uses a fresh project.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -82,7 +81,6 @@ ensure_unused_project() {
       sec::err "Docker project ${project} already has a ${resource}; choose a new project."
       return 2
     fi
-    # Docker can otherwise adopt unlabelled networks/volumes by name.
     names=$("${docker_cmd[@]}" "$resource" "${list_args[@]}" --format "$format") || return 1
     while IFS= read -r name; do
       if [[ "$name" == "$project" || "$name" == "${project}_"* || "$name" == "${project}-"* ]]; then
@@ -97,7 +95,6 @@ if ((boot)); then ensure_unused_project; fi
 IMAGE_REGISTRY="${IMAGE_REGISTRY:-ghcr.io}"
 IMAGE_NAMESPACE="${IMAGE_NAMESPACE:-local}"
 IMAGE_TAG="${IMAGE_TAG:-latest}"
-# The smoke run must not overwrite a normal development/production image tag.
 if ((boot)); then IMAGE_TAG="$project"; fi
 export IMAGE_REGISTRY IMAGE_NAMESPACE IMAGE_TAG
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
@@ -116,12 +113,29 @@ if ((!boot)); then
   exit 0
 fi
 
-# Reject a collision again immediately before Compose, after the potentially long build.
 ensure_unused_project
+random_db_password() {
+  local password
+  password=$(od -An -N24 -tx1 /dev/urandom | tr -d '[:space:]')
+  if [[ ! "$password" =~ ^[0-9a-f]{48}$ ]]; then
+    sec::err "Could not generate isolated PostgreSQL credentials."
+    return 1
+  fi
+  printf '%s' "$password"
+}
+
+POSTGRES_ADMIN_PASSWORD=$(random_db_password)
+API_DB_PASSWORD=$(random_db_password)
+WORKER_DB_PASSWORD=$(random_db_password)
+SCHEDULER_DB_PASSWORD=$(random_db_password)
+export POSTGRES_ADMIN_PASSWORD API_DB_PASSWORD WORKER_DB_PASSWORD SCHEDULER_DB_PASSWORD
+export POSTGRES_DB=nestjs_smoke POSTGRES_ADMIN_USER=smoke_admin
+export API_DB_USER=smoke_api WORKER_DB_USER=smoke_worker SCHEDULER_DB_USER=smoke_scheduler
 export APP_IMAGE="${prefix}/app:${IMAGE_TAG}" MIGRATION_IMAGE="${prefix}/migration:${IMAGE_TAG}"
 export API_BIND_HOST=127.0.0.1
 compose=("${docker_cmd[@]}" compose -p "$project" --env-file .env
-  -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.swarm-local-test.yml)
+  -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.swarm-local-test.yml
+  -f docker/compose.prod-smoke-db.yml)
 
 sec::log "Booting local smoke project ${project}"
 if ! "${compose[@]}" up -d --no-recreate --wait --wait-timeout "${PROD_STARTUP_TIMEOUT_SECONDS:-120}"; then

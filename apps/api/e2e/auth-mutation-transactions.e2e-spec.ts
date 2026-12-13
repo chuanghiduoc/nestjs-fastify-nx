@@ -12,7 +12,6 @@ describe('Atomic authentication mutations', () => {
   let ctx: TestAppContext;
 
   beforeAll(async () => {
-    // test-app owns this process-wide instance; closing it here breaks the next suite.
     ctx = await createTestApp();
   }, 60_000);
 

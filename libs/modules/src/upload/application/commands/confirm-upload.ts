@@ -138,9 +138,6 @@ export class ConfirmUploadHandler implements ICommandHandler<
     try {
       await this.storage.finalize(record.sourceKey, record.key, record.etag, record.bucket);
     } catch (err) {
-      // The copy may have committed before the connection failed. Keep its reserved key in the
-      // database even if HEAD is missing/unavailable so retries or the stale-file cleanup can
-      // still find that destination. Its prefix is not covered by staging lifecycle expiry.
       const final = await this.storage
         .head(record.key, record.bucket)
         .catch((headError: unknown) => {
@@ -181,8 +178,6 @@ export class ConfirmUploadHandler implements ICommandHandler<
       return this.completeFinalizing(record, correlationId);
     }
 
-    // If the same staged version still exists, repeat the original conditional operation on the
-    // same reserved key. Refresh the reservation first so cleanup cannot claim an old snapshot.
     const staged = await this.storage.head(record.sourceKey, record.bucket);
     if (!staged || staged.etag !== record.etag || !this.matchesStoredMetadata(record, staged)) {
       throw this.inProgress();
@@ -201,8 +196,6 @@ export class ConfirmUploadHandler implements ICommandHandler<
   }
 
   private matchesStoredMetadata(record: StoredFile, meta: ObjectMetadata): boolean {
-    // A destination ETag need not equal the source ETag (e.g. storage encryption). The key is
-    // private to this reservation; every write to it uses the original source ETag precondition.
     return record.size === meta.size && record.contentType === meta.contentType;
   }
 

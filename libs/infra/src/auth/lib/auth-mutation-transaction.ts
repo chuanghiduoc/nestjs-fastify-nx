@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isAPIError } from 'better-auth/api';
 import type { PrismaClient, TransactionClient } from '@nestjs-fastify-nx/infra/database';
 
 class RejectedAuthResponse extends Error {}
@@ -31,6 +32,24 @@ export async function authMutation(request: Request): Promise<AuthMutation | und
     return hasDeletionToken(body) ? 'deletion' : undefined;
   } catch {
     return undefined;
+  }
+}
+
+export async function commitDeletionProtocolOutcome(failure: unknown): Promise<boolean> {
+  if (isAPIError(failure)) {
+    return (
+      failure.body?.code === 'INVALID_TOKEN' ||
+      (failure.statusCode >= 300 && failure.statusCode < 400)
+    );
+  }
+  if (!(failure instanceof Response) || failure.status !== 404) return false;
+  try {
+    const body: unknown = await failure.clone().json();
+    return (
+      typeof body === 'object' && body !== null && 'code' in body && body.code === 'INVALID_TOKEN'
+    );
+  } catch {
+    return false;
   }
 }
 

@@ -79,8 +79,6 @@ export class StoredFileCleanupTask {
       ];
 
       for (const [label, status, cutoff] of scans) {
-        // User-deleted pending files belong to the retention purge, not stale upload recovery.
-        // Actually rejected files (e.g. malware) still follow the quarantine cleanup policy.
         const includeSoftDeleted = status === STORED_FILE_STATUS.REJECTED;
         await this.processCandidates(
           label,

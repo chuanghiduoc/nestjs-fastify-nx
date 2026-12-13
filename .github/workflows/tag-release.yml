@@ -68,7 +68,6 @@ jobs:
             echo "$TAG already points to the intended commit; resuming."
           else
             status=$?
-            # ls-remote uses exit 2 for no matching refs; other failures are not absence.
             if [[ "$status" != 2 ]]; then
               echo "::error::Could not verify the remote tag."
               exit "$status"
@@ -76,7 +75,6 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "$TAG" "$RELEASE_SHA" -m "$TAG"
-            # A same-commit concurrent push is safe to resume; never force an update.
             git push origin "$REF:$REF" || true
             if [[ $(remote_tag_commit) != "$RELEASE_SHA" ]]; then
               echo "::error::Remote tag is missing or points to a different commit."
@@ -138,6 +136,5 @@ jobs:
             exit 1
           fi
           if ! gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes-file "$notes"; then
-            # Creation may have succeeded remotely before an interrupted response.
             gh release view "$RELEASE_TAG" >/dev/null
           fi

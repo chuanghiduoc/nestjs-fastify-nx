@@ -21,6 +21,7 @@ import {
   createAuthMutationTransactions,
   hasDeletionToken,
   authMutation,
+  commitDeletionProtocolOutcome,
 } from './auth-mutation-transaction';
 import {
   assertOwnershipTransferred,
@@ -100,22 +101,6 @@ export function buildSocialProviders(): NonNullable<BetterAuthOptions['socialPro
 function readObjectProperty(input: unknown, key: string): unknown {
   if (typeof input !== 'object' || input === null) return undefined;
   return (input as Record<string, unknown>)[key];
-}
-
-async function commitDeletionProtocolOutcome(failure: unknown): Promise<boolean> {
-  if (failure instanceof APIError) {
-    return (
-      failure.body?.code === 'INVALID_TOKEN' ||
-      (failure.statusCode >= 300 && failure.statusCode < 400)
-    );
-  }
-  if (!(failure instanceof Response) || failure.status !== 404) return false;
-  try {
-    const body: unknown = await failure.clone().json();
-    return readObjectProperty(body, 'code') === 'INVALID_TOKEN';
-  } catch {
-    return false;
-  }
 }
 
 export function createBetterAuth(

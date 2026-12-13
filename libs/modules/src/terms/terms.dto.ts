@@ -2,8 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsOptional, IsString, Matches, ValidateBy } from 'class-validator';
 import { TERM_TYPES, VERSION_PATTERN } from './term.entity';
 
-// Keep valid content, including JSON escaping and the small request envelope, within
-// the default 1 MiB HTTP body limit. Operators can still configure a lower raw limit.
 const MAX_TERM_CONTENT_JSON_BYTES = 1_000_000;
 
 export class CreateTermDto {

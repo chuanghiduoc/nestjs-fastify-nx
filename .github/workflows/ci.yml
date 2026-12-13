@@ -270,7 +270,6 @@ jobs:
             -H 'content-type: application/json' \
             -d "{\"email\":\"${email}\",\"password\":\"${pass}\",\"name\":\"WorkerSmoke\"}" >/dev/null \
             || { echo "sign-up failed"; exit 1; }
-          # The seeded admin also emits a welcome email; only this run's sign-up proves delivery.
           for _ in $(seq 1 30); do
             if curl -sf -m 5 http://127.0.0.1:8025/api/v1/messages |
               jq -e --arg email "$email" --arg subject 'Welcome to the platform!' '

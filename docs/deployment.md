@@ -44,6 +44,8 @@ The wrapper uses the same Bake graph and optionally boots the prod-parity stack:
 # Use local S3 and SMTP fixtures. Stop only the new project with the command printed on success.
 ```
 
+Smoke boot uses project-specific image tags and checks for both labelled resources and unlabelled name collisions before and after building. The final `compose.prod-smoke-db.yml` overlay points migrations and application roles at the project's own `postgres` service and `nestjs_smoke` database, with fresh credentials, no replica and no seed. Do not use this overlay for a deployment.
+
 ## Database Migrations
 
 `20260501000000_init` is the frozen baseline. It creates the full schema, including the custom
@@ -351,8 +353,9 @@ hand-edit `CHANGELOG.md` or bump `package.json` manually.
 
 3. Merging that PR triggers [tag-release.yml](../.github/workflows/tag-release.yml): it tags the
    squashed commit that actually landed (a tag made before the squash would point at a commit
-   `main` never sees), publishes the GitHub Release with this version's changelog section, and
-   calls the release workflow. The call is a `workflow_call` rather than a tag push because a tag
+   `main` never sees), then calls the release workflow at that exact commit. A retry accepts an
+   existing tag only if it still resolves to the same commit. A failed lookup is not treated as
+   an absent tag. The call is a `workflow_call` rather than a tag push because a tag
    pushed with the default `GITHUB_TOKEN` does not start another workflow, which would leave the
    release silently unbuilt.
 
@@ -365,7 +368,10 @@ hand-edit `CHANGELOG.md` or bump `package.json` manually.
    - Signs the pushed digest with **Cosign keyless** (Sigstore Fulcio) — identity
      is the workflow ref, recorded in the public Rekor log.
    - Runs **Semgrep** SAST (TS/Node/OWASP rule packs) as a separate job.
-5. Roll out from your target environment: pull the published tag from GHCR, run
+5. After publication succeeds, the tag workflow verifies the commit again and creates the GitHub
+   Release from this version's changelog section. If the response is lost it checks the existing
+   release before retrying.
+6. Roll out from your target environment: pull the published tag from GHCR, run
    the migration image against the prod database, then start/restart the
    services. This step is deployment-specific and intentionally left out of CI.
 
