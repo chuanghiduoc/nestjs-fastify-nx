@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError, type Job } from 'bullmq';
 import type Redis from 'ioredis';
 import { createHash } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   QUEUE_NAMES,
   emailNotificationPayloadSchema,
@@ -24,6 +25,8 @@ const EMAIL_LIMITER_MAX = positiveIntEnv('WORKER_EMAIL_LIMITER_MAX', 100);
 const EMAIL_LIMITER_DURATION_MS = positiveIntEnv('WORKER_EMAIL_LIMITER_DURATION_MS', 60_000);
 // Thirty days covers outbox retention and ordinary manual-replay windows while staying bounded.
 const IDEMPOTENCY_TTL_SECONDS = 30 * 24 * 60 * 60;
+const SENT_MARKER_RETRY_DELAY_MS = 250;
+const SENT_MARKER_RETRY_WINDOW_MS = 10 * 60_000;
 
 // Mask local-part: logs stay grep-able by domain without exposing full addresses.
 function redactEmail(addr: string): string {
@@ -85,14 +88,12 @@ export class EmailNotificationProcessor extends WorkerHost implements OnApplicat
     try {
       const messageId = `<${createHash('sha256').update(jobId).digest('hex')}@nestjs-fastify-nx.local>`;
       await this.mail.send({ to, subject, html: body, messageId });
-      await this.redis
-        .set(key, '1', 'EX', IDEMPOTENCY_TTL_SECONDS)
-        .catch((markerError: unknown) => {
-          this.logger.error(
-            { jobId: job.id, recipient: toMasked, correlationId, cause: markerError },
-            'Email delivered but sent-marker persistence failed',
-          );
-        });
+      await this.persistSentMarker(key).catch((markerError: unknown) => {
+        this.logger.error(
+          { jobId: job.id, recipient: toMasked, correlationId, cause: markerError },
+          'Email delivered but sent-marker persistence failed',
+        );
+      });
       this.logger.log(`Email job #${job.id} delivered to "${toMasked}"`);
     } catch (err) {
       this.logger.error(
@@ -100,6 +101,19 @@ export class EmailNotificationProcessor extends WorkerHost implements OnApplicat
         `Email job #${job.id} failed`,
       );
       throw err;
+    }
+  }
+
+  private async persistSentMarker(key: string): Promise<void> {
+    const deadline = Date.now() + SENT_MARKER_RETRY_WINDOW_MS;
+    for (;;) {
+      try {
+        await this.redis.set(key, '1', 'EX', IDEMPOTENCY_TTL_SECONDS);
+        return;
+      } catch (err) {
+        if (Date.now() >= deadline) throw err;
+        await sleep(SENT_MARKER_RETRY_DELAY_MS);
+      }
     }
   }
 }

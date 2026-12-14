@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailNotificationProcessor } from './email-notification.processor';
 import type { EmailNotificationPayload } from '@nestjs-fastify-nx/shared';
 import type { Job } from 'bullmq';
@@ -49,6 +49,10 @@ describe('EmailNotificationProcessor', () => {
     mail = makeMockMailAdapter();
     redis = makeMockRedis();
     processor = new EmailNotificationProcessor(mail, redis, makeConfig());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('calls mail.send with correct params for a valid payload', async () => {
@@ -115,12 +119,29 @@ describe('EmailNotificationProcessor', () => {
       expect(redis.set).toHaveBeenCalledWith('email:sent:job-z', '1', 'EX', 2_592_000);
     });
 
-    it('does not retry an accepted email solely because marker persistence failed', async () => {
-      vi.mocked(redis.set).mockRejectedValueOnce(new Error('redis unavailable'));
+    it('does not send again when Redis drops right after delivery and the job is replayed', async () => {
+      vi.mocked(redis.set)
+        .mockRejectedValueOnce(new Error('redis unavailable'))
+        .mockRejectedValueOnce(new Error('redis unavailable'));
+      const job = makeJob({ to: 'blip@example.com', subject: 'Sent', body: 'Body' });
+
+      await processor.process(job);
+      await processor.process(job);
+
+      expect(mail.send).toHaveBeenCalledOnce();
+    });
+
+    it('stops waiting for Redis after the retry window without failing the delivered job', async () => {
+      vi.mocked(redis.set).mockRejectedValue(new Error('redis unavailable'));
+      vi.spyOn(Date, 'now')
+        .mockReturnValueOnce(0)
+        .mockReturnValue(10 * 60_000);
       const job = makeJob({ to: 'sent@example.com', subject: 'Sent', body: 'Body' });
 
       await expect(processor.process(job)).resolves.toBeUndefined();
+
       expect(mail.send).toHaveBeenCalledOnce();
+      expect(redis.set).toHaveBeenCalledOnce();
     });
 
     it('rejects a payload that does not match the wire contract without retrying', async () => {
