@@ -1,4 +1,5 @@
 import { applyDecorators, Controller, Get, HttpStatus, UseGuards } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import { HealthCheck, HealthCheckService, MemoryHealthIndicator } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOkResponse, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -197,13 +198,12 @@ export class HealthController {
   }
 
   @Get('live')
+  @RouteConfig({ pressureHandler: () => undefined })
   @ApiOperation({
     summary: 'Liveness probe — always 200 if the process is up.',
     description: 'Use as the Kubernetes liveness probe. Does not check dependencies.',
   })
   @ApiOkResponse({ type: LivenessResponseDto, description: 'Process is alive.' })
-  // Keeps the generic 503: this route documents no `checks` breakdown of its own, but
-  // @fastify/under-pressure can still shed it before the handler runs.
   @ApiCommonErrors({ auth: false, forbidden: false, validation: false })
   liveness(): LivenessResponseDto {
     return { status: 'ok', timestamp: new Date().toISOString() };

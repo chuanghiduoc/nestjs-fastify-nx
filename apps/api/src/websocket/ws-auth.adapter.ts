@@ -206,6 +206,7 @@ export function createWsAuthMiddleware(auth: BetterAuthInstance, options: WsAuth
           };
           socket.on('disconnect', release);
           socket.conn.once('close', release);
+          if (socket.conn.readyState === 'closed') release();
         } catch {
           // Fail open on Redis errors — session auth already passed; IP cap is secondary defence.
         }

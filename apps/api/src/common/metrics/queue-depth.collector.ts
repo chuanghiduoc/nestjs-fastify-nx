@@ -33,6 +33,7 @@ export class QueueDepthCollector implements OnModuleInit {
     for (const q of [this.emailQ, this.uploadQ]) {
       try {
         const counts = await q.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed');
+        if (!this.leader.isLeader()) return;
         for (const [state, n] of Object.entries(counts)) {
           this.metrics.bullmqQueueDepth.labels(q.name, state).set(n);
         }

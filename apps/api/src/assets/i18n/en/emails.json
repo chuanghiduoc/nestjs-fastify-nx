@@ -11,7 +11,7 @@
     "greeting": "Hi,",
     "greeting_named": "Hi {name},",
     "lead": "Please confirm your email address by clicking the link below:",
-    "expiry": "This link expires in 24 hours."
+    "expiry": "This link expires in {hours} hours."
   },
   "email_change": {
     "subject": "Confirm your email change",

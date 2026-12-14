@@ -62,6 +62,19 @@ describe('OutboxLagCollector', () => {
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
   });
 
+  it('discards a result that arrives after this replica lost the lease', async () => {
+    const leader = makeLeader(true);
+    const isLeader = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    leader.isLeader = isLeader;
+    collector = new OutboxLagCollector(prisma, metrics, leader, makeConfig());
+
+    await collector.collect();
+
+    expect(prisma.db.$queryRawUnsafe).toHaveBeenCalledOnce();
+    expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
+    expect(metrics.outboxParkedEvents.set).not.toHaveBeenCalled();
+  });
+
   it('sets the gauge to the lag_seconds returned by the query', async () => {
     await collector.collect();
 

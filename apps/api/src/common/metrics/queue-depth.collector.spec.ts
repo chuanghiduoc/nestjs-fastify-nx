@@ -57,6 +57,18 @@ describe('QueueDepthCollector', () => {
     expect(metrics.bullmqQueueDepth.labels).not.toHaveBeenCalled();
   });
 
+  it('discards counts that arrive after this replica lost the lease', async () => {
+    const leader = makeLeader(true);
+    leader.isLeader = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    collector = new QueueDepthCollector(emailQ, uploadQ, metrics, leader);
+
+    await collector.collect();
+
+    expect(emailQ.getJobCounts).toHaveBeenCalledOnce();
+    expect(uploadQ.getJobCounts).not.toHaveBeenCalled();
+    expect(metrics.bullmqQueueDepth.labels).not.toHaveBeenCalled();
+  });
+
   it('sets gauge with correct queue and state labels for the email queue', async () => {
     await collector.collect();
 

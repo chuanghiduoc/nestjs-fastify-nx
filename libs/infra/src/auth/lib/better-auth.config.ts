@@ -48,6 +48,7 @@ export interface AuthMailDispatcher {
 const logger = new Logger('BetterAuth');
 
 const INVITATION_EXPIRES_IN_SECONDS = 60 * 60 * 48;
+const EMAIL_VERIFICATION_EXPIRES_IN_HOURS = 24;
 
 const SESSION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
@@ -193,6 +194,7 @@ export function createBetterAuth(
       },
     },
     emailVerification: {
+      expiresIn: EMAIL_VERIFICATION_EXPIRES_IN_HOURS * 60 * 60,
       // requireEmailVerification omitted — blocking unverified sign-in is a product decision.
       sendVerificationEmail: async ({ user, token }, request) => {
         const lang = resolveRequestLocale(request);
@@ -202,7 +204,11 @@ export function createBetterAuth(
           { kind: 'greeting', name: user.name },
           { kind: 'text', key: 'lead' },
           { kind: 'link', link },
-          { kind: 'text', key: 'expiry' },
+          {
+            kind: 'text',
+            key: 'expiry',
+            args: { hours: String(EMAIL_VERIFICATION_EXPIRES_IN_HOURS) },
+          },
         ]);
         await sendAuthEmail({
           mail,

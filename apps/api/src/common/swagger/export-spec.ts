@@ -54,7 +54,7 @@ PrismaService.prototype.onModuleInit = noConnect;
 PrismaService.prototype.onApplicationShutdown = noConnect;
 
 import { CodegenAppModule } from './codegen-app.module';
-import { buildSwaggerDocument } from './swagger.config';
+import { AUTH_PATH_PREFIX, buildSwaggerDocument } from './swagger.config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -73,6 +73,9 @@ async function exportSpec(): Promise<void> {
   await app.init();
 
   const document = await buildSwaggerDocument(app);
+  if (!Object.keys(document.paths).some((route) => route.startsWith(`${AUTH_PATH_PREFIX}/`))) {
+    throw new Error('The OpenAPI document has no Better Auth routes');
+  }
   const outputDir = path.join(process.cwd(), 'dist', 'swagger');
   fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(path.join(outputDir, 'openapi.json'), JSON.stringify(document, null, 2));

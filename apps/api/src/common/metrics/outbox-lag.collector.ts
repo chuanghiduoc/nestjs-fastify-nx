@@ -49,6 +49,7 @@ export class OutboxLagCollector implements OnModuleInit {
           WHERE "processedAt" IS NULL`,
         this.maxAttempts,
       );
+      if (!this.leader.isLeader()) return;
       this.metrics.outboxLagSeconds.set(rows[0]?.lag_seconds ?? 0);
       this.metrics.outboxParkedEvents.set(rows[0]?.parked_events ?? 0);
     } catch (err) {
