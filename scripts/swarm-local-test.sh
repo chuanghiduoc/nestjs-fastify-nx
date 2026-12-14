@@ -17,8 +17,34 @@ cd "$(sec::repo_root)"
 sec::source_env SWARM_STACK_NAME IMAGE_REGISTRY IMAGE_NAMESPACE IMAGE_TAG \
   COMPOSE_PROJECT_NAME API_REPLICAS WORKER_REPLICAS
 
-STACK="${SWARM_STACK_NAME:-app}"
+STACK="${SWARM_STACK_NAME:-app}-local-test"
 ACTION="${1:-up}"
+
+assert_local_single_node_swarm() {
+  local endpoint nodes
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    sec::err "Unset DOCKER_HOST before you run this script."
+    exit 2
+  fi
+  endpoint=$(docker context inspect --format '{{ (index .Endpoints "docker").Host }}')
+  case "$endpoint" in
+    unix:///* | npipe:////./pipe/*) ;;
+    *)
+      sec::err "The current Docker context does not use a local socket. Select a local context."
+      exit 2
+      ;;
+  esac
+  if ! nodes=$(docker node ls --quiet); then
+    sec::err "This Docker engine is not a swarm manager. Run: docker swarm init"
+    exit 2
+  fi
+  if [[ $(wc -l <<<"$nodes") -ne 1 ]]; then
+    sec::err "This swarm has more than one node. Use a single-node swarm for the local test."
+    exit 2
+  fi
+}
+
+assert_local_single_node_swarm
 
 case "$ACTION" in
   down) docker stack rm "$STACK"; exit 0 ;;
@@ -50,6 +76,8 @@ docker compose \
   -f docker/compose.prod.yml \
   -f docker/compose.swarm.yml \
   -f docker/compose.swarm-local-test.yml \
+  -f docker/compose.swarm-local-test-overrides.yml \
+  -f docker/compose.prod-smoke-db.yml \
   config \
   | node "${SCRIPT_DIR}/security/swarmify-compose.mjs" \
   | docker stack deploy --resolve-image=never -c - "$STACK"

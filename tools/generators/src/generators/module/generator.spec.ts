@@ -407,7 +407,9 @@ describe('module generator', () => {
       expect(moduleFile).not.toContain('ListOrdersHandler');
 
       const controller = tree.read('libs/modules/src/orders/orders.controller.ts', 'utf-8') ?? '';
-      expect(controller).toContain('list(');
+      expect(controller).toContain('this.orders.findAllCursor(');
+      expect(controller).toContain('organizationId: requireOrganizationId(user)');
+      expect(controller).toContain('@ApiPaginatedResponse(OrdersResponseDto)');
       expect(controller).not.toMatch(/CommandBus|QueryBus/);
       expect(controller).not.toContain("from '@nestjs/cqrs'");
 

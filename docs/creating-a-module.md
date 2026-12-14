@@ -150,7 +150,7 @@ the integration lane).
    - **Add a `version` column** if a command updates the row after it reads the row. Refer to "Concurrent writes" in `domain-module-anatomy.md`.
 3. **Adapt the record type**: adjust `products-repository.port.ts` and the adapter's `create`/`find` shapes to the real columns
 4. **Review permissions**: the generator registered `<CTX>_CREATE` and `<CTX>_READ`. Add more actions in `@nestjs-fastify-nx/shared` when the surface needs them, and grant them to the roles that need them
-5. **Wire into AppModule**: add `ProductsModule` to `apps/api/src/app/app.module.ts`
+5. **Wire into AppModule**: add `ProductsModule` to `apps/api/src/app/app.module.ts` and to `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`. A parity spec fails if the two lists are different
 6. **Run tests**: `pnpm nx test modules`
 
 ## Entities and controllers
