@@ -38,10 +38,21 @@ export function applyAccessFilter<TWhere extends Record<string, unknown>>(
     case 'none':
       return null;
     case 'predicate':
-      return { ...base, ...filter.where };
+      return narrow(base, filter.where);
     case 'ids':
       if (filter.truncated) throw accessFilterTruncated();
       if (filter.ids.length === 0) return null;
-      return { ...base, id: { in: [...filter.ids] } };
+      return narrow(base, { id: { in: [...filter.ids] } });
   }
+}
+
+function narrow<TWhere extends Record<string, unknown>>(
+  base: TWhere,
+  constraint: Readonly<Record<string, unknown>>,
+): TWhere {
+  const overlaps = Object.keys(constraint).some((field) => field in base);
+  if (!overlaps) return { ...base, ...constraint };
+  const existing = base['AND'];
+  const conditions = existing === undefined ? [] : Array.isArray(existing) ? existing : [existing];
+  return { ...base, AND: [...(conditions as unknown[]), constraint] };
 }

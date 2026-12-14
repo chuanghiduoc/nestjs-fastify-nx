@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyCookie from '@fastify/cookie';
 import type Redis from 'ioredis';
@@ -318,6 +318,32 @@ describe('registerIdempotency', () => {
     expect(second.statusCode).toBe(409);
     expect(second.json().code).toBe('idempotency_key_conflict');
     expect(callCount()).toBe(1);
+  });
+
+  it('drops the context and frees the key when the reply went out before the lock arrived', async () => {
+    const app = Fastify();
+    const interceptor = registerIdempotency(app, { redis, ttlSeconds: 3600, lockTtlSeconds: 60 });
+    const request = {
+      method: 'POST',
+      url: '/api/v1/echo',
+      headers: KEY_HEADER,
+      body: { a: 1 },
+      raw: {},
+      routeOptions: { url: '/api/v1/echo' },
+      user: { sessionId: 'session-1', userId: 'user-1', organizationId: 'org-1' },
+    };
+    const context = {
+      getType: () => 'http',
+      switchToHttp: () => ({ getRequest: () => request, getResponse: () => ({ sent: true }) }),
+    } as unknown as ExecutionContext;
+    const handle = vi.fn(() => of('ran'));
+    const release = vi.spyOn(redis, 'eval');
+
+    await lastValueFrom(await interceptor.intercept(context, { handle }));
+
+    expect(handle).not.toHaveBeenCalled();
+    expect(request).toHaveProperty('idempotency', undefined);
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it('ignores safe methods even when a key is present', async () => {

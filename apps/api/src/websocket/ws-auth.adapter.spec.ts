@@ -29,7 +29,11 @@ function makeSocket(
       ...(overrides.handshakeAddress !== undefined ? { address: overrides.handshakeAddress } : {}),
     },
     // conn.remoteAddress is the raw TCP peer — always present in a real socket.
-    conn: { remoteAddress: overrides.connRemoteAddress ?? '127.0.0.1', once: vi.fn() },
+    conn: {
+      remoteAddress: overrides.connRemoteAddress ?? '127.0.0.1',
+      readyState: 'open',
+      once: vi.fn(),
+    },
     data: overrides.data ?? {},
     connected: true,
     on: vi.fn(),
@@ -336,6 +340,27 @@ describe('createWsAuthMiddleware', () => {
           expect.any(String),
           1,
           'ws:conn:10.0.0.5',
+          'socket-1',
+        ),
+      );
+    });
+
+    it('releases the lease when the transport closed while the lease was acquired', async () => {
+      const auth = makeAuth(VALID_SESSION);
+      const redis = makeRedis(1);
+      const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress: '10.0.0.6' });
+      vi.mocked(redis.eval).mockImplementationOnce(async () => {
+        socket.conn.readyState = 'closed';
+        return 1;
+      });
+
+      await createWsAuthMiddleware(auth, { redis })(socket as unknown as Socket, vi.fn());
+
+      await vi.waitFor(() =>
+        expect(redis.eval).toHaveBeenLastCalledWith(
+          expect.any(String),
+          1,
+          'ws:conn:10.0.0.6',
           'socket-1',
         ),
       );

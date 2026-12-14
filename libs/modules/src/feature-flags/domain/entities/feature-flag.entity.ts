@@ -87,14 +87,23 @@ export class FeatureFlag {
   }
 
   withChanges(changes: FeatureFlagChanges): FeatureFlag {
+    const description =
+      changes.description === undefined ? this.props.description : changes.description;
+    const enabled = changes.enabled ?? this.props.enabled;
+    const rolloutPercentage =
+      changes.rolloutPercentage === undefined
+        ? this.props.rolloutPercentage
+        : assertRollout(changes.rolloutPercentage);
+    const unchanged =
+      description === this.props.description &&
+      enabled === this.props.enabled &&
+      rolloutPercentage === this.props.rolloutPercentage;
+    if (unchanged) return this;
     return new FeatureFlag({
       ...this.props,
-      description: changes.description === undefined ? this.props.description : changes.description,
-      enabled: changes.enabled ?? this.props.enabled,
-      rolloutPercentage:
-        changes.rolloutPercentage === undefined
-          ? this.props.rolloutPercentage
-          : assertRollout(changes.rolloutPercentage),
+      description,
+      enabled,
+      rolloutPercentage,
       updatedAt: new Date(),
     });
   }

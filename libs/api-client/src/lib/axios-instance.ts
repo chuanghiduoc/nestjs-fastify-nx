@@ -25,7 +25,11 @@ export interface CancellablePromise<T> extends Promise<T> {
 
 export const customAxiosInstance = <T>(config: AxiosRequestConfig): CancellablePromise<T> => {
   const controller = new AbortController();
-  const promise = axiosInstance({ ...config, signal: controller.signal }).then(
+  const callerSignal = config.signal as AbortSignal | undefined;
+  const signal = callerSignal
+    ? AbortSignal.any([callerSignal, controller.signal])
+    : controller.signal;
+  const promise = axiosInstance({ ...config, signal }).then(
     ({ data }) => data as T,
   ) as CancellablePromise<T>;
   promise.cancel = () => controller.abort('Query was cancelled');

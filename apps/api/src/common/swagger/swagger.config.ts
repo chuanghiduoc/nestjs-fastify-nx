@@ -23,7 +23,7 @@ const API_TITLE = 'NestJS Fastify Nx Boilerplate';
 const PROBLEM_JSON = 'application/problem+json';
 const DOCS_ROUTE_PREFIX = '/docs';
 const REQUEST_ID_HEADER = 'X-Request-Id';
-const AUTH_PATH_PREFIX = '/api/auth';
+export const AUTH_PATH_PREFIX = '/api/auth';
 const AUTH_TAG = 'auth';
 
 // Credential paths that create a session (no auth required yet). Better Auth's generated spec marks
@@ -92,6 +92,15 @@ export async function buildSwaggerDocument(app: INestApplication): Promise<OpenA
         description: `Session cookie issued by POST ${AUTH_PATH_PREFIX}/sign-in/email.`,
       },
       'session',
+    )
+    .addApiKey(
+      {
+        type: 'apiKey',
+        in: 'header',
+        name: 'X-Api-Key',
+        description: 'Organization API key.',
+      },
+      'apiKey',
     );
 
   const config = builder.build();

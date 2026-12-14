@@ -17,7 +17,10 @@ interface RetentionCandidate {
   id: string;
   key: string;
   bucket: string;
+  deletedAt: Date;
 }
+
+const PURGE_START = { deletedAt: new Date(0), id: '00000000-0000-0000-0000-000000000000' };
 
 @Injectable()
 export class StoredFileCleanupTask {
@@ -42,6 +45,7 @@ export class StoredFileCleanupTask {
   private cleanupRunning = false;
   private orphanRunning = false;
   private purgeRunning = false;
+  private purgeCursor = PURGE_START;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -150,12 +154,18 @@ export class StoredFileCleanupTask {
 
       for (let batch = 0; batch < this.purgeMaxBatches; batch++) {
         const candidates = await this.prisma.db.$queryRaw<RetentionCandidate[]>`
-          SELECT id, key, bucket
+          SELECT id, key, bucket, "deletedAt"
             FROM stored_files
            WHERE "deletedAt" IS NOT NULL AND "deletedAt" < ${cutoff}
-           ORDER BY "deletedAt"
+             AND ("deletedAt", id) > (${this.purgeCursor.deletedAt}, ${this.purgeCursor.id}::uuid)
+           ORDER BY "deletedAt", id
            LIMIT ${this.batchSize}`;
-        if (candidates.length === 0) break;
+        const last = candidates.at(-1);
+        this.purgeCursor =
+          last && candidates.length === this.batchSize
+            ? { deletedAt: last.deletedAt, id: last.id }
+            : PURGE_START;
+        if (!last) break;
 
         const purged = await this.purgeBatch(candidates);
         if (purged === 0) {

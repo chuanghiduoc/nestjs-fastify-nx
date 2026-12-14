@@ -77,6 +77,7 @@ export class UpdateFeatureFlagHandler implements ICommandHandler<
       rolloutPercentage: command.rolloutPercentage,
     };
     const updated = existing.withChanges(changes);
+    if (updated === existing) return toFeatureFlagDto(existing);
     const payload: FeatureFlagUpdatedPayload = {
       userId: command.userId,
       key: updated.key,

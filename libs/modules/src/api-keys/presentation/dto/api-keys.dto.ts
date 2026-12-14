@@ -11,7 +11,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { CursorPaginationDto } from '@nestjs-fastify-nx/contracts';
+import { CursorPaginationDto, QueryBoolean } from '@nestjs-fastify-nx/contracts';
 import { ALL_PERMISSIONS } from '@nestjs-fastify-nx/shared';
 
 export class CreateApiKeyDto {
@@ -53,7 +53,7 @@ export class ListApiKeysFilterDto extends CursorPaginationDto {
     default: false,
   })
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true')
+  @QueryBoolean()
   @IsBoolean()
   includeRevoked?: boolean;
 }

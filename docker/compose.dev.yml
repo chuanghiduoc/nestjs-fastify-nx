@@ -37,6 +37,7 @@ services:
     environment:
       # Container-to-container: hostname is the service name, port is the container port (5432).
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_DIRECT_URL: ''
 
   db-grants:
     image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
@@ -216,6 +217,7 @@ services:
       OTEL_SERVICE_NAME: nestjs-fastify-scheduler
       # Container-to-container connection uses service names and internal ports.
       DATABASE_URL: postgresql://${SCHEDULER_DB_USER:-scheduler_user}:${SCHEDULER_DB_PASSWORD:?SCHEDULER_DB_PASSWORD is required — run ./scripts/gen-env.sh}@postgres:5432/${POSTGRES_DB:-nestjs_db}
+      DATABASE_DIRECT_URL: ''
       REDIS_CACHE_HOST: redis-cache
       REDIS_CACHE_PORT: '6379'
       REDIS_QUEUE_HOST: redis-queue

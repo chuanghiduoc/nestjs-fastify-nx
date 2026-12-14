@@ -238,13 +238,26 @@ export function registerIdempotency(
     return payload;
   });
 
+  const abandonUndispatched = async (req: RequestWithIdempotency): Promise<void> => {
+    const ctx = req.idempotency;
+    if (!ctx) return;
+    req.idempotency = undefined;
+    const store = req.isMultipart?.() ? multipartStore : defaultStore;
+    await store.release(ctx.storeKey, ctx.ownerToken).catch((err: unknown) => {
+      reportError(`idempotency release failed: ${(err as Error).message}`);
+    });
+  };
+
   return {
     async intercept(context, next) {
       if (context.getType() !== 'http') return next.handle();
       const http = context.switchToHttp();
       const reply = http.getResponse<FastifyReply>();
-      await acquire(http.getRequest<FastifyRequest>(), reply);
-      return reply.sent ? of(undefined) : next.handle();
+      const request = http.getRequest<RequestWithIdempotency>();
+      await acquire(request, reply);
+      if (!reply.sent) return next.handle();
+      await abandonUndispatched(request);
+      return of(undefined);
     },
   };
 }

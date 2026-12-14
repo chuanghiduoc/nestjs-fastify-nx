@@ -20,6 +20,7 @@ export class CreateTermDto {
     maxLength: MAX_TERM_CONTENT_JSON_BYTES,
   })
   @IsString()
+  @Matches(/\S/, { message: 'content must not be blank' })
   @ValidateBy(
     {
       name: 'maxTermContentJsonBytes',

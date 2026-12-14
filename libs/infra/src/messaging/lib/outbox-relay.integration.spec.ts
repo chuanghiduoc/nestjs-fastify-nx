@@ -89,6 +89,24 @@ describe('Outbox relay and publisher (integration)', () => {
     expect(bus.publish).toHaveBeenCalledTimes(1);
   });
 
+  it('publishes the events of one aggregate in creation order', async () => {
+    const ids = [3, 1, 4, 2, 5].map((n) => `019dd1a5-9235-70db-8d57-54050000010${n}`);
+    for (const [position, id] of ids.entries()) {
+      await seedEvent(id, { eventId: id });
+      await prisma.db.outboxEvent.update({
+        where: { id },
+        data: { createdAt: new Date(Date.UTC(2026, 0, 1, 0, ids.length - position)) },
+      });
+    }
+
+    await relay.tick();
+
+    const published = bus.publish.mock.calls.map(
+      ([event]) => (event as { eventId: string }).eventId,
+    );
+    expect(published).toEqual([...ids].reverse());
+  });
+
   it('does not claim a row until its backoff window expires', async () => {
     const id = '019dd1a5-9235-70db-8d57-540500000012';
     await seedEvent(id, { nextAttemptAt: new Date(Date.now() + 60_000) });

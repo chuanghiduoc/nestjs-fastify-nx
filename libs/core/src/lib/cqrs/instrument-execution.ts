@@ -24,7 +24,11 @@ export function instrumentBusExecution<TResult>(
     const startedAt = process.hrtime.bigint();
     const finish = (status: CqrsExecutionStatus): void => {
       const durationSeconds = Number(process.hrtime.bigint() - startedAt) / 1e9;
-      recordMetric(name, status, durationSeconds);
+      try {
+        recordMetric(name, status, durationSeconds);
+      } catch {
+        span.addEvent('cqrs.metrics_recorder_failed');
+      }
     };
     try {
       const result = await execute();

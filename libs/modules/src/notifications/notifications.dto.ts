@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional } from 'class-validator';
-import { CursorPaginationDto } from '@nestjs-fastify-nx/contracts';
+import { CursorPaginationDto, QueryBoolean } from '@nestjs-fastify-nx/contracts';
 
 export class ListNotificationsFilterDto extends CursorPaginationDto {
   @ApiPropertyOptional({
@@ -10,7 +9,7 @@ export class ListNotificationsFilterDto extends CursorPaginationDto {
     default: false,
   })
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true')
+  @QueryBoolean()
   @IsBoolean()
   unreadOnly?: boolean;
 }

@@ -79,6 +79,18 @@ else
   VOLUME_NOTE="(volumes preserved)"
 fi
 
+sec::source_env COMPOSE_PROJECT_NAME
+PROJECT_NAME="${COMPOSE_PROJECT_NAME:-docker}"
+if [[ $PROD -eq 0 && $REMOVE_VOLUMES -eq 1 ]]; then
+  PROJECT_FILES="$(docker ps -a --filter "label=com.docker.compose.project=${PROJECT_NAME}" \
+    --format '{{.Label "com.docker.compose.project.config_files"}}')"
+  if [[ "$PROJECT_FILES" == *compose.prod.yml* ]]; then
+    sec::err "Project '${PROJECT_NAME}' has containers of the prod stack. A dev teardown would delete their volumes."
+    sec::err "Use --prod, or use --keep-volumes."
+    exit 1
+  fi
+fi
+
 sec::log "Tearing down ${STACK_LABEL} stack ${VOLUME_NOTE}"
 
 ENV_FILE_ARGS=()

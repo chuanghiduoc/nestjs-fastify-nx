@@ -55,7 +55,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
   ): Promise<StoredFile | null> {
     const row = await this.prisma.runTenantScoped(
       (client) => client.storedFile.findFirst({ where: { ...where, deletedAt: null } }),
-      { readOnly: true },
+      { readOnly: false },
     );
     return row ? this.toDomain(row) : null;
   }

@@ -84,6 +84,18 @@ describe.each(BUSES)('Traced $kind bus', ({ kind, create, base, recorded }) => {
     expect(recorded(recorder)).toHaveBeenCalledWith('Ping', 'error', expect.any(Number));
   });
 
+  it('keeps the result and the original error when the metrics recorder throws', async () => {
+    vi.mocked(recorded(recorder)).mockImplementation(() => {
+      throw new Error('recorder down');
+    });
+
+    vi.spyOn(base, 'execute').mockResolvedValueOnce('ok');
+    await expect(create().execute(new Ping())).resolves.toBe('ok');
+
+    vi.spyOn(base, 'execute').mockRejectedValueOnce(new Error('boom'));
+    await expect(create().execute(new Ping())).rejects.toThrow('boom');
+  });
+
   it('does not throw when no metrics recorder is registered', async () => {
     CqrsMetricsRecorderHolder.reset();
     vi.spyOn(base, 'execute').mockResolvedValue('ok');

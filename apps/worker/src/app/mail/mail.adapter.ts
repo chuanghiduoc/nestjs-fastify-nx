@@ -12,6 +12,7 @@ export interface SendMailOptions {
 }
 
 const SMTP_CONNECTION_TIMEOUT_MS = 10_000;
+const SMTP_IDLE_TIMEOUT_MS = 30_000;
 
 @Injectable()
 export class MailAdapter implements OnModuleInit, OnModuleDestroy {
@@ -38,6 +39,7 @@ export class MailAdapter implements OnModuleInit, OnModuleDestroy {
       secure: this.config.get('MAIL_SECURE', { infer: true }),
       requireTLS: this.config.get('MAIL_REQUIRE_TLS', { infer: true }),
       connectionTimeout: SMTP_CONNECTION_TIMEOUT_MS,
+      socketTimeout: SMTP_IDLE_TIMEOUT_MS,
     });
 
     const name = this.config.get('MAIL_DEFAULT_NAME', { infer: true });

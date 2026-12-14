@@ -11,7 +11,7 @@
     "greeting": "Chào bạn,",
     "greeting_named": "Chào {name},",
     "lead": "Vui lòng xác nhận địa chỉ email bằng cách bấm vào liên kết dưới đây:",
-    "expiry": "Liên kết sẽ hết hạn sau 24 giờ."
+    "expiry": "Liên kết sẽ hết hạn sau {hours} giờ."
   },
   "email_change": {
     "subject": "Xác nhận thay đổi email",

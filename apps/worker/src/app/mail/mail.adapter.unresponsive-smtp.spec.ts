@@ -1,4 +1,10 @@
-import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import {
+  createServer,
+  Socket as ClientSocket,
+  type AddressInfo,
+  type Server,
+  type Socket,
+} from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
@@ -7,6 +13,7 @@ import { MailAdapter } from './mail.adapter';
 
 const SETUP_TIMEOUT_MS = 10_000;
 const RETRY_DELAY_MS = 1_000;
+const IDLE_TIMEOUT_MS = 30_000;
 
 function config(port: number): ConfigService<WorkerEnvConfig, true> {
   const values: Record<string, unknown> = {
@@ -108,6 +115,33 @@ describe('MailAdapter against an SMTP server that never greets', () => {
       { err: expect.objectContaining({ code: 'ETIMEDOUT' }) },
       expect.stringContaining('SMTP transport verification failed'),
     );
+  });
+
+  it('fails a send when the server goes silent after its greeting', async () => {
+    const clientTimeout = vi.spyOn(ClientSocket.prototype, 'setTimeout');
+    adapter.onModuleInit();
+    const outcome = adapter
+      .send({ to: 'user@example.test', subject: 'Hi', html: '<p>Hi</p>' })
+      .then(
+        () => 'sent',
+        (error: { code?: string }) => error.code,
+      );
+
+    await until((seen) => seen.sockets.length === 2);
+    await Promise.all(
+      connections.sockets.map(async (socket) => {
+        const hello = new Promise((resolve) => socket.once('data', resolve));
+        socket.write('220 silent.example.test ESMTP\r\n');
+        await hello;
+      }),
+    );
+    const idleClients = clientTimeout.mock.calls.flatMap(([timeout], call) =>
+      timeout === IDLE_TIMEOUT_MS ? [clientTimeout.mock.contexts[call] as Socket] : [],
+    );
+    expect(idleClients).toHaveLength(2);
+    for (const client of idleClients) client.emit('timeout');
+
+    await expect(outcome).resolves.toBe('ETIMEDOUT');
   });
 
   it('fails a send when the setup timeout elapses', async () => {

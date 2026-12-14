@@ -288,6 +288,37 @@ describe('PrismaUserRepository (integration)', () => {
       expect(result.items[0].email.toString()).toBe('admin@test.com');
     });
 
+    it.each(['admin', 'admin,billing', 'billing,admin', 'billing,admin,support'])(
+      'matches the role inside the stored list "%s"',
+      async (storedRole) => {
+        const holder = UserFactory.create({ email: 'holder@test.com' });
+        const similar = UserFactory.create({ email: 'similar@test.com' });
+        await repository.save(holder);
+        await repository.save(similar);
+        await prismaService.db.organizationRole.createMany({
+          data: ['billing', 'support', 'superadmin', 'admin2'].map((role) => ({
+            organizationId: ORG_ID,
+            role,
+            permission: '{}',
+          })),
+        });
+        await prismaService.db.member.createMany({
+          data: [
+            { organizationId: ORG_ID, userId: holder.id, role: storedRole },
+            { organizationId: ORG_ID, userId: similar.id, role: 'superadmin,admin2' },
+          ],
+        });
+
+        const result = await repository.findAllCursor({
+          organizationId: ORG_ID,
+          limit: 10,
+          role: 'admin',
+        });
+
+        expect(result.items.map((user) => user.id)).toEqual([holder.id]);
+      },
+    );
+
     it('keeps the organization scope when role and search are combined', async () => {
       const otherOrgId = '019dd1a5-9235-70db-8d57-54ef90300003';
       await prismaService.db.organization.create({

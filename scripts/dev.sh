@@ -24,7 +24,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/security/_lib.sh"
 cd "$(sec::repo_root)"
-sec::source_env API_DEBUG_PORT POSTGRES_PORT POSTGRES_DB \
+sec::source_env API_DEBUG_PORT POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD \
   API_DB_USER API_DB_PASSWORD WORKER_DB_USER WORKER_DB_PASSWORD \
   SCHEDULER_DB_USER SCHEDULER_DB_PASSWORD
 
@@ -90,10 +90,12 @@ if [[ $NO_INFRA -eq 0 ]]; then
   # shellcheck disable=SC2086
   docker compose "${COMPOSE_ARGS[@]}" up --no-log-prefix garage-init
 
-  # Apply migrations from the host (DATABASE_URL already points at localhost).
+  # Apply migrations from the host, always to the bundled Postgres.
   # `deploy` only runs committed migrations — no schema drift prompts.
   sec::log "Applying migrations (prisma migrate deploy)"
-  pnpm exec prisma migrate deploy
+  DATABASE_DIRECT_URL='' \
+    DATABASE_URL="postgresql://$(sec::urlencode "${POSTGRES_USER:-postgres}"):$(sec::urlencode "${POSTGRES_PASSWORD:-postgres}")@localhost:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-nestjs_db}" \
+    pnpm exec prisma migrate deploy
 
   # --no-deps because the compose `migration` service is not used on this path — migrations were
   # just applied from the host, and pulling it in would build an image this flow never runs.

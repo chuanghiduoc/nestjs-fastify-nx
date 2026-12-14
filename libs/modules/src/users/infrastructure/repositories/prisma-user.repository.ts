@@ -24,6 +24,18 @@ type UserRow = {
   memberships?: Array<{ role: string }>;
 };
 
+function holdsRole(role: string): Prisma.MemberWhereInput {
+  const escaped = escapeLikePattern(role);
+  return {
+    OR: [
+      { role },
+      { role: { startsWith: `${escaped},` } },
+      { role: { endsWith: `,${escaped}` } },
+      { role: { contains: `,${escaped},` } },
+    ],
+  };
+}
+
 @Injectable()
 export class PrismaUserRepository implements UserRepositoryPort {
   private readonly logger = new Logger(PrismaUserRepository.name);
@@ -130,7 +142,7 @@ export class PrismaUserRepository implements UserRepositoryPort {
   async findAllCursor(options: FindAllCursorOptions): Promise<FindAllCursorResult> {
     const { organizationId, startingAfter, limit, role, status, search } = options;
     const where: Prisma.UserWhereInput = {
-      memberships: { some: { organizationId, ...(role ? { role } : {}) } },
+      memberships: { some: { organizationId, ...(role ? holdsRole(role) : {}) } },
     };
     if (status) where.status = status;
     if (search) {
