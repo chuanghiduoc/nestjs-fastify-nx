@@ -41,7 +41,7 @@ describe('Upload E2E', () => {
       expect(res.body.url.length).toBeGreaterThan(0);
       expect(typeof res.body.fields).toBe('object');
       expect(res.body.fields['Content-Type']).toBe('image/png');
-      expect(res.body.key).toMatch(/^uploads\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.png$/i);
+      expect(res.body.key).toMatch(/^uploads\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.png$/i);
       expect(typeof res.body.bucket).toBe('string');
       expect(typeof res.body.expiresAt).toBe('string');
       // maxBytes must mirror UPLOAD_MAX_FILE_BYTES wired in test-app.ts (5 MB).

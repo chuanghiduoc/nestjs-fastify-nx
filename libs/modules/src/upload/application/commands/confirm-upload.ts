@@ -57,7 +57,7 @@ export class ConfirmUploadHandler implements ICommandHandler<
 
   async execute(command: ConfirmUploadCommand): Promise<StoredFileResult> {
     // Ownership is checked before any storage call so a cross-user key never reaches S3.
-    assertOwnsSourceKey(command.sourceKey, command.userId);
+    assertOwnsSourceKey(command.sourceKey, command);
 
     const existing = await this.files.findBySourceKey(command.sourceKey);
     if (existing) {

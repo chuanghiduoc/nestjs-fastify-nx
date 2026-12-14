@@ -160,7 +160,9 @@ export class UploadController {
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: PresignUploadDto,
   ): Promise<PresignedUpload> {
-    return this.commandBus.execute(new PresignUploadCommand(user.userId, dto.contentType));
+    return this.commandBus.execute(
+      new PresignUploadCommand(requireOrganizationId(user), user.userId, dto.contentType),
+    );
   }
 
   @Post('confirm')

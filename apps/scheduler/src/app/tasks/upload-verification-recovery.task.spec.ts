@@ -45,6 +45,7 @@ describe('UploadVerificationRecoveryTask', () => {
     const sql = query.mock.calls[0][0].join('');
     expect(sql).toContain('status = \'VERIFYING\' AND "deletedAt" IS NULL');
     expect(sql).toContain('ORDER BY "updatedAt", id');
+    expect(sql).not.toContain('"updatedAt" >=');
     expect(query.mock.calls[0].at(-1)).toBe(100);
   });
 
@@ -82,7 +83,7 @@ describe('UploadVerificationRecoveryTask', () => {
     await task.recover();
     expect(enqueueUploadVerification).toHaveBeenCalledTimes(2);
     expect(query.mock.calls[1].slice(1)).toEqual(
-      query.mock.calls[0].slice(1).map((value, index) => (index < 2 ? expect.any(Date) : value)),
+      query.mock.calls[0].slice(1).map((value, index) => (index < 1 ? expect.any(Date) : value)),
     );
   });
 

@@ -5,6 +5,7 @@ import { PresignUploadCommand } from './presign-upload';
 import { PresignUploadHandler } from './presign-upload';
 
 const USER_ID = '019dd1a5-9235-70db-8d57-54ef901d8185';
+const ORGANIZATION_ID = '01900000-0000-7000-8000-00000000a001';
 const LIMITS: UploadLimits = {
   bucket: 'uploads',
   malwareScanEnabled: true,
@@ -20,13 +21,13 @@ function build() {
 }
 
 describe('PresignUploadHandler', () => {
-  it('scopes the key under the caller and mirrors the configured cap and expiry', async () => {
+  it('scopes the key under the caller and the organization and mirrors the configured cap and expiry', async () => {
     const { handler, storage } = build();
 
-    await handler.execute(new PresignUploadCommand(USER_ID, 'image/png'));
+    await handler.execute(new PresignUploadCommand(ORGANIZATION_ID, USER_ID, 'image/png'));
 
     expect(storage.presignUpload).toHaveBeenCalledWith(
-      expect.stringMatching(new RegExp(`^uploads/${USER_ID}/[0-9a-f-]+\\.png$`)),
+      expect.stringMatching(new RegExp(`^uploads/${USER_ID}/${ORGANIZATION_ID}/[0-9a-f-]+\\.png$`)),
       { contentType: 'image/png', maxBytes: LIMITS.maxFileBytes, expiresInSeconds: 300 },
     );
   });
@@ -35,7 +36,9 @@ describe('PresignUploadHandler', () => {
     const { handler, storage } = build();
 
     await expect(
-      handler.execute(new PresignUploadCommand(USER_ID, 'application/x-msdownload')),
+      handler.execute(
+        new PresignUploadCommand(ORGANIZATION_ID, USER_ID, 'application/x-msdownload'),
+      ),
     ).rejects.toMatchObject({ kind: 'validation', code: 'upload_mime_not_allowed' });
     expect(storage.presignUpload).not.toHaveBeenCalled();
   });

@@ -22,6 +22,20 @@ export class UploadPublicationService {
   ) {}
 
   async result(file: StoredFile, correlationId?: string): Promise<StoredFileResult> {
+    await this.requestVerification(file, correlationId);
+    const url = await this.downloadUrl(file).catch((err: unknown) => {
+      this.logger.error({ err, fileId: file.id }, 'Download URL signing failed; returning the id');
+      return undefined;
+    });
+    return this.describe(file, url);
+  }
+
+  async current(file: StoredFile): Promise<StoredFileResult> {
+    await this.requestVerification(file);
+    return this.describe(file, await this.downloadUrl(file));
+  }
+
+  private async requestVerification(file: StoredFile, correlationId?: string): Promise<void> {
     if (file.status === STORED_FILE_STATUS.VERIFYING) {
       await this.verification
         .dispatch({
@@ -38,6 +52,14 @@ export class UploadPublicationService {
           );
         });
     }
+  }
+
+  private async downloadUrl(file: StoredFile): Promise<string | undefined> {
+    if (file.status !== STORED_FILE_STATUS.READY) return undefined;
+    return this.storage.getSignedUrl(file.key, undefined, file.bucket);
+  }
+
+  private describe(file: StoredFile, url: string | undefined): StoredFileResult {
     return {
       id: file.id,
       key: file.key,
@@ -45,10 +67,7 @@ export class UploadPublicationService {
       size: file.size,
       status: file.status,
       scanOutcome: file.scanOutcome,
-      url:
-        file.status === STORED_FILE_STATUS.READY
-          ? await this.storage.getSignedUrl(file.key, undefined, file.bucket)
-          : undefined,
+      url,
     };
   }
 }

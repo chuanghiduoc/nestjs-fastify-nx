@@ -103,6 +103,26 @@ describe('StoredFileCleanupTask stale upload cleanup (integration)', () => {
     );
   });
 
+  it('reaches a file without an object behind a full batch of kept files', async () => {
+    vi.stubEnv('STORED_FILE_CLEANUP_BATCH_SIZE', '2');
+    const kept = [storedFile(VERIFYING, null), storedFile(VERIFYING, null)];
+    const missing = { ...storedFile(VERIFYING, null), updatedAt: new Date(+STALE_AT + 1_000) };
+    await prisma.db.storedFile.createMany({ data: [...kept, missing] });
+    const { task, storage } = buildTask();
+    storage.head.mockImplementation(async (key) =>
+      key === missing.key
+        ? null
+        : { contentType: 'image/png', size: 1, bucket: 'uploads', etag: 'etag' },
+    );
+
+    await task.cleanup();
+    await task.cleanup();
+
+    const rows = await prisma.db.storedFile.findMany({ select: { id: true } });
+    expect(rows.map(({ id }) => id).sort()).toEqual(kept.map(({ id }) => id).sort());
+    expect(storage.delete).toHaveBeenCalledExactlyOnceWith(missing.key, 'uploads');
+  });
+
   it.each([FINALIZING, VERIFYING])('rechecks deletion when claiming a %s row', async (status) => {
     const file = storedFile(status, null);
     await prisma.db.storedFile.create({ data: file });

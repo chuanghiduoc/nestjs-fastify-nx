@@ -34,7 +34,7 @@ const schedulerEnvSchema = z
     USER_PURGE_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).default(500),
     USER_PURGE_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(200),
     STORED_FILE_CLEANUP_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).default(500),
-    STORED_FILE_FINALIZING_STALE_MINUTES: z.coerce.number().int().min(5).max(1_440).default(60),
+    STORED_FILE_FINALIZING_STALE_MINUTES: z.coerce.number().int().min(90).max(1_440).default(90),
     STORED_FILE_VERIFYING_STALE_HOURS: z.coerce.number().int().min(1).max(168).default(24),
     STORED_FILE_REJECTED_RETAIN_HOURS: z.coerce.number().int().min(1).max(8_760).default(72),
     STORED_FILE_ORPHAN_GRACE_MINUTES: z.coerce.number().int().min(5).max(1_440).default(60),

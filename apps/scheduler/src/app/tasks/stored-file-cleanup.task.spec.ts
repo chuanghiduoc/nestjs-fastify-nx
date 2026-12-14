@@ -111,6 +111,24 @@ describe('StoredFileCleanupTask', () => {
       );
     });
 
+    it('keeps a stale VERIFYING file whose object still exists', async () => {
+      const queryRaw = vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([makeCandidate()]);
+      const head = vi
+        .fn()
+        .mockResolvedValue({ contentType: 'image/png', size: 10, bucket: 'uploads', etag: 'e' });
+      const { task, prisma, storage } = buildTask({ queryRaw, head });
+
+      await task.cleanup();
+
+      expect(storage.delete).not.toHaveBeenCalled();
+      expect(prisma.db.storedFile.updateMany).not.toHaveBeenCalled();
+      expect(prisma.db.storedFile.delete).not.toHaveBeenCalled();
+    });
+
     it('skips deletion when the HEAD check itself fails (never delete a possibly-live object)', async () => {
       const candidate = makeCandidate({ status: 'VERIFYING' });
       const queryRaw = vi
