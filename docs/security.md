@@ -240,7 +240,8 @@ that matter, all enforced in code and pinned by tests:
   calling member actually holds; anything beyond them is refused with
   `api_key_scope_exceeds_grant`. Without this, `api_key:create` is a grant of the whole catalog.
 - **A key does not outlive the members of its organization.** When the last member goes, the
-  database revokes every key of the organization in the same transaction.
+  database revokes every key of the organization in the same transaction. Key creation locks the
+  membership of the issuer, so a departure at the same time cannot leave a live key.
 - **A new key holds only usable scopes.** `API_KEY_SCOPES` (`libs/shared/src/lib/permissions.ts`)
   lists the permissions of the routes that carry `@AllowApiKey()`. When you open a route to keys,
   add its permission to this list. `apps/api/src/app/api-key-scopes.spec.ts` fails if they differ.

@@ -1,8 +1,14 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
+import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
+import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
+import {
+  CreateApiKeyCommand,
+  CreateApiKeyHandler,
+} from '../../application/commands/create-api-key';
 import { ApiKey, type ApiKeyProps } from '../../domain/entities/api-key.entity';
 import { PrismaApiKeyRepository } from './prisma-api-key.repository';
 
@@ -82,6 +88,61 @@ describe('PrismaApiKeyRepository (integration)', () => {
     expect(row.prefix).toBe(entity.prefix);
     expect(row.scopes).toEqual([PERMISSIONS.FEATURE_FLAG_READ]);
     expect(JSON.stringify(row)).not.toContain(raw);
+  });
+
+  describe('issuance while the issuer leaves', () => {
+    const BLOCKED_STATEMENT_MS = 300;
+
+    function issueWith(publish: () => Promise<void>): Promise<unknown> {
+      const handler = new CreateApiKeyHandler(
+        repository,
+        {
+          permissionsFor: () => Promise.resolve([PERMISSIONS.FEATURE_FLAG_READ]),
+        } as unknown as AuthorizationPort,
+        prisma,
+        { publish } as unknown as EventPublisherPort,
+      );
+      return handler.execute(
+        new CreateApiKeyCommand({
+          organizationId: ORG_A,
+          userId: USER_ID,
+          name: 'CI bot',
+          scopes: [PERMISSIONS.FEATURE_FLAG_READ],
+        }),
+      );
+    }
+
+    async function leave(): Promise<void> {
+      await prisma.db.member.deleteMany({ where: { userId: USER_ID } });
+    }
+
+    beforeEach(async () => {
+      await prisma.db.member.create({
+        data: { organizationId: ORG_A, userId: USER_ID, role: SYSTEM_ROLES.OWNER },
+      });
+    });
+
+    it('leaves no live key when the last member goes before the key is committed', async () => {
+      let departure: Promise<void> = Promise.resolve();
+
+      await issueWith(async () => {
+        departure = leave();
+        await Promise.race([departure, sleep(BLOCKED_STATEMENT_MS)]);
+      });
+      await departure;
+
+      expect(await prisma.db.apiKey.count()).toBe(1);
+      expect(await prisma.db.apiKey.count({ where: { revokedAt: null } })).toBe(0);
+    });
+
+    it('refuses an issuer who is no longer a member', async () => {
+      await leave();
+
+      await expect(issueWith(() => Promise.resolve())).rejects.toMatchObject({
+        kind: 'forbidden',
+      });
+      expect(await prisma.db.apiKey.count()).toBe(0);
+    });
   });
 
   it('hides revoked keys unless includeRevoked is true', async () => {

@@ -2,10 +2,12 @@ import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import {
   AUTHORIZATION_PORT,
+  DomainException,
   EVENT_PUBLISHER_PORT,
   type AuthorizationPort,
   type EventPublisherPort,
 } from '@nestjs-fastify-nx/core';
+import { ERROR_CODES, I18N_KEYS, fieldProblem } from '@nestjs-fastify-nx/contracts';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import {
@@ -15,6 +17,18 @@ import {
 import { ApiKey } from '../../domain/entities/api-key.entity';
 import { toApiKeyDto, type IssuedApiKeyDto } from '../dto/api-key.dto';
 import type { ApiKeyIssuedPayload } from '../../contract';
+
+function issuerLeftOrganization(): DomainException {
+  return new DomainException(
+    fieldProblem({
+      kind: 'forbidden',
+      code: ERROR_CODES.FORBIDDEN,
+      messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
+      path: 'organizationId',
+      message: 'The issuer is no longer a member of the organization',
+    }),
+  );
+}
 
 export interface CreateApiKeyInput {
   readonly organizationId: string;
@@ -74,6 +88,8 @@ export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand,
     };
 
     await this.prisma.transaction(async () => {
+      const held = await this.apiKeys.holdIssuerMembership(command.organizationId, command.userId);
+      if (!held) throw issuerLeftOrganization();
       await this.apiKeys.create(entity);
       await this.events.publish({
         eventId: generateId(),
