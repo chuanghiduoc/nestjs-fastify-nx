@@ -29,7 +29,7 @@ only one replica relays at a time.
 
 Domain code publishes through the `EVENT_PUBLISHER_PORT` token (defined in
 `@nestjs-fastify-nx/core`). The implementation behind it is selected at
-bootstrap by `EVENT_PUBLISHER_DRIVER`:
+bootstrap by `EVENT_PUBLISHER_DRIVER` (default `outbox`):
 
 | Driver      | Implementation    | Durability                     | Use when                           |
 | ----------- | ----------------- | ------------------------------ | ---------------------------------- |

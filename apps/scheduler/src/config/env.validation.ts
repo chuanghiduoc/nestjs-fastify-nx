@@ -60,7 +60,7 @@ const schedulerEnvSchema = z
 
     STORAGE_ORPHAN_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(1),
 
-    EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('inprocess'),
+    EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('outbox'),
 
     ...sentryEnvShape(0.01),
   })
