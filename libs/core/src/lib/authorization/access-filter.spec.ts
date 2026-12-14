@@ -23,6 +23,25 @@ describe('applyAccessFilter', () => {
     ).toEqual({ organizationId: 'org-1', ownerId: 'u' });
   });
 
+  it('keeps a base constraint on the field that the filter also constrains', () => {
+    expect(
+      applyAccessFilter({ ownerId: 'a' }, { kind: 'predicate', where: { ownerId: 'b' } }),
+    ).toEqual({ ownerId: 'a', AND: [{ ownerId: 'b' }] });
+    expect(applyAccessFilter({ id: 'a' }, { kind: 'ids', ids: ['b'], truncated: false })).toEqual({
+      id: 'a',
+      AND: [{ id: { in: ['b'] } }],
+    });
+  });
+
+  it('keeps the AND conditions of the base', () => {
+    expect(
+      applyAccessFilter({ a: 0, AND: { b: 1 } }, { kind: 'predicate', where: { a: 2 } }),
+    ).toEqual({
+      a: 0,
+      AND: [{ b: 1 }, { a: 2 }],
+    });
+  });
+
   it('narrows to the allowed ids', () => {
     expect(applyAccessFilter({}, { kind: 'ids', ids: ['a', 'b'], truncated: false })).toEqual({
       id: { in: ['a', 'b'] },
