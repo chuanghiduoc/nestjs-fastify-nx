@@ -20,6 +20,7 @@ const USER_ID = '019dd1a5-9235-70db-8d57-54ef91300001';
 function bindAll(repository: InMemoryTermRepository): TermRepositoryPort {
   return {
     findPublished: () => repository.findPublished(),
+    findDrafts: () => repository.findPublished(),
     findLatestPublished: (type) => repository.findLatestPublished(type),
     findById: (id) => repository.findById(id),
     create: (term) => repository.create(term),

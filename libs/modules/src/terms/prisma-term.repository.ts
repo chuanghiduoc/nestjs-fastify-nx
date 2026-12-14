@@ -31,6 +31,14 @@ export class PrismaTermRepository implements TermRepositoryPort {
     return rows.map(toEntity);
   }
 
+  async findDrafts(): Promise<Term[]> {
+    const rows = await this.prisma.writeTarget().term.findMany({
+      where: { publishedAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return rows.map(toEntity);
+  }
+
   async findLatestPublished(type: TermType): Promise<Term | null> {
     const row = await this.prisma.readTarget().term.findFirst({
       where: { type, publishedAt: { not: null } },

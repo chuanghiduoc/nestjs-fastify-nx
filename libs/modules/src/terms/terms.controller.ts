@@ -31,6 +31,7 @@ import { CurrentUser, Roles, type AuthenticatedSession } from '@nestjs-fastify-n
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
 import { PERMISSIONS, PLATFORM_ROLES } from '@nestjs-fastify-nx/shared';
 import { ListPublishedTermsQuery } from './list-published-terms';
+import { ListDraftTermsQuery } from './list-draft-terms';
 import { GetLatestTermQuery } from './get-latest-term';
 import { ListMyTermAcceptancesQuery } from './list-my-term-acceptances';
 import { CreateTermCommand } from './create-term';
@@ -41,6 +42,7 @@ import { TERM_TYPE, TERM_TYPES, type TermType } from './term.entity';
 import { CreateTermDto, TermAcceptanceResponseDto, TermResponseDto } from './terms.dto';
 
 const TERMS_PATH = '/api/v1/terms';
+const DRAFTS_PATH = '/api/v1/terms/drafts';
 const ACCEPTANCES_PATH = '/api/v1/terms/acceptances';
 
 @ApiTags('terms')
@@ -86,6 +88,21 @@ export class TermsController {
     const result = await this.queryBus.execute(new ListMyTermAcceptancesQuery(user.userId));
 
     return toUnpaginatedListResponse(ACCEPTANCES_PATH, result.data);
+  }
+
+  @Get('drafts')
+  @Roles(PLATFORM_ROLES.ADMIN)
+  @ApiOperation({
+    summary: 'List the draft versions',
+    description:
+      'Returns every version that is not published, newest first. Use it to find the id of a draft before you publish it.',
+  })
+  @ApiUnpaginatedListResponse(TermResponseDto, { description: 'Draft terms. Not paginated.' })
+  @ApiCommonErrors()
+  async drafts(): Promise<ListResponseDto<TermDto>> {
+    const result = await this.queryBus.execute(new ListDraftTermsQuery());
+
+    return toUnpaginatedListResponse(DRAFTS_PATH, result.data);
   }
 
   @Get(':type/latest')

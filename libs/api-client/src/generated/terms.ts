@@ -22,6 +22,7 @@ import type {
   CreateTermDto,
   TermResponseDto,
   TermsAcceptances200,
+  TermsDrafts200,
   TermsList200,
 } from './api.schemas';
 
@@ -58,6 +59,13 @@ export const getTerms = () => {
     });
   };
   /**
+   * Returns every version that is not published, newest first. Use it to find the id of a draft before you publish it.
+   * @summary List the draft versions
+   */
+  const termsDrafts = () => {
+    return customAxiosInstance<TermsDrafts200>({ url: `/api/v1/terms/drafts`, method: 'GET' });
+  };
+  /**
    * @summary Read the newest published version of one document
    */
   const termsLatest = (type: 'terms_of_service' | 'privacy_policy' | 'cookie_policy') => {
@@ -83,7 +91,15 @@ export const getTerms = () => {
   const termsAccept = (id: string) => {
     return customAxiosInstance<void>({ url: `/api/v1/terms/${id}/accept`, method: 'POST' });
   };
-  return { termsList, termsCreate, termsAcceptances, termsLatest, termsPublish, termsAccept };
+  return {
+    termsList,
+    termsCreate,
+    termsAcceptances,
+    termsDrafts,
+    termsLatest,
+    termsPublish,
+    termsAccept,
+  };
 };
 export type TermsListResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getTerms>['termsList']>>
@@ -93,6 +109,9 @@ export type TermsCreateResult = NonNullable<
 >;
 export type TermsAcceptancesResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getTerms>['termsAcceptances']>>
+>;
+export type TermsDraftsResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getTerms>['termsDrafts']>>
 >;
 export type TermsLatestResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getTerms>['termsLatest']>>

@@ -35,6 +35,7 @@ describe('TermsController platform gating', () => {
   it.each([
     ['create', TermsController.prototype.create],
     ['publish', TermsController.prototype.publish],
+    ['drafts', TermsController.prototype.drafts],
   ])('refuses %s to a tenant owner without the platform ADMIN role', (_name, handler) => {
     expect(() => guard.canActivate(contextFor(handler, SESSION))).toThrow(ForbiddenException);
     expect(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, handler)).toBeUndefined();
@@ -43,6 +44,7 @@ describe('TermsController platform gating', () => {
   it.each([
     ['create', TermsController.prototype.create],
     ['publish', TermsController.prototype.publish],
+    ['drafts', TermsController.prototype.drafts],
   ])('admits %s to a platform ADMIN', (_name, handler) => {
     expect(guard.canActivate(contextFor(handler, platformAdmin))).toBe(true);
   });

@@ -15,9 +15,11 @@ import {
   sessionCookieName,
   type BetterAuthInstance,
 } from '@nestjs-fastify-nx/infra/auth';
+import type { BetterAuthOptions } from 'better-auth';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import ScalarApiReference from '@scalar/fastify-api-reference';
 import { STRICT_AUTH_PATHS } from '../auth-http/auth-rate-limits';
+import { correctAuthSpec } from './better-auth-spec-corrections';
 
 const API_TITLE = 'NestJS Fastify Nx Boilerplate';
 const PROBLEM_JSON = 'application/problem+json';
@@ -184,6 +186,10 @@ async function mergeBetterAuthSpec(app: INestApplication, document: OpenAPIObjec
   const converted = new Converter(authSchema, { verbose: false }).convert() as AuthOpenApiDocument;
 
   if (converted.paths) {
+    const session: BetterAuthOptions['session'] = auth.options.session;
+    correctAuthSpec(converted.paths, Object.values(auth.api), {
+      deferSessionRefresh: session?.deferSessionRefresh === true,
+    });
     document.paths = document.paths ?? {};
     for (const [rawPath, pathItem] of Object.entries(converted.paths)) {
       const fullPath = rawPath.startsWith(AUTH_PATH_PREFIX)

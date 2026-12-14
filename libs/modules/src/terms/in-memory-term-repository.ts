@@ -13,6 +13,10 @@ export class InMemoryTermRepository implements TermRepositoryPort {
     return Promise.resolve([...this.terms.values()].filter((term) => term.isPublished));
   }
 
+  findDrafts(): Promise<Term[]> {
+    return Promise.resolve([...this.terms.values()].filter((term) => !term.isPublished));
+  }
+
   findLatestPublished(type: TermType): Promise<Term | null> {
     const published = [...this.terms.values()]
       .filter((term) => term.type === type && term.publishedAt !== null)

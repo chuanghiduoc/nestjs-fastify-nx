@@ -54,6 +54,20 @@ describe('PrismaTermRepository (integration)', () => {
     expect(stored?.publishedAt?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
   });
 
+  it('finds a draft until it is published', async () => {
+    const term = Term.create({
+      id: '019dd1a5-9235-70db-8d57-540300000010',
+      type: TERM_TYPE.TERMS_OF_SERVICE,
+      version: 'v-draft',
+      content: 'body',
+    });
+    await repository.create(term);
+    expect((await repository.findDrafts()).map((draft) => draft.id)).toEqual([term.id]);
+
+    await repository.publish(term.id, new Date());
+    expect(await repository.findDrafts()).toEqual([]);
+  });
+
   it('resolves the latest published version deterministically on the id tiebreaker', async () => {
     const publishedAt = new Date('2026-04-01T00:00:00.000Z');
     const older = Term.create({
