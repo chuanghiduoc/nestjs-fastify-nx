@@ -13,7 +13,7 @@ A bounded context is a **folder** under `libs/modules/src/<context>/`. The whole
 group is ONE Nx project (`modules`) and ONE workspace package; `libs/modules/package.json`
 maps `./<ctx>` → `./src/<ctx>/index.ts`, so consumers import
 `@nestjs-fastify-nx/modules/<ctx>`. The one other entry is
-`./<ctx>/contract` for a context that publishes event payload schemas (see
+`./<ctx>/contract` for a context that publishes event payload schemas or ports (see
 [`contract/`](#contract--the-published-contract-optional)). There is no
 per-context project, package, or tsconfig.
 
@@ -673,10 +673,11 @@ a deliberate API decision.
 
 ### `contract/` — the published contract (optional)
 
-A context that publishes domain events may add `contract/index.ts`. The
+A context that publishes domain events, or a port for other contexts, may add
+`contract/index.ts`. The
 exports map resolves `@nestjs-fastify-nx/modules/<ctx>/contract` to it. A
-contract holds only what other contexts may depend on: today, one zod payload
-schema per event and its inferred type. `organizations`, `users`,
+contract holds only what other contexts may depend on: one zod payload
+schema per event with its inferred type, and the ports that other contexts call. `organizations`, `users`,
 `feature-flags` and `api-keys` publish one.
 
 ```typescript
@@ -702,6 +703,14 @@ export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAd
 - A consumer that records every stream (`audit-log`) keeps its own tolerant
   local schema with only the fields it reads. It needs no edge.
 - Event names stay in `DOMAIN_EVENTS` in `@nestjs-fastify-nx/shared`.
+- A port in a contract is an interface, its injection token, and its input and
+  result types. No context of this template publishes one.
+- The types of a port use primitives and types from `@nestjs-fastify-nx/shared`.
+  A value object stays inside the owning context.
+- The owning context implements the port. Do not put a port of a context in
+  `libs/core`: `libs/core` holds only the ports of technical capabilities.
+- The module that provides the port is `@Global()` and exports the token. The app
+  imports that module one time. A consumer injects the token from the contract.
 
 ### Table ownership
 

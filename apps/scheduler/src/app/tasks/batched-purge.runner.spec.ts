@@ -5,7 +5,7 @@ import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 const CONFIG: BatchedPurgeConfig = {
   table: 'sessions',
   column: 'expiresAt',
-  envPrefix: 'SESSION',
+  envPrefix: 'BATCHED_PURGE_SPEC',
   defaultBatchSize: 500,
   defaultMaxBatches: 3,
   label: 'Test purge',
