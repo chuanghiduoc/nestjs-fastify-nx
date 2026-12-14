@@ -280,6 +280,23 @@ describe('LocalStorageAdapter', () => {
     expect(await adapter.head('files/u1/kept.png')).not.toBeNull();
   });
 
+  it('expires staged metadata whose object is gone and keeps metadata in use', async () => {
+    const past = new Date('2020-01-01T00:00:00.000Z');
+    const metaDir = join(root, 'meta', 'uploads', 'uploads', 'u1', 'o1');
+    for (const name of ['orphan', 'live']) {
+      await adapter.uploadStream(`uploads/u1/o1/${name}.png`, Readable.from(Buffer.from('x')), {
+        contentType: 'image/png',
+        size: 1,
+      });
+      await utimes(join(metaDir, `${name}.png.json`), past, past);
+    }
+    await rm(join(root, 'objects', 'uploads', 'uploads', 'u1', 'o1', 'orphan.png'));
+
+    await adapter.deleteObjectsOlderThan('uploads', new Date('2021-01-01T00:00:00.000Z'));
+
+    expect(await readdir(metaDir)).toEqual(['live.png.json']);
+  });
+
   it('returns zero when the staging prefix does not exist yet', async () => {
     expect(await adapter.deleteObjectsOlderThan('uploads', new Date())).toBe(0);
   });
