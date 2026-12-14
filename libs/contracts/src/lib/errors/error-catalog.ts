@@ -403,6 +403,13 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Request only scopes within your own permissions.',
   },
   {
+    code: ERROR_CODES.API_KEY_SCOPE_NOT_AVAILABLE,
+    status: 422,
+    title: 'API key scope not available',
+    meaning: 'The requested scopes include a permission that no API key route uses.',
+    resolution: 'Request only the scopes that the API document lists for a new key.',
+  },
+  {
     code: ERROR_CODES.NOTIFICATION_NOT_FOUND,
     status: 404,
     title: 'Notification not found',

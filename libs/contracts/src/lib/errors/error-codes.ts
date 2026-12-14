@@ -56,6 +56,7 @@ export const ERROR_CODES = {
   API_KEY_NOT_FOUND: 'api_key_not_found',
   API_KEY_INVALID_CREDENTIAL: 'api_key_invalid_credential',
   API_KEY_SCOPE_EXCEEDS_GRANT: 'api_key_scope_exceeds_grant',
+  API_KEY_SCOPE_NOT_AVAILABLE: 'api_key_scope_not_available',
 
   NOTIFICATION_NOT_FOUND: 'notification_not_found',
 

@@ -27,13 +27,19 @@ describe('API keys E2E', () => {
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
   });
 
-  async function issueKey(scopes: string[] = [PERMISSIONS.FEATURE_FLAG_READ]): Promise<string> {
+  async function issueKey(): Promise<string> {
     const res = await request(ctx.app.getHttpServer())
       .post('/api/v1/api-keys')
       .set('Cookie', cookie)
-      .send({ name: 'CI bot', scopes })
+      .send({ name: 'CI bot', scopes: [PERMISSIONS.FEATURE_FLAG_READ] })
       .expect(201);
     return res.body.key;
+  }
+
+  async function keyIssuedWithUnusableScope(): Promise<string> {
+    const raw = await issueKey();
+    await ctx.prisma.db.apiKey.updateMany({ data: { scopes: [PERMISSIONS.MEMBER_READ] } });
+    return raw;
   }
 
   it('returns the raw key exactly once, and never again from the listing', async () => {
@@ -89,6 +95,16 @@ describe('API keys E2E', () => {
     expect(res.body.code).toBe('api_key_scope_exceeds_grant');
   });
 
+  it('rejects a scope that no machine route accepts with 422', async () => {
+    const res = await request(ctx.app.getHttpServer())
+      .post('/api/v1/api-keys')
+      .set('Cookie', cookie)
+      .send({ name: 'unusable', scopes: [PERMISSIONS.FILE_READ] })
+      .expect(422);
+
+    expect(res.body.code).toBe('api_key_scope_not_available');
+  });
+
   it('authenticates a machine caller on a route that opted in', async () => {
     const raw = await issueKey();
 
@@ -133,7 +149,7 @@ describe('API keys E2E', () => {
   // A key has no user behind it, so a route that reads @CurrentUser() must refuse it outright
   // rather than reach a handler that assumes a session.
   it('refuses a key on a route that did not opt into machine access', async () => {
-    const raw = await issueKey([PERMISSIONS.MEMBER_READ]);
+    const raw = await issueKey();
 
     const res = await request(ctx.app.getHttpServer())
       .get('/api/v1/users/me')
@@ -193,7 +209,7 @@ describe('API keys E2E', () => {
   });
 
   it('refuses a key whose scopes do not cover the route permission', async () => {
-    const raw = await issueKey([PERMISSIONS.MEMBER_READ]);
+    const raw = await keyIssuedWithUnusableScope();
 
     const res = await request(ctx.app.getHttpServer())
       .get('/api/v1/feature-flags')

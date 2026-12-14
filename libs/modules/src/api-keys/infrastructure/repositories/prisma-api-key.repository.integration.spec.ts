@@ -70,9 +70,9 @@ describe('PrismaApiKeyRepository (integration)', () => {
     const { entity, raw } = ApiKey.issue({
       organizationId: ORG_A,
       name: 'CI bot',
-      scopes: [PERMISSIONS.FILE_READ],
+      scopes: [PERMISSIONS.FEATURE_FLAG_READ],
       createdById: USER_ID,
-      grantedToIssuer: [PERMISSIONS.FILE_READ],
+      grantedToIssuer: [PERMISSIONS.FEATURE_FLAG_READ],
     });
 
     await repository.create(entity);
@@ -80,7 +80,7 @@ describe('PrismaApiKeyRepository (integration)', () => {
     const row = await prisma.db.apiKey.findUniqueOrThrow({ where: { id: entity.id } });
     expect(row.keyHash).toBe(entity.keyHash);
     expect(row.prefix).toBe(entity.prefix);
-    expect(row.scopes).toEqual([PERMISSIONS.FILE_READ]);
+    expect(row.scopes).toEqual([PERMISSIONS.FEATURE_FLAG_READ]);
     expect(JSON.stringify(row)).not.toContain(raw);
   });
 

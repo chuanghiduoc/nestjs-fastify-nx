@@ -84,6 +84,7 @@ export {
 export { MALWARE_SCAN_OUTCOME, type MalwareScanOutcome } from './lib/malware-scan-outcome';
 export {
   ALL_PERMISSIONS,
+  API_KEY_SCOPES,
   PERMISSIONS,
   RESOURCE_TYPES,
   SYSTEM_ROLES,

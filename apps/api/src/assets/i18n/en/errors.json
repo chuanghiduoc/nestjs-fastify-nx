@@ -56,6 +56,7 @@
     "empty_scopes": "An API key must carry at least one scope",
     "unknown_scope": "One or more scopes are outside the permission catalog",
     "scope_exceeds_grant": "An API key cannot carry a permission its creator does not hold",
+    "scope_not_available": "One or more scopes are not available to API keys",
     "expiry_in_past": "expiresAt must be in the future",
     "invalid_credential": "API key is missing, revoked, or expired"
   },

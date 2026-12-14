@@ -600,44 +600,13 @@ export type CreateApiKeyDtoScopesItem =
   (typeof CreateApiKeyDtoScopesItem)[keyof typeof CreateApiKeyDtoScopesItem];
 
 export const CreateApiKeyDtoScopesItem = {
-  'organization:read': 'organization:read',
-  'organization:update': 'organization:update',
-  'organization:delete': 'organization:delete',
-  'member:read': 'member:read',
-  'member:invite': 'member:invite',
-  'member:update': 'member:update',
-  'member:remove': 'member:remove',
-  'team:read': 'team:read',
-  'team:create': 'team:create',
-  'team:update': 'team:update',
-  'team:delete': 'team:delete',
-  'invitation:read': 'invitation:read',
-  'invitation:cancel': 'invitation:cancel',
-  'role:read': 'role:read',
-  'role:create': 'role:create',
-  'role:update': 'role:update',
-  'role:delete': 'role:delete',
-  'file:read': 'file:read',
-  'file:create': 'file:create',
-  'file:delete': 'file:delete',
-  'audit_log:read': 'audit_log:read',
-  'api_key:read': 'api_key:read',
-  'api_key:create': 'api_key:create',
-  'api_key:revoke': 'api_key:revoke',
   'feature_flag:read': 'feature_flag:read',
-  'feature_flag:manage': 'feature_flag:manage',
-  'notification:read': 'notification:read',
-  'notification:update': 'notification:update',
-  'session:read': 'session:read',
-  'session:revoke': 'session:revoke',
-  'term:read': 'term:read',
-  'term:accept': 'term:accept',
 } as const;
 
 export interface CreateApiKeyDto {
   /** Human-readable label for the key. */
   name: string;
-  /** Permissions the key may exercise. Every scope must be in the catalog and must also be held by the caller — a key can never exceed its issuer. */
+  /** Permissions the key may exercise. Each scope must be one that an API key route accepts, and the caller must hold it — a key can never exceed its issuer. */
   scopes: CreateApiKeyDtoScopesItem[];
   /** Optional expiry. Omit for a key that never expires. */
   expiresAt?: string;

@@ -12,7 +12,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { CursorPaginationDto, QueryBoolean } from '@nestjs-fastify-nx/contracts';
-import { ALL_PERMISSIONS } from '@nestjs-fastify-nx/shared';
+import { ALL_PERMISSIONS, API_KEY_SCOPES } from '@nestjs-fastify-nx/shared';
 
 export class CreateApiKeyDto {
   @ApiProperty({ description: 'Human-readable label for the key.', example: 'CI deploy bot' })
@@ -24,10 +24,10 @@ export class CreateApiKeyDto {
 
   @ApiProperty({
     description:
-      'Permissions the key may exercise. Every scope must be in the catalog and must also be held by the caller — a key can never exceed its issuer.',
+      'Permissions the key may exercise. Each scope must be one that an API key route accepts, and the caller must hold it — a key can never exceed its issuer.',
     isArray: true,
-    enum: ALL_PERMISSIONS,
-    example: ['file:read', 'file:create'],
+    enum: API_KEY_SCOPES,
+    example: ['feature_flag:read'],
   })
   @IsArray()
   @ArrayMinSize(1)
