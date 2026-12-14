@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import {
+  createMigratedTestDatabase,
+  DatabaseCleaner,
+  systemScoped,
+} from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { FeatureFlag } from '../../domain/entities/feature-flag.entity';
@@ -32,7 +36,7 @@ describe('PrismaFeatureFlagRepository (integration)', () => {
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    repository = new PrismaFeatureFlagRepository(prisma);
+    repository = systemScoped(prisma, new PrismaFeatureFlagRepository(prisma));
     cleaner = new DatabaseCleaner(prisma.db);
   }, 90_000);
 

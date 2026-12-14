@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import {
+  createMigratedTestDatabase,
+  DatabaseCleaner,
+  systemScoped,
+} from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
@@ -38,7 +42,7 @@ describe('PrismaStoredFileRepository lifecycle (integration)', () => {
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    repository = new PrismaStoredFileRepository(prisma);
+    repository = systemScoped(prisma, new PrismaStoredFileRepository(prisma));
     cleaner = new DatabaseCleaner(prisma.db);
   }, 90_000);
 

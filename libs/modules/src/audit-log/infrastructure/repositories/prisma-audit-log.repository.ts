@@ -17,20 +17,29 @@ export class PrismaAuditLogRepository implements AuditLogRepositoryPort {
 
   async append(entry: AuditLog): Promise<void> {
     try {
-      const client = this.prisma.writeTarget();
-      await client.auditLog.create({
-        data: {
-          id: entry.id,
-          organizationId: entry.organizationId,
-          userId: entry.userId,
-          action: entry.action,
-          resource: entry.resource,
-          metadata: entry.metadata as Prisma.InputJsonValue,
-          ipAddress: entry.ipAddress,
-          userAgent: entry.userAgent,
-          createdAt: entry.createdAt,
-        },
-      });
+      const write = (): Promise<unknown> =>
+        this.prisma.runTenantScoped(
+          (client) =>
+            client.auditLog.createMany({
+              data: [
+                {
+                  id: entry.id,
+                  organizationId: entry.organizationId,
+                  userId: entry.userId,
+                  action: entry.action,
+                  resource: entry.resource,
+                  metadata: entry.metadata as Prisma.InputJsonValue,
+                  ipAddress: entry.ipAddress,
+                  userAgent: entry.userAgent,
+                  createdAt: entry.createdAt,
+                },
+              ],
+            }),
+          { readOnly: false },
+        );
+      await (entry.organizationId
+        ? this.prisma.runInOrganization(entry.organizationId, write)
+        : this.prisma.runAsSystem(write));
     } catch (err) {
       // P2002 = PK collision on outbox redelivery — idempotency signal, not a real error.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

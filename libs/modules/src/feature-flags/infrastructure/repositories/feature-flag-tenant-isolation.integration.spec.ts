@@ -279,11 +279,13 @@ describe('feature_flags tenant isolation (integration)', () => {
       expect(await flagKeys(admin)).not.toContain('checkout.c');
     });
 
-    it('sees no rows and cannot insert when no organization is in context', async () => {
-      const all = await repository.findAll(ORG_A);
-
-      expect(all).toHaveLength(0);
-      await expect(repository.create(flagFor(FLAG_C, ORG_A, 'checkout.c'))).rejects.toThrow();
+    it('refuses to read or insert when no organization is in context', async () => {
+      await expect(repository.findAll(ORG_A)).rejects.toMatchObject({
+        code: 'organization_context_required',
+      });
+      await expect(repository.create(flagFor(FLAG_C, ORG_A, 'checkout.c'))).rejects.toMatchObject({
+        code: 'organization_context_required',
+      });
       expect(await flagKeys(admin)).not.toContain('checkout.c');
     });
   });

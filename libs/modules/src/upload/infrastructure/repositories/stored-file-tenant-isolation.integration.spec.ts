@@ -197,13 +197,21 @@ describe('stored_files tenant isolation (integration)', () => {
       await admin.query(`UPDATE stored_files SET status = 'VERIFYING'`);
       const publish = (key: string) => repository.transitionByKey(key, 'VERIFYING', 'READY');
 
-      await expect(publish('files/a')).resolves.toBe(false);
+      await expect(publish('files/a')).rejects.toMatchObject({
+        code: 'organization_context_required',
+      });
       await expect(asOrganization(ORG_B, () => publish('files/a'))).resolves.toBe(false);
       await expect(asOrganization(ORG_A, () => publish('files/a'))).resolves.toBe(true);
     });
 
     it('refuses tenant-scoped access when no organization is in context', async () => {
-      await expect(repository.findByKey('files/a')).resolves.toBeNull();
+      await expect(repository.findByKey('files/a')).rejects.toMatchObject({
+        code: 'organization_context_required',
+      });
+    });
+
+    it('gives declared system work no way around row-level security', async () => {
+      await expect(prisma.runAsSystem(() => repository.findByKey('files/a'))).resolves.toBeNull();
     });
   });
 });

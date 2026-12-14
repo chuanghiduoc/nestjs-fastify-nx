@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { EventEmitterModule, OnEvent } from '@nestjs/event-emitter';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { EventBusService } from './event-bus.service';
 
 const LISTENER_OPTIONS = { async: true, promisify: true, suppressErrors: false } as const;
@@ -47,7 +48,17 @@ describe('EventBusService with the Nest event emitter', () => {
   async function boot(): Promise<{ bus: EventBusService; listeners: RecordingListeners }> {
     moduleRef = await Test.createTestingModule({
       imports: [EventEmitterModule.forRoot({ wildcard: true, delimiter: '.' })],
-      providers: [EventBusService, RecordingListeners],
+      providers: [
+        EventBusService,
+        RecordingListeners,
+        {
+          provide: PrismaService,
+          useValue: {
+            runInOrganization: <R>(_organizationId: string, fn: () => Promise<R>) => fn(),
+            runAsSystem: <R>(fn: () => Promise<R>) => fn(),
+          },
+        },
+      ],
     }).compile();
     await moduleRef.init();
     return { bus: moduleRef.get(EventBusService), listeners: moduleRef.get(RecordingListeners) };

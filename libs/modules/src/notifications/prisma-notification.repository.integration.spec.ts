@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import {
+  createMigratedTestDatabase,
+  DatabaseCleaner,
+  systemScoped,
+} from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { Notification } from './notification.entity';
@@ -34,7 +38,7 @@ describe('PrismaNotificationRepository (integration)', () => {
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    repository = new PrismaNotificationRepository(prisma);
+    repository = systemScoped(prisma, new PrismaNotificationRepository(prisma));
     cleaner = new DatabaseCleaner(prisma.db);
   }, 90_000);
 
