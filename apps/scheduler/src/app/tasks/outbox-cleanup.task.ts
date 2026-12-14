@@ -67,6 +67,7 @@ export class OutboxCleanupTask {
                SELECT id FROM "outbox_events"
                 WHERE "processedAt" IS NULL
                   AND attempts >= $1
+                  AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW())
                   AND "createdAt" < NOW() - ($2 || ' days')::interval
                 ORDER BY "createdAt"
                 LIMIT $3

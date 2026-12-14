@@ -286,6 +286,24 @@ describe('StoredFileCleanupTask', () => {
       expect(prisma.db.storedFile.deleteMany).toHaveBeenCalledTimes(501);
     });
 
+    it('starts the next run after the rows of a batch that failed', async () => {
+      const deletedAt = new Date('2026-07-01T00:00:00.000Z');
+      const fullPage = Array.from({ length: 500 }, (_, i) => ({
+        id: `019dd1a7-443a-7dd2-a546-2169d81d7${String(i).padStart(3, '0')}`,
+        key: `files/user/file-${i}.png`,
+        bucket: 'uploads',
+        deletedAt,
+      }));
+      const queryRaw = vi.fn().mockResolvedValueOnce(fullPage).mockResolvedValue([]);
+      const { task, storage } = buildTask({ queryRaw });
+      (storage.delete as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('s3 down'));
+
+      await task.purgeSoftDeleted();
+      await task.purgeSoftDeleted();
+
+      expect(queryRaw.mock.calls[1]).toEqual(expect.arrayContaining([deletedAt, fullPage[499].id]));
+    });
+
     it('stops the run when a whole batch fails so it cannot spin on the same rows', async () => {
       const fullPage = Array.from({ length: 500 }, (_, i) => ({
         id: `019dd1a7-443a-7dd2-a546-2169d81d7${String(i).padStart(3, '0')}`,

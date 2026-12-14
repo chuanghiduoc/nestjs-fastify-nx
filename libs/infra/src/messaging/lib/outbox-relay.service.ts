@@ -226,7 +226,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
               ORDER BY "createdAt", id
               LIMIT $2
               FOR UPDATE SKIP LOCKED
-           )
+           ), claimed AS (
            UPDATE "outbox_events" o
               SET attempts = o.attempts + 1,
                   -- The exponent is clamped so a large OUTBOX_MAX_ATTEMPTS can never push
@@ -239,7 +239,12 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
                   )
              FROM locked
             WHERE o.id = locked.id
-           RETURNING o.id, o."organizationId", o."eventType", o."aggregateId", o.payload, o.attempts`,
+           RETURNING o.id, o."organizationId", o."eventType", o."aggregateId", o.payload, o.attempts,
+                     o."createdAt"
+           )
+           SELECT id, "organizationId", "eventType", "aggregateId", payload, attempts
+             FROM claimed
+            ORDER BY "createdAt", id`,
           this.maxAttempts,
           this.batchSize,
           this.retryBaseMs / 1000,

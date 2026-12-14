@@ -51,6 +51,7 @@ describe('OutboxCleanupTask', () => {
       ];
       expect(sql).toMatch(/"processedAt" IS NULL/);
       expect(sql).toMatch(/attempts >= \$1/);
+      expect(sql).toMatch(/"nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW\(\)/);
       expect(maxAttempts).toBe(10);
       expect(Number(cutoffDays)).toBe(30);
       expect(db.$queryRawUnsafe).toHaveBeenCalledOnce();

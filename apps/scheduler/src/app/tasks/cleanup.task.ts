@@ -139,7 +139,7 @@ export class CleanupTask {
     try {
       client = new PgClient({
         connectionString: injectDatabasePassword(
-          process.env['DATABASE_DIRECT_URL'] ?? process.env['DATABASE_URL'],
+          process.env['DATABASE_DIRECT_URL'] || process.env['DATABASE_URL'],
           process.env['DB_PASSWORD_FILE'],
         ),
       });
