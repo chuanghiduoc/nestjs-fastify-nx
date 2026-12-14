@@ -16,7 +16,8 @@ export class AuditLogResponseDto {
     format: 'uuid',
     nullable: true,
     type: String,
-    description: 'User the entry is attributed to, when the action had one.',
+    description:
+      'User who did the action. Null when the event does not record the actor. For a membership change, `metadata.memberUserId` holds the affected member. Membership entries from before this rule hold the affected member in `userId` too.',
   })
   userId!: string | null;
 

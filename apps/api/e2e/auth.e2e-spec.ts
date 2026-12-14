@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { GRAPHQL_PATH } from '../src/common/http/global-prefix';
 import {
   createTestApp,
   cookieHeaderFromSetCookies,
@@ -370,6 +371,105 @@ describe('Auth E2E (Better Auth)', () => {
         .send({ provider: 'facebook' });
 
       expect(res.status).toBeGreaterThanOrEqual(400);
+    });
+  });
+
+  describe('session renewal on business routes', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const SESSION_LIFETIME_MS = 7 * DAY_MS;
+    const GRAPHQL_ME = { query: '{ me { id } }' };
+    const email = 'renewal@example.com';
+    const password = 'password1234';
+
+    async function signIn(rememberMe = true): Promise<{ cookie: string; token: string }> {
+      const server = ctx.app.getHttpServer();
+      await request(server).post('/api/auth/sign-up/email').send({ email, password, name: 'R' });
+      const res = await request(server)
+        .post('/api/auth/sign-in/email')
+        .send({ email, password, rememberMe })
+        .expect(200);
+      return {
+        cookie: cookieHeaderFromSetCookies(res.headers['set-cookie']),
+        token: res.body.token as string,
+      };
+    }
+
+    async function setRemainingLifetime(remainingMs: number): Promise<void> {
+      await ctx.prisma.db.session.updateMany({
+        data: { expiresAt: new Date(Date.now() + remainingMs) },
+      });
+    }
+
+    async function longestRemainingLifetime(): Promise<number> {
+      const { _max } = await ctx.prisma.db.session.aggregate({ _max: { expiresAt: true } });
+      return (_max.expiresAt?.getTime() ?? 0) - Date.now();
+    }
+
+    it.each(['rest', 'graphql'])('sends the renewed cookie once on %s', async (transport) => {
+      const { cookie } = await signIn();
+      await setRemainingLifetime(5 * DAY_MS);
+      const server = ctx.app.getHttpServer();
+      const call = (sentCookie: string) =>
+        (transport === 'rest'
+          ? request(server).get('/api/v1/users/me')
+          : request(server).post(GRAPHQL_PATH).send(GRAPHQL_ME)
+        )
+          .set('Cookie', sentCookie)
+          .expect(200);
+
+      const renewed = await call(cookie);
+
+      expect(String(renewed.headers['set-cookie'])).toMatch(
+        /better-auth\.session_token=[^;]+;.*Max-Age=604800/,
+      );
+      expect(await longestRemainingLifetime()).toBeGreaterThan(SESSION_LIFETIME_MS - DAY_MS);
+
+      const next = await call(cookieHeaderFromSetCookies(renewed.headers['set-cookie']));
+      expect(next.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('renews a bearer session without a cookie', async () => {
+      const { token } = await signIn();
+      await setRemainingLifetime(5 * DAY_MS);
+
+      const res = await request(ctx.app.getHttpServer())
+        .get('/api/v1/users/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await longestRemainingLifetime()).toBeGreaterThan(SESSION_LIFETIME_MS - DAY_MS);
+    });
+
+    it('does not renew a session that the user asked not to remember', async () => {
+      const { cookie } = await signIn(false);
+      await setRemainingLifetime(DAY_MS / 2);
+
+      const res = await request(ctx.app.getHttpServer())
+        .get('/api/v1/users/me')
+        .set('Cookie', cookie)
+        .expect(200);
+
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await longestRemainingLifetime()).toBeLessThan(DAY_MS);
+    });
+
+    it.each([
+      { state: 'expired', status: 401 },
+      { state: 'banned', status: 403 },
+    ])('sends no cookie to a caller whose access is $state', async ({ state, status }) => {
+      const { cookie } = await signIn();
+      await setRemainingLifetime(state === 'expired' ? -DAY_MS : 5 * DAY_MS);
+      if (state === 'banned') {
+        await ctx.prisma.db.user.updateMany({ data: { status: 'BANNED' } });
+      }
+
+      const res = await request(ctx.app.getHttpServer())
+        .get('/api/v1/users/me')
+        .set('Cookie', cookie)
+        .expect(status);
+
+      expect(res.headers['set-cookie']).toBeUndefined();
     });
   });
 });

@@ -156,7 +156,7 @@ if a code exists without a doc entry or the other way round.
 | Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_in_use`, `organization_role_exceeds_grant`, `organization_owner_required` |
 | Teams            | `team_not_found`, `team_name_taken`                                                                                                                                                       |
 | Invitations      | `invitation_not_found`, `invitation_not_pending`, `invitation_single_team_only`                                                                                                           |
-| API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`                                                                                                          |
+| API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`, `api_key_scope_not_available`                                                                           |
 | Notifications    | `notification_not_found`                                                                                                                                                                  |
 | Feature flags    | `feature_flag_not_found`, `feature_flag_key_taken`                                                                                                                                        |
 | Terms            | `term_not_found`, `term_not_published`, `term_version_taken`                                                                                                                              |
@@ -166,10 +166,12 @@ if a code exists without a doc entry or the other way round.
 | Upload / storage | `upload_*`, `storage_*`                                                                                                                                                                   |
 | Idempotency      | `idempotency_key_invalid`, `idempotency_key_conflict`, `idempotency_key_mismatch`, `idempotency_key_consumed`                                                                             |
 
-Two of these carry a decision worth knowing:
+These codes carry a decision worth knowing:
 
 - **`api_key_scope_exceeds_grant` (422)** — a key may never carry a permission its issuer does not
   hold, otherwise `api_key:create` silently becomes a grant of the entire catalog.
+- **`api_key_scope_not_available` (422)** — a new key may hold only the scopes that a route with
+  `@AllowApiKey()` requires (`API_KEY_SCOPES`). The check of the caller's permissions runs first.
 - **`organization_role_in_use` (409)** — deleting a role that members still hold would strip their
   permissions with no audit trail, so it is refused until they are reassigned.
 

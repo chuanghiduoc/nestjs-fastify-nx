@@ -35,6 +35,13 @@ export const TABLE_GRANTS = [
       'ListUsersCursor scopes the member list to one organization and reads the membership role.',
   },
   {
+    accessor: 'modules/api-keys',
+    model: 'Member',
+    access: 'read',
+    reason:
+      'CreateApiKey locks the membership of the issuer, so a departure cannot miss the new key.',
+  },
+  {
     accessor: 'apps/api',
     model: 'OutboxEvent',
     access: 'read',

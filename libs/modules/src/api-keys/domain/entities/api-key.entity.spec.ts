@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DomainException } from '@nestjs-fastify-nx/core';
+import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import {
   API_KEY_PREFIX,
   PERMISSIONS,
@@ -11,6 +12,7 @@ import { ApiKey } from './api-key.entity';
 const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90800001';
 const USER_ID = '019dd1a5-9235-70db-8d57-54ef90800002';
 const ISSUER_GRANT: readonly Permission[] = [
+  PERMISSIONS.FEATURE_FLAG_READ,
   PERMISSIONS.FILE_READ,
   PERMISSIONS.FILE_CREATE,
   PERMISSIONS.AUDIT_LOG_READ,
@@ -20,7 +22,7 @@ function issue(overrides: Partial<Parameters<typeof ApiKey.issue>[0]> = {}) {
   return ApiKey.issue({
     organizationId: ORG_ID,
     name: 'CI bot',
-    scopes: [PERMISSIONS.FILE_READ],
+    scopes: [PERMISSIONS.FEATURE_FLAG_READ],
     createdById: USER_ID,
     grantedToIssuer: ISSUER_GRANT,
     ...overrides,
@@ -56,6 +58,12 @@ describe('ApiKey', () => {
     expect(() => issue({ scopes: [PERMISSIONS.ORGANIZATION_DELETE] })).toThrow(DomainException);
   });
 
+  it('rejects the whole request when no route accepts one of the scopes', () => {
+    expect(() => issue({ scopes: [PERMISSIONS.FEATURE_FLAG_READ, PERMISSIONS.FILE_READ] })).toThrow(
+      expect.objectContaining({ code: ERROR_CODES.API_KEY_SCOPE_NOT_AVAILABLE }),
+    );
+  });
+
   it('rejects an expiry that is already in the past', () => {
     expect(() => issue({ expiresAt: new Date(Date.now() - 1000) })).toThrow(DomainException);
   });
@@ -67,9 +75,11 @@ describe('ApiKey', () => {
   });
 
   it('deduplicates repeated scopes', () => {
-    const { entity } = issue({ scopes: [PERMISSIONS.FILE_READ, PERMISSIONS.FILE_READ] });
+    const { entity } = issue({
+      scopes: [PERMISSIONS.FEATURE_FLAG_READ, PERMISSIONS.FEATURE_FLAG_READ],
+    });
 
-    expect(entity.scopes).toEqual([PERMISSIONS.FILE_READ]);
+    expect(entity.scopes).toEqual([PERMISSIONS.FEATURE_FLAG_READ]);
   });
 
   it('trims the name', () => {

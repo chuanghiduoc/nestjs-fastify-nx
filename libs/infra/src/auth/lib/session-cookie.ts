@@ -17,3 +17,7 @@ export function usesSecureCookies(baseURL?: string): boolean {
 export function sessionCookieName(baseURL?: string): string {
   return usesSecureCookies(baseURL) ? `__Secure-${SESSION_COOKIE_BASE}` : SESSION_COOKIE_BASE;
 }
+
+export function isSessionTokenCookie(setCookie: string): boolean {
+  return setCookie.split('=', 1)[0]?.endsWith(SESSION_COOKIE_BASE) ?? false;
+}

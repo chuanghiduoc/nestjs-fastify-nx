@@ -42,9 +42,9 @@ function seedKey(repository: InMemoryApiKeyRepository, organizationId = ORG_ID):
   const { entity } = ApiKey.issue({
     organizationId,
     name: 'seeded',
-    scopes: [PERMISSIONS.FILE_READ],
+    scopes: [PERMISSIONS.FEATURE_FLAG_READ],
     createdById: USER_ID,
-    grantedToIssuer: [PERMISSIONS.FILE_READ],
+    grantedToIssuer: [PERMISSIONS.FEATURE_FLAG_READ],
   });
   repository.seed(entity);
   return entity;
@@ -60,7 +60,7 @@ describe('CreateApiKeyHandler', () => {
   it('returns the raw key exactly once and persists only its digest', async () => {
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FILE_READ]),
+      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
     );
@@ -70,7 +70,7 @@ describe('CreateApiKeyHandler', () => {
         organizationId: ORG_ID,
         userId: USER_ID,
         name: 'CI bot',
-        scopes: [PERMISSIONS.FILE_READ],
+        scopes: [PERMISSIONS.FEATURE_FLAG_READ],
       }),
     );
 
@@ -88,7 +88,7 @@ describe('CreateApiKeyHandler', () => {
     const events = eventsDouble();
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FILE_READ]),
+      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       events,
     );
@@ -98,7 +98,7 @@ describe('CreateApiKeyHandler', () => {
         organizationId: ORG_ID,
         userId: USER_ID,
         name: 'CI bot',
-        scopes: [PERMISSIONS.FILE_READ],
+        scopes: [PERMISSIONS.FEATURE_FLAG_READ],
       }),
     );
 
@@ -115,7 +115,7 @@ describe('CreateApiKeyHandler', () => {
   it('refuses a scope the caller does not hold', async () => {
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FILE_READ]),
+      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
     );
@@ -133,7 +133,7 @@ describe('CreateApiKeyHandler', () => {
   });
 
   it('resolves the issuer permissions for the caller in their own organization', async () => {
-    const authorization = authorizationHolding([PERMISSIONS.FILE_READ]);
+    const authorization = authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]);
     const handler = new CreateApiKeyHandler(
       repository,
       authorization,
@@ -146,7 +146,7 @@ describe('CreateApiKeyHandler', () => {
         organizationId: ORG_ID,
         userId: USER_ID,
         name: 'CI bot',
-        scopes: [PERMISSIONS.FILE_READ],
+        scopes: [PERMISSIONS.FEATURE_FLAG_READ],
       }),
     );
 

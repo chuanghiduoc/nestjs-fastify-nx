@@ -204,6 +204,7 @@ export function createBetterAuth(
     },
     emailVerification: {
       expiresIn: EMAIL_VERIFICATION_EXPIRES_IN_HOURS * 60 * 60,
+      sendOnSignUp: true,
       // requireEmailVerification omitted — blocking unverified sign-in is a product decision.
       sendVerificationEmail: async ({ user, token }, request) => {
         const lang = resolveRequestLocale(request);

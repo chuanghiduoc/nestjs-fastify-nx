@@ -148,7 +148,7 @@ describe('createWsAuthMiddleware', () => {
     expect(next).toHaveBeenCalledWith();
     expect(socket.data['user']).toMatchObject({ userId: 'u1', email: 'a@b.com' });
     expect(auth.api.getSession).toHaveBeenCalledWith(
-      expect.objectContaining({ query: { disableCookieCache: true } }),
+      expect.objectContaining({ query: { disableCookieCache: true, disableRefresh: true } }),
     );
   });
 

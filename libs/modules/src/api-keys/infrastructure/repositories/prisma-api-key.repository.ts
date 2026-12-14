@@ -66,6 +66,16 @@ export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {
     });
   }
 
+  async holdIssuerMembership(organizationId: string, userId: string): Promise<boolean> {
+    const held = await this.prisma.writeTarget().$queryRaw<{ id: string }[]>`
+      SELECT "id"
+        FROM "members"
+       WHERE "organizationId" = ${organizationId}::uuid
+         AND "userId" = ${userId}::uuid
+         FOR KEY SHARE`;
+    return held.length > 0;
+  }
+
   async revoke(organizationId: string, id: string, revokedAt: Date): Promise<boolean> {
     const { count } = await this.prisma.writeTarget().apiKey.updateMany({
       where: { id, organizationId, revokedAt: null },

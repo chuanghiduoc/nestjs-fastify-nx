@@ -67,6 +67,21 @@ The auth HTTP bridge in `main.ts` owns the rate limits, timeout, header forwardi
 and error normalization needed by its hijacked responses. Nest interceptors and
 guards must not be assumed to run on that path.
 
+### Session renewal
+
+A session lives for seven days. A request that comes more than one day after the last renewal renews
+it in the database.
+
+| Caller                                  | Renewal                                                     |
+| --------------------------------------- | ----------------------------------------------------------- |
+| REST or GraphQL with the session cookie | The guard sends the renewed cookies in the same response    |
+| REST or GraphQL with a bearer token     | The database row only. The token stays the same             |
+| Sign-in with `rememberMe: false`        | None                                                        |
+| WebSocket connect or revalidation       | None. An open socket alone does not keep the session active |
+
+A client that uses only WebSocket must call the API to renew the session. Without a call, the server
+disconnects the socket when the session expires.
+
 ## Authorization boundary
 
 Better Auth owns the organization-plugin mutations, including invitations and memberships. The

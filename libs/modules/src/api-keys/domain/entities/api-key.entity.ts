@@ -2,6 +2,7 @@ import { DomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS, fieldProblem } from '@nestjs-fastify-nx/contracts';
 import {
   ALL_PERMISSIONS,
+  API_KEY_SCOPES,
   generateApiKey,
   generateId,
   type GeneratedApiKey,
@@ -88,6 +89,17 @@ function assertScopes(
       ERROR_CODES.API_KEY_SCOPE_EXCEEDS_GRANT,
       `scopes exceed the issuer's own permissions: ${escalating.join(', ')}`,
       I18N_KEYS.errors.api_keys.scope_exceeds_grant,
+    );
+  }
+
+  const available = new Set<string>(API_KEY_SCOPES);
+  const unavailable = scopes.filter((scope) => !available.has(scope));
+  if (unavailable.length > 0) {
+    validation(
+      'scopes',
+      ERROR_CODES.API_KEY_SCOPE_NOT_AVAILABLE,
+      `no API key route accepts these scopes: ${unavailable.join(', ')}`,
+      I18N_KEYS.errors.api_keys.scope_not_available,
     );
   }
 

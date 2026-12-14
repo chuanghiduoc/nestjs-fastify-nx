@@ -120,7 +120,7 @@ export async function revalidateWsSession(auth: BetterAuthInstance, socket: Sock
   }
 
   const session = await auth.api.getSession({
-    query: { disableCookieCache: true },
+    query: { disableCookieCache: true, disableRefresh: true },
     headers: fromNodeHeaders(headers),
   });
 

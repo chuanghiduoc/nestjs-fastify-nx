@@ -56,6 +56,7 @@
     "empty_scopes": "API key phải có ít nhất một phạm vi quyền",
     "unknown_scope": "Có phạm vi quyền nằm ngoài danh mục quyền của hệ thống",
     "scope_exceeds_grant": "API key không thể mang quyền mà người tạo không có",
+    "scope_not_available": "Có phạm vi quyền không dùng được với API key",
     "expiry_in_past": "expiresAt phải là thời điểm trong tương lai",
     "invalid_credential": "API key không tồn tại, đã bị thu hồi hoặc đã hết hạn"
   },

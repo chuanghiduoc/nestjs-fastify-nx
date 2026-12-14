@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { Client } from 'pg';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
+import {
+  EMAIL_TEMPLATES,
+  QUEUE_NAMES,
+  type EmailNotificationPayload,
+} from '@nestjs-fastify-nx/shared';
 import {
   createTestApp,
   cookieHeaderFromSetCookies,
@@ -52,6 +59,22 @@ describe('Organizations E2E', () => {
       .send({ email, password: 'password1234', name: 'Org Owner' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
   });
+
+  async function verificationTokenFor(recipient: string): Promise<string> {
+    const queue = ctx.app.get<Queue<EmailNotificationPayload>>(
+      getQueueToken(QUEUE_NAMES.EMAIL_NOTIFICATION),
+      { strict: false },
+    );
+    const jobs = await queue.getJobs(['waiting', 'prioritized', 'delayed']);
+    const bodies = jobs
+      .map((job) => job.data)
+      .filter((mail) => mail.to === recipient)
+      .filter((mail) => mail.templateId === EMAIL_TEMPLATES.EMAIL_VERIFICATION)
+      .map((mail) => mail.body);
+    expect(bodies).toHaveLength(1);
+    const token = /verify-email\?token=([^"&\s<]+)/.exec(bodies[0] ?? '')?.[1];
+    return decodeURIComponent(token ?? '');
+  }
 
   describe('personal organization bootstrap', () => {
     it('creates one organization with the signer as owner and pins it on the session', async () => {
@@ -204,9 +227,10 @@ describe('Organizations E2E', () => {
       // invitation id is database-generated (this repo sets advanced.database.generateId: false).
       // That is the control that stops someone guessing an id and joining an organization they
       // were never invited to, so the test verifies the mailbox instead of disabling the check.
-      await withAdmin((admin) =>
-        admin.query('UPDATE users SET "emailVerified" = true WHERE email = $1', [inviteeEmail]),
-      );
+      await request(ctx.app.getHttpServer())
+        .get('/api/auth/verify-email')
+        .query({ token: await verificationTokenFor(inviteeEmail) })
+        .expect(200);
 
       const inviteeSignIn = await request(ctx.app.getHttpServer())
         .post('/api/auth/sign-in/email')

@@ -11,7 +11,7 @@ export { CurrentUser } from './lib/current-user.decorator';
 export { requireOrganizationId } from './lib/require-organization';
 export { sessionCookieName } from './lib/session-cookie';
 export { ApiKeyGuard } from './lib/api-key.guard';
-export { AllowApiKey } from './lib/allow-api-key.decorator';
+export { AllowApiKey, ALLOW_API_KEY_KEY } from './lib/allow-api-key.decorator';
 export type { AuthenticatedApiKey } from './lib/api-key.types';
 export { CurrentApiKey } from './lib/current-api-key.decorator';
 export { resolveOrganizationId } from './lib/resolve-organization';

@@ -77,6 +77,7 @@ export const I18N_KEYS = {
       empty_scopes: 'errors.api_keys.empty_scopes',
       unknown_scope: 'errors.api_keys.unknown_scope',
       scope_exceeds_grant: 'errors.api_keys.scope_exceeds_grant',
+      scope_not_available: 'errors.api_keys.scope_not_available',
       expiry_in_past: 'errors.api_keys.expiry_in_past',
       invalid_credential: 'errors.api_keys.invalid_credential',
     },
