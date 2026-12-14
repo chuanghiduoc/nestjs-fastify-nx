@@ -47,13 +47,14 @@ export class RedisLeaderLease {
   private tickInFlight = false;
   private timer?: NodeJS.Timeout;
   private leader = false;
+  private leaseDeadline = 0;
   private stopped = false;
   private readonly onConnectionReady = (): void => void this.tick();
 
   constructor(private readonly options: RedisLeaderLeaseOptions) {}
 
   isLeader(): boolean {
-    return this.leader;
+    return this.leader && performance.now() < this.leaseDeadline;
   }
 
   async start(): Promise<void> {
@@ -96,6 +97,7 @@ export class RedisLeaderLease {
   }
 
   private async runTick(): Promise<void> {
+    const requestedAt = performance.now();
     try {
       if (this.leader) {
         const renewed = await this.options.redis.eval(
@@ -105,10 +107,15 @@ export class RedisLeaderLease {
           this.token,
           String(LEASE_TTL_MS),
         );
-        if (this.stopped || renewed === 1) return;
+        if (this.stopped) return;
+        if (renewed === 1) {
+          this.leaseDeadline = requestedAt + LEASE_TTL_MS;
+          return;
+        }
         this.setLeader(false);
       }
 
+      const acquireRequestedAt = performance.now();
       const acquired = await this.options.redis.set(
         this.options.key,
         this.token,
@@ -120,6 +127,7 @@ export class RedisLeaderLease {
         if (acquired === 'OK') await this.release();
         return;
       }
+      this.leaseDeadline = acquireRequestedAt + LEASE_TTL_MS;
       this.setLeader(acquired === 'OK');
     } catch (err) {
       // Fail closed: drop leadership so a healthy replica takes over and we never double-write
