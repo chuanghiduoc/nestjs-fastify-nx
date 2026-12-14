@@ -49,23 +49,30 @@ describe('Prisma<%= className %>Repository (integration)', () => {
   });
 
   async function seedRecord(id: string, organizationId: string, name: string): Promise<void> {
-    await repository.create({
-      id,
-      organizationId,
-      userId: USER_ID,
-      name,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    await prisma.runInOrganization(organizationId, () =>
+      repository.create({
+        id,
+        organizationId,
+        userId: USER_ID,
+        name,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
   }
 
   it('creates and finds a record scoped to its organization', async () => {
     const id = generateId();
     await seedRecord(id, ORG_ID, 'first');
 
-    const found = await repository.findById(ORG_ID, id);
+    const found = await prisma.runInOrganization(ORG_ID, () =>
+      repository.findById(ORG_ID, id),
+    );
     expect(found?.name).toBe('first');
-    expect(await repository.findById(OTHER_ORG_ID, id)).toBeNull();
+    const crossed = await prisma.runInOrganization(OTHER_ORG_ID, () =>
+      repository.findById(OTHER_ORG_ID, id),
+    );
+    expect(crossed).toBeNull();
   });
 
   it('lists with keyset pagination and never crosses the organization boundary', async () => {
@@ -77,11 +84,15 @@ describe('Prisma<%= className %>Repository (integration)', () => {
     await seedRecord(third, ORG_ID, 'third');
     await seedRecord(generateId(), OTHER_ORG_ID, 'other-org');
 
-    const page = await repository.findAllCursor({ organizationId: ORG_ID, limit: 2 });
+    const page = await prisma.runInOrganization(ORG_ID, () =>
+      repository.findAllCursor({ organizationId: ORG_ID, limit: 2 }),
+    );
     expect(page.items.map((record) => record.id)).toEqual([third, second]);
     expect(page.hasMore).toBe(true);
 
-    const scoped = await repository.findAllCursor({ organizationId: OTHER_ORG_ID, limit: 2 });
+    const scoped = await prisma.runInOrganization(OTHER_ORG_ID, () =>
+      repository.findAllCursor({ organizationId: OTHER_ORG_ID, limit: 2 }),
+    );
     expect(scoped.items).toHaveLength(1);
   });
 });

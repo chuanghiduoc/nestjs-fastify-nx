@@ -269,6 +269,10 @@ describe('module generator', () => {
       expect(spec).toContain('createMigratedTestDatabase');
       expect(spec).toContain('DatabaseCleaner');
       expect(spec).toContain('PrismaOrdersRepository');
+      const calls = spec.match(/repository\.(create|findById|findAllCursor)\(/g) ?? [];
+      const scopes = spec.match(/prisma\.runInOrganization\(/g) ?? [];
+      expect(calls).toHaveLength(5);
+      expect(scopes).toHaveLength(calls.length);
     });
 
     it('presentation dto is the only template file importing @nestjs/swagger', async () => {
