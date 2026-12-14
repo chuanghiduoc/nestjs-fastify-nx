@@ -18,7 +18,8 @@ import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { BETTER_AUTH_INSTANCE } from './better-auth-instance.token';
 import type { BetterAuthInstance } from './better-auth.config';
 import type { AuthenticatedSession } from './better-auth.types';
-import { isPublic, requestOf } from './request-context';
+import { isPublic, replyOf, requestOf } from './request-context';
+import { isSessionTokenCookie } from './session-cookie';
 
 @Injectable()
 export class BetterAuthGuard implements CanActivate {
@@ -44,7 +45,8 @@ export class BetterAuthGuard implements CanActivate {
     // opted into machine access, so there is no session to resolve and nothing to revalidate.
     if ((request as FastifyRequest & { apiKey?: unknown }).apiKey) return true;
 
-    const session = await this.auth.api.getSession({
+    const { response: session, headers: sessionHeaders } = await this.auth.api.getSession({
+      returnHeaders: true,
       // role/status are authorization inputs. Cookie-cache values may remain valid after an
       // admin deactivates or demotes a user, so always revalidate them here.
       query: { disableCookieCache: true },
@@ -115,8 +117,20 @@ export class BetterAuthGuard implements CanActivate {
       }
     }
     Sentry.setUser({ id: user.id });
+    this.forwardRenewedCookies(context, request, sessionHeaders);
 
     return true;
+  }
+
+  private forwardRenewedCookies(
+    context: ExecutionContext,
+    request: FastifyRequest,
+    sessionHeaders: Headers,
+  ): void {
+    if (request.headers.authorization) return;
+    const cookies = sessionHeaders.getSetCookie();
+    if (!cookies.some(isSessionTokenCookie)) return;
+    replyOf(context).header('set-cookie', cookies);
   }
 
   private async resolveActiveScope(

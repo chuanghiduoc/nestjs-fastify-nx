@@ -25,7 +25,7 @@ function makeContext(headers: Record<string, string> = {}): ExecutionContext {
 function makeAuth(sessionResponse: unknown): BetterAuthInstance {
   return {
     api: {
-      getSession: vi.fn().mockResolvedValue(sessionResponse),
+      getSession: vi.fn().mockResolvedValue({ headers: new Headers(), response: sessionResponse }),
     },
   } as unknown as BetterAuthInstance;
 }
