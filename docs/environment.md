@@ -111,7 +111,7 @@ rejected and deleted like an infected one. Keep `MALWARE_SCANNER_MAX_BYTES` at o
 A scan that runs out of time (`MaxScanTime`) is not a verdict: the job fails and is retried. When
 the job's last attempt runs out of time too, the object is rejected with the failure reason
 `Malware scan ran out of time on the last attempt` and deleted, rather than scanned again every
-minute until `STORED_FILE_VERIFYING_STALE_HOURS` expires. The queue counts attempts whatever made
+minute without an end. The queue counts attempts whatever made
 the earlier ones fail, and a job the scheduler re-drives after they are spent is on its last
 attempt every time. Only clamd's own `MaxScanTime` reply counts. A scanner or storage outage — a
 refused connection, or one that stays silent past `MALWARE_SCANNER_TIMEOUT_MS` — is not a scan
@@ -250,7 +250,8 @@ client sends `Idempotency-Key: <opaque>`; the first response (2xx) is cached in
 Redis (cache DB 5) and replayed byte-for-byte on retries, with an
 `Idempotent-Replayed: true` header. Reuse with a different body → `422`
 (`idempotency_key_mismatch`); a still-in-flight duplicate → `409`
-(`idempotency_key_conflict`). A Redis outage fails **open** (the write proceeds
+(`idempotency_key_conflict`). `POST /api/v1/api-keys` returns a secret, so its response is not
+stored: a retry after a success → `409` (`idempotency_key_consumed`). A Redis outage fails **open** (the write proceeds
 without protection). A 4xx response releases the lock so that the client can retry.
 A 5xx response keeps the key pending until `IDEMPOTENCY_LOCK_TTL_SECONDS` elapses, because
 the write can be committed already. Do not use this layer to deduplicate payments or
@@ -316,23 +317,23 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 
 ## Scheduler cleanup
 
-| Variable                               | Default | Description                                                         |
-| -------------------------------------- | ------- | ------------------------------------------------------------------- |
-| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions kept before DROP                    |
-| `DLQ_ALERT_THRESHOLD`                  | `10`    | Alert threshold per dead-letter queue                               |
-| `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change before an inactive user is purged |
-| `USER_PURGE_BATCH_SIZE`                | `500`   | Users deleted per cleanup batch                                     |
-| `USER_PURGE_MAX_BATCHES`               | `200`   | Maximum user cleanup batches per run                                |
-| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Stored-file lifecycle records scanned per hour                      |
-| `STORED_FILE_FINALIZING_STALE_MINUTES` | `60`    | FINALIZING age considered abandoned                                 |
-| `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | VERIFYING age considered abandoned                                  |
-| `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | REJECTED row retained after its bytes are purged                    |
-| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before an owner-deleted file is reclaimed                     |
-| `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window before a soft-deleted file dies                     |
-| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Maximum retention purge batches per run                             |
-| `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Age past `expiresAt` before a token is deleted                      |
-| `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Verification rows deleted per batch                                 |
-| `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   | Maximum verification purge batches per run                          |
+| Variable                               | Default | Description                                                                                      |
+| -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions kept before DROP                                                 |
+| `DLQ_ALERT_THRESHOLD`                  | `10`    | Alert threshold per dead-letter queue                                                            |
+| `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change before an inactive user is purged                              |
+| `USER_PURGE_BATCH_SIZE`                | `500`   | Users deleted per cleanup batch                                                                  |
+| `USER_PURGE_MAX_BATCHES`               | `200`   | Maximum user cleanup batches per run                                                             |
+| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Stored-file lifecycle records scanned per hour                                                   |
+| `STORED_FILE_FINALIZING_STALE_MINUTES` | `90`    | FINALIZING age considered abandoned. Minimum `90`, above the longest `UPLOAD_REQUEST_TIMEOUT_MS` |
+| `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | VERIFYING age that logs an error. The row is removed only if its object is missing               |
+| `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | REJECTED row retained after its bytes are purged                                                 |
+| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before an owner-deleted file is reclaimed                                                  |
+| `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window before a soft-deleted file dies                                                  |
+| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Maximum retention purge batches per run                                                          |
+| `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Age past `expiresAt` before a token is deleted                                                   |
+| `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Verification rows deleted per batch                                                              |
+| `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   | Maximum verification purge batches per run                                                       |
 
 ## Bull Board
 

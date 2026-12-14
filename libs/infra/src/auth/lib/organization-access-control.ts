@@ -2,6 +2,7 @@ import { createAccessControl } from 'better-auth/plugins/access';
 import { defaultStatements } from 'better-auth/plugins/organization/access';
 import {
   ALL_PERMISSIONS,
+  PERMISSIONS,
   SYSTEM_ROLES,
   SYSTEM_ROLE_PERMISSIONS,
   groupPermissionsByResource as groupByResource,
@@ -15,6 +16,24 @@ const statements = {
   ...defaultStatements,
   ...groupByResource(ALL_PERMISSIONS),
 } as const;
+
+const AUTH_ACTIONS: Readonly<Record<string, readonly [resource: string, action: string]>> = {
+  [PERMISSIONS.MEMBER_INVITE]: ['invitation', 'create'],
+  [PERMISSIONS.MEMBER_REMOVE]: ['member', 'delete'],
+};
+
+export function withAuthActions(
+  granted: Readonly<Record<string, readonly string[]>>,
+): Record<string, readonly string[]> {
+  const merged = { ...granted };
+  for (const [permission, [resource, action]] of Object.entries(AUTH_ACTIONS)) {
+    const [grantedResource, grantedAction] = permission.split(':');
+    if (!granted[grantedResource]?.includes(grantedAction)) continue;
+    if (merged[resource]?.includes(action)) continue;
+    merged[resource] = [...(merged[resource] ?? []), action];
+  }
+  return merged;
+}
 
 export const organizationAccessControl = createAccessControl(statements);
 

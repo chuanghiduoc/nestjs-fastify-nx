@@ -43,7 +43,7 @@
     "unknown_permission": "One or more permissions are outside the permission catalog",
     "role_not_found": "Role not found",
     "role_already_exists": "A role with this name already exists in the organization",
-    "role_in_use": "Role is still assigned to at least one member",
+    "role_in_use": "Role is still assigned to a member or named by a pending invitation",
     "role_changed_concurrently": "The role changed while this request was applying an update. Read it again, then retry.",
     "team_not_found": "Team not found",
     "team_name_taken": "A team with this name already exists in the organization",

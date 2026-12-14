@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { Prisma } from '@nestjs-fastify-nx/infra/database';
+import { Prisma, type TransactionClient } from '@nestjs-fastify-nx/infra/database';
 import {
   parsePermissionStatements,
   serializePermissionStatements,
@@ -125,7 +125,13 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
 
   async deleteUnlessHeld(organizationId: string, role: string): Promise<RoleDeletionOutcome> {
     try {
-      return toDeletionOutcome(await this.deleteWhenUnheld(organizationId, role));
+      const active = this.prisma.currentTransaction;
+      const row = active
+        ? await this.deleteWhenUnheld(active, organizationId, role)
+        : await this.prisma.transaction((client) =>
+            this.deleteWhenUnheld(client, organizationId, role),
+          );
+      return toDeletionOutcome(row);
     } catch (err) {
       if (isHeldRoleRejection(err)) return 'in_use';
       throw err;
@@ -133,10 +139,17 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
   }
 
   private async deleteWhenUnheld(
+    client: TransactionClient,
     organizationId: string,
     role: string,
   ): Promise<DeleteUnlessHeldRow | undefined> {
-    const rows = await this.prisma.writeTarget().$queryRaw<DeleteUnlessHeldRow[]>`
+    await client.$executeRaw`
+      SELECT 1
+        FROM "organization_roles"
+       WHERE "organizationId" = ${organizationId}::uuid
+         AND "role" = ${role}
+         FOR UPDATE`;
+    const rows = await client.$queryRaw<DeleteUnlessHeldRow[]>`
       WITH target AS (
         SELECT "id"
           FROM "organization_roles"
@@ -144,10 +157,19 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
            AND "role" = ${role}
       ),
       holders AS (
-        SELECT COUNT(*)::int AS "count"
-          FROM "members"
-         WHERE "organizationId" = ${organizationId}::uuid
-           AND ${role} = ANY(parse_member_roles("role"))
+        SELECT (
+          SELECT COUNT(*)
+            FROM "members"
+           WHERE "organizationId" = ${organizationId}::uuid
+             AND ${role} = ANY(parse_member_roles("role"))
+        )::int + (
+          SELECT COUNT(*)
+            FROM "invitations"
+           WHERE "organizationId" = ${organizationId}::uuid
+             AND "status" = 'pending'
+             AND "expiresAt" > NOW()
+             AND ${role} = ANY(parse_member_roles("role"))
+        )::int AS "count"
       ),
       deleted AS (
         DELETE FROM "organization_roles"

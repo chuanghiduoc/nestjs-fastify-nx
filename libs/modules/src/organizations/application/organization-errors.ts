@@ -50,7 +50,7 @@ export const roleInUse = () =>
   conflict(
     'role',
     ERROR_CODES.ORGANIZATION_ROLE_IN_USE,
-    'Role is still assigned to at least one member',
+    'Role is still assigned to a member or named by a pending invitation',
     I18N_KEYS.errors.organizations.role_in_use,
   );
 
