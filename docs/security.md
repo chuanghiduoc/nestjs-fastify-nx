@@ -239,6 +239,8 @@ that matter, all enforced in code and pinned by tests:
 - **A key can never exceed its issuer.** Requested scopes are checked against the permissions the
   calling member actually holds; anything beyond them is refused with
   `api_key_scope_exceeds_grant`. Without this, `api_key:create` is a grant of the whole catalog.
+- **A key does not outlive the members of its organization.** When the last member goes, the
+  database revokes every key of the organization in the same transaction.
 - **Keys are for servers only.** The CORS policy does not allow the `X-Api-Key` header, so a
   browser on another origin cannot send a key.
 - **Routes opt in explicitly** with `@AllowApiKey()`. A key presented to any other route is

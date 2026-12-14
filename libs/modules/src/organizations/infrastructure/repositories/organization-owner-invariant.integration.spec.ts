@@ -157,6 +157,64 @@ describe('organization owner invariant (integration)', () => {
     expect(remaining.map((row) => row.status)).toEqual(['accepted']);
   });
 
+  describe('API keys of the organization', () => {
+    const ALREADY_REVOKED = new Date('2026-01-01T00:00:00.000Z');
+
+    async function addKey(name: string, revokedAt: Date | null = null): Promise<void> {
+      await prisma.db.apiKey.create({
+        data: { organizationId, name, prefix: 'sk_test', keyHash: name, scopes: [], revokedAt },
+      });
+    }
+
+    async function revocations(): Promise<Record<string, Date | null>> {
+      const keys = await prisma.db.apiKey.findMany();
+      return Object.fromEntries(keys.map((key) => [key.name, key.revokedAt]));
+    }
+
+    it('are revoked when the last member goes, and earlier revocations keep their date', async () => {
+      const solo = await addMember('solo', SYSTEM_ROLES.OWNER);
+      await addKey('live');
+      await addKey('old', ALREADY_REVOKED);
+
+      await prisma.db.user.delete({ where: { id: solo } });
+
+      expect(await revocations()).toEqual({ live: expect.any(Date), old: ALREADY_REVOKED });
+    });
+
+    it('are revoked when every member goes in one statement', async () => {
+      await addMember('owner', SYSTEM_ROLES.OWNER);
+      await addMember('colleague', SYSTEM_ROLES.ADMIN);
+      await addKey('live');
+
+      await prisma.db.member.deleteMany({ where: { organizationId } });
+
+      expect(await revocations()).toEqual({ live: expect.any(Date) });
+    });
+
+    it('are revoked when the last member is no longer an owner', async () => {
+      const solo = await addMember('solo', SYSTEM_ROLES.OWNER);
+      await setRole(solo, SYSTEM_ROLES.VIEWER);
+      await addKey('live');
+
+      await prisma.db.user.delete({ where: { id: solo } });
+
+      expect(await revocations()).toEqual({ live: expect.any(Date) });
+    });
+
+    it('stay valid when another owner remains or the only member changes role', async () => {
+      const first = await addMember('first', SYSTEM_ROLES.OWNER);
+      const second = await addMember('second', SYSTEM_ROLES.OWNER);
+      await addKey('live');
+
+      const viewer = await addMember('viewer', SYSTEM_ROLES.VIEWER);
+      await prisma.db.user.delete({ where: { id: viewer } });
+      await prisma.db.user.delete({ where: { id: first } });
+      await setRole(second, SYSTEM_ROLES.VIEWER);
+
+      expect(await revocations()).toEqual({ live: null });
+    });
+  });
+
   it('accepts a handover that names the new owner in the same transaction', async () => {
     const owner = await addMember('owner', SYSTEM_ROLES.OWNER);
     const successor = await addMember('successor', SYSTEM_ROLES.ADMIN);
@@ -224,12 +282,16 @@ describe('organization owner invariant (integration)', () => {
       ).rejects.toMatchObject({ code: RESTRICT_VIOLATION, constraint: OWNER_RETAINED });
     });
 
-    it('deletes an owner whose organization has no other member', async () => {
+    it('deletes an owner whose organization has no other member and revokes its keys', async () => {
       const solo = await addMember('solo', SYSTEM_ROLES.OWNER);
+      await prisma.db.apiKey.create({
+        data: { organizationId, name: 'live', prefix: 'sk_test', keyHash: 'live', scopes: [] },
+      });
 
       const result = await purge.query(`DELETE FROM "users" WHERE "id" = $1`, [solo]);
 
       expect(result.rowCount).toBe(1);
+      expect(await prisma.db.apiKey.count({ where: { revokedAt: null } })).toBe(0);
     });
   });
 });
