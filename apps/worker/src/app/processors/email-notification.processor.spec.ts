@@ -112,11 +112,16 @@ describe('EmailNotificationProcessor', () => {
       expect(mail.send).not.toHaveBeenCalled();
     });
 
-    it('sets a post-delivery marker with the expected TTL', async () => {
+    it('sets a post-delivery marker in the namespace of its queue', async () => {
+      processor = new EmailNotificationProcessor(
+        mail,
+        redis,
+        makeConfig({ REDIS_QUEUE_PREFIX: 'staging' }),
+      );
       const job = makeJob({ to: 'key@example.com', subject: 'K', body: 'B' }, { id: 'job-z' });
       await processor.process(job);
 
-      expect(redis.set).toHaveBeenCalledWith('email:sent:job-z', '1', 'EX', 2_592_000);
+      expect(redis.set).toHaveBeenCalledWith('staging:email:sent:job-z', '1', 'EX', 2_592_000);
     });
 
     it('does not send again when Redis drops right after delivery and the job is replayed', async () => {

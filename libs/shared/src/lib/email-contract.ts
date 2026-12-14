@@ -13,6 +13,24 @@ export type EmailTemplate = (typeof EMAIL_TEMPLATES)[keyof typeof EMAIL_TEMPLATE
 
 export const GENERIC_EMAIL_TEMPLATE = 'generic';
 
+const SECRET_LINK_EMAIL_TEMPLATES: ReadonlySet<string> = new Set([
+  EMAIL_TEMPLATES.EMAIL_VERIFICATION,
+  EMAIL_TEMPLATES.PASSWORD_RESET,
+  EMAIL_TEMPLATES.EMAIL_CHANGE_CONFIRMATION,
+  EMAIL_TEMPLATES.ACCOUNT_DELETION,
+  EMAIL_TEMPLATES.ORGANIZATION_INVITATION,
+]);
+
+const REDACTED_EMAIL_BODY = '[redacted: the body held a secret link]';
+
+export function redactSecretEmailBody(payload: unknown): unknown {
+  if (payload === null || typeof payload !== 'object' || !('templateId' in payload)) return payload;
+  const { templateId } = payload;
+  if (typeof templateId !== 'string' || !SECRET_LINK_EMAIL_TEMPLATES.has(templateId))
+    return payload;
+  return { ...payload, body: REDACTED_EMAIL_BODY };
+}
+
 export interface EmailNotificationPayload {
   to: string;
   subject: string;

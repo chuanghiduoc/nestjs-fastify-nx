@@ -79,7 +79,8 @@ export class EmailNotificationProcessor extends WorkerHost implements OnApplicat
 
     // Mark only after SMTP accepts the message. Claiming first can permanently lose an email when
     // a worker crashes between SETNX and send; BullMQ already serializes a single job execution.
-    const key = `email:sent:${jobId}`;
+    const prefix = this.config.get('REDIS_QUEUE_PREFIX', { infer: true });
+    const key = `${prefix}:email:sent:${jobId}`;
     if ((await this.redis.get(key)) === '1') {
       this.logger.warn(`email job #${job.id} already sent; skipping duplicate fire`);
       return;

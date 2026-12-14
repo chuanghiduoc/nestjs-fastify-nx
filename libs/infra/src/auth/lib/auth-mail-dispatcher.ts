@@ -11,6 +11,8 @@ import {
 import type { AuthMailDispatcher } from './better-auth.config';
 
 const JOB_ID_FINGERPRINT_LENGTH = 32;
+const SENT_AUTH_EMAIL_RETENTION = { age: 60 * 60 };
+const FAILED_AUTH_EMAIL_RETENTION = { age: 48 * 60 * 60 };
 
 const logger = new Logger('AuthMailDispatcher');
 
@@ -34,6 +36,8 @@ export function createAuthMailDispatcher(emailQueue: Queue): AuthMailDispatcher 
           {
             jobId,
             ...RETRIED_JOB_OPTIONS,
+            removeOnComplete: SENT_AUTH_EMAIL_RETENTION,
+            removeOnFail: FAILED_AUTH_EMAIL_RETENTION,
           },
         )
         .then(

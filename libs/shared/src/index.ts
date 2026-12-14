@@ -15,6 +15,7 @@ export {
   emailNotificationPayloadSchema,
   type EmailNotificationPayload,
   type EmailTemplate,
+  redactSecretEmailBody,
 } from './lib/email-contract';
 export {
   DOMAIN_EVENTS,
