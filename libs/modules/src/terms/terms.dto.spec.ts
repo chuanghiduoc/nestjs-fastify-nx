@@ -13,11 +13,17 @@ const input = (content: string) => ({
 const invalidFields = (content: string) =>
   validateSync(plainToInstance(CreateTermDto, input(content))).map((error) => error.property);
 
+describe('CreateTermDto blank content', () => {
+  it.each(['', '   ', '\n\t'])('rejects %j', (content) => {
+    expect(invalidFields(content)).toEqual(['content']);
+  });
+});
+
 describe('CreateTermDto content byte limit', () => {
   it.each([
     { kind: 'ASCII', content: 'x'.repeat(1_000_000) },
     { kind: 'multibyte', content: '\u1ec7'.repeat(333_333) + 'x' },
-    { kind: 'escaped', content: '\n'.repeat(500_000) },
+    { kind: 'escaped', content: 'xx' + '\n'.repeat(499_999) },
   ])(
     'accepts $kind content at the encoded byte limit and fits the default HTTP limit',
     ({ content }) => {
