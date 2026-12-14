@@ -1,5 +1,5 @@
 <div align="center">
-  <img src=".github/assets/banner.png" alt="nestjs-fastify-nx — Production-grade NestJS + Fastify + Nx 24 monorepo boilerplate" width="100%" />
+  <img src=".github/assets/banner.webp" alt="nestjs-fastify-nx — Production-grade NestJS monorepo" width="100%" />
 </div>
 
 <h1 align="center">nestjs-fastify-nx</h1>
@@ -22,7 +22,7 @@
 <p align="center">
   <img alt="NestJS" src="https://img.shields.io/badge/NestJS-12-E0234E?logo=nestjs&logoColor=white&style=flat-square" />
   <img alt="Fastify" src="https://img.shields.io/badge/Fastify-5-000000?logo=fastify&logoColor=white&style=flat-square" />
-  <img alt="Nx" src="https://img.shields.io/badge/Nx-23-143055?logo=nx&logoColor=white&style=flat-square" />
+  <img alt="Nx" src="https://img.shields.io/badge/Nx-24-143055?logo=nx&logoColor=white&style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&style=flat-square" />
   <img alt="Node" src="https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white&style=flat-square" />
   <img alt="pnpm" src="https://img.shields.io/badge/pnpm-11.14-F69220?logo=pnpm&logoColor=white&style=flat-square" />
@@ -103,7 +103,7 @@ If you've ever shipped a Node service to production, you've written this code al
 | Database       | PostgreSQL 18 (native `uuidv7()`, async I/O via io_uring)                |
 | Cache          | Redis 8 (rate-limit, idempotency, Socket.io pub/sub)                     |
 | Queues         | BullMQ + `@nestjs/bullmq`, Bull Board UI                                 |
-| Authentication | Better Auth 1.6 (cookie sessions, scrypt password hashing)               |
+| Authentication | Better Auth 1.7 (cookie sessions, scrypt password hashing)               |
 | API surfaces   | REST (`@nestjs/swagger`), GraphQL (`@nestjs/mercurius`), Socket.io       |
 | Realtime       | Socket.io 4 + `@socket.io/redis-adapter`                                 |
 | Object storage | AWS S3 SDK v3 + presigned URLs (Garage in dev)                           |
