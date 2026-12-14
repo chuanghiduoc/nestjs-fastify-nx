@@ -514,7 +514,7 @@ export interface AuditLogResponseDto {
    */
   organizationId: string | null;
   /**
-   * User the entry is attributed to, when the action had one.
+   * User who did the action. Null when the event does not record the actor. For a membership change, `metadata.memberUserId` holds the affected member.
    * @nullable
    */
   userId: string | null;

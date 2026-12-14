@@ -145,6 +145,9 @@ docker compose logs scheduler --tail=200 | grep "outbox"
 -- Check if outbox has the event but audit_logs does not.
 -- AuditLogListener writes the event's aggregateId to "userId" and its eventType to action, so those
 -- are what the two tables join on — audit_logs has no entity/aggregate column of its own.
+-- This is correct for users.* only. For organizations.* the column is NULL, because the triggers do
+-- not know the actor; metadata->>'memberUserId' holds the affected member. Rows written before this
+-- rule hold the affected member in both places.
 SELECT o."eventType", o."aggregateId", o."processedAt", o."lastError"
 FROM outbox_events o
 WHERE o."eventType" LIKE 'users.%'

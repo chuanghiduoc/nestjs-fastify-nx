@@ -38,8 +38,8 @@ export class AuditLogListener {
     );
   }
 
-  // On this stream `aggregateId` is the organization, and the acting member (when there is one)
-  // travels in the payload — so userId comes from there rather than from the aggregate.
+  // On this stream `aggregateId` is the organization and the payload names the affected member.
+  // The database triggers that write these events do not know the actor, so userId stays null.
   @OnEvent(DOMAIN_EVENT_STREAMS.ORGANIZATIONS, {
     async: true,
     promisify: true,
@@ -53,7 +53,7 @@ export class AuditLogListener {
       new RecordAuditLogCommand({
         eventId: event.eventId,
         organizationId: event.organizationId ?? event.aggregateId,
-        userId: affectedUserId,
+        userId: null,
         action: event.eventType,
         resource: 'organization',
         metadata: {
