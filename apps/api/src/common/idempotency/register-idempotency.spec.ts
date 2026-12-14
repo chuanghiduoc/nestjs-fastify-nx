@@ -459,12 +459,36 @@ describe('registerIdempotency', () => {
 
       expect(first.statusCode).toBe(200);
       expect(second.statusCode).toBe(409);
+      expect(second.json().code).toBe('idempotency_key_consumed');
       expect(second.headers['idempotent-replayed']).toBeUndefined();
       expect(second.body).not.toContain('plaintext-');
       expect(callCount()).toBe(1);
       expect(errors).toEqual([]);
     },
   );
+
+  it('refuses a repeated credential request after the in-flight lock expired', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { app, callCount } = await buildApp(redis);
+      const request = {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: KEY_HEADER,
+        payload: {},
+      } as const;
+
+      await app.inject(request);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      const second = await app.inject(request);
+
+      expect(second.statusCode).toBe(409);
+      expect(second.json().code).toBe('idempotency_key_consumed');
+      expect(callCount()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('rejects an over-long key with 400', async () => {
     const { app } = await buildApp(redis);
