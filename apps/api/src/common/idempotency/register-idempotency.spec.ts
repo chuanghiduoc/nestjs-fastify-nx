@@ -94,6 +94,10 @@ async function buildApp(redis: Redis): Promise<AppSetup> {
     calls += 1;
     return { calls, secret: `plaintext-${calls}` };
   });
+  app.post('/api/v1/upload/presign', async () => {
+    calls += 1;
+    return { calls };
+  });
   app.get('/api/v1/echo', async () => {
     calls += 1;
     return { calls };
@@ -447,6 +451,22 @@ describe('registerIdempotency', () => {
     expect(second.statusCode).toBe(409);
     expect(second.json().code).toBe('idempotency_key_conflict');
     expect(callCount()).toBe(1);
+  });
+
+  it('issues a fresh presigned policy instead of replaying one that can be expired', async () => {
+    const { app } = await buildApp(redis);
+    const send = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/upload/presign',
+        headers: KEY_HEADER,
+        payload: { contentType: 'image/png' },
+      });
+
+    expect((await send()).json()).toEqual({ calls: 1 });
+    const second = await send();
+    expect(second.json()).toEqual({ calls: 2 });
+    expect(second.headers['idempotent-replayed']).toBeUndefined();
   });
 
   it.each(['/api/v1/api-keys', '/api/v1/api-keys/', '/api/v1/api-keys?x=1'])(

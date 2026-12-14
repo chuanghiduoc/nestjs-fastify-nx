@@ -208,6 +208,8 @@ and uncompressed serialized body for exact replay.
   key → `400 idempotency_key_invalid`.
 - A response that holds a one-time secret (`POST /api/v1/api-keys`) is not stored. A retry after a
   success gets `409 idempotency_key_consumed` until the record expires.
+- `POST /api/v1/upload/presign` ignores the key. Its response expires before the record does, so
+  each request returns a new policy.
 - Scope: the store key hashes verified session ID + user ID + active organization, or
   verified API-key ID + organization, together with the client key. Raw credentials and
   IP addresses never select the cache scope. Anonymous writes bypass idempotency.

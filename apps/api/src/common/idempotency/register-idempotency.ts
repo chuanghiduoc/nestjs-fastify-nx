@@ -50,6 +50,8 @@ function sha256(input: string): string {
 const WITHHELD_RESPONSE = { withheld: true } as const;
 const SECRET_BEARING_REQUESTS = new Set(['POST /api/v1/api-keys']);
 
+const EXPIRING_GRANT_REQUESTS = new Set(['POST /api/v1/upload/presign']);
+
 function isSecretBearing(req: FastifyRequest): boolean {
   return SECRET_BEARING_REQUESTS.has(`${req.method} ${req.routeOptions.url}`);
 }
@@ -102,7 +104,8 @@ function shouldHandle(req: FastifyRequest): boolean {
   return (
     MUTATING_METHODS.has(req.method) &&
     req.url.startsWith(SCOPED_PATH_PREFIX) &&
-    typeof req.headers[IDEMPOTENCY_HEADER] === 'string'
+    typeof req.headers[IDEMPOTENCY_HEADER] === 'string' &&
+    !EXPIRING_GRANT_REQUESTS.has(`${req.method} ${req.routeOptions.url}`)
   );
 }
 

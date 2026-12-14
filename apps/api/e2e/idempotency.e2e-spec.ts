@@ -9,8 +9,14 @@ import {
 } from './test-app';
 
 // Exercises the Fastify idempotency plugin end-to-end against real Redis (Testcontainers) and a
-// real authenticated endpoint. presign returns a freshly-random `key` each call, so an identical
-// body proves the second request replayed the first rather than re-running the handler.
+// real authenticated endpoint. A second run of the role creation would answer 409, so an identical
+// 201 proves that the second request replayed the first rather than re-running the handler.
+const ROLES_PATH = '/api/v1/organizations/current/roles';
+
+function roleNamed(role: string) {
+  return { role, permissions: [PERMISSIONS.FEATURE_FLAG_READ] };
+}
+
 describe('Idempotency E2E', () => {
   let ctx: TestAppContext;
   let cookie: string;
@@ -37,23 +43,21 @@ describe('Idempotency E2E', () => {
     const key = freshKey();
 
     const first = await request(ctx.app.getHttpServer())
-      .post('/api/v1/upload/presign')
+      .post(ROLES_PATH)
       .set('Cookie', cookie)
       .set('Idempotency-Key', key)
-      .send({ contentType: 'image/png' })
+      .send(roleNamed('auditor'))
       .expect(201);
 
     const second = await request(ctx.app.getHttpServer())
-      .post('/api/v1/upload/presign')
+      .post(ROLES_PATH)
       .set('Cookie', cookie)
       .set('Idempotency-Key', key)
-      .send({ contentType: 'image/png' })
+      .send(roleNamed('auditor'))
       .expect(201);
 
     expect(first.headers['idempotent-replayed']).toBeUndefined();
     expect(second.headers['idempotent-replayed']).toBe('true');
-    // Same key + same body → replay returns the byte-identical first response (random `key` and
-    // `expiresAt` included), which would otherwise differ per call.
     expect(second.body).toEqual(first.body);
   });
 
@@ -61,21 +65,38 @@ describe('Idempotency E2E', () => {
     const key = freshKey();
 
     await request(ctx.app.getHttpServer())
-      .post('/api/v1/upload/presign')
+      .post(ROLES_PATH)
       .set('Cookie', cookie)
       .set('Idempotency-Key', key)
-      .send({ contentType: 'image/png' })
+      .send(roleNamed('auditor'))
       .expect(201);
 
     const res = await request(ctx.app.getHttpServer())
-      .post('/api/v1/upload/presign')
+      .post(ROLES_PATH)
       .set('Cookie', cookie)
       .set('Idempotency-Key', key)
-      .send({ contentType: 'image/jpeg' })
+      .send(roleNamed('reviewer'))
       .expect(422);
 
     expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(res.body.code).toBe('idempotency_key_mismatch');
+  });
+
+  it('issues a fresh presigned policy for a repeated Idempotency-Key', async () => {
+    const key = freshKey();
+    const presign = () =>
+      request(ctx.app.getHttpServer())
+        .post('/api/v1/upload/presign')
+        .set('Cookie', cookie)
+        .set('Idempotency-Key', key)
+        .send({ contentType: 'image/png' })
+        .expect(201);
+
+    const first = await presign();
+    const second = await presign();
+
+    expect(second.headers['idempotent-replayed']).toBeUndefined();
+    expect(second.body.key).not.toBe(first.body.key);
   });
 
   it('does not engage without an Idempotency-Key header', async () => {
