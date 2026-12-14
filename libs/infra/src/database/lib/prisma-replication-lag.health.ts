@@ -31,7 +31,11 @@ export class PrismaReplicationLagHealthIndicator {
     try {
       rows = await this.prisma.dbRead.$queryRawUnsafe<LagRow[]>(
         `SELECT
-           EXTRACT(EPOCH FROM (NOW() - pg_last_xact_replay_timestamp()))::float AS lag_seconds,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM pg_stat_wal_receiver)
+               AND pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0::float
+             ELSE EXTRACT(EPOCH FROM (NOW() - pg_last_xact_replay_timestamp()))::float
+           END AS lag_seconds,
            pg_is_in_recovery() AS is_replica`,
       );
     } catch (err) {

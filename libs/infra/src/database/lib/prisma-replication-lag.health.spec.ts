@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { PrismaReplicationLagHealthIndicator } from './prisma-replication-lag.health';
 import type { PrismaService } from './prisma.service';
@@ -44,6 +44,21 @@ describe('PrismaReplicationLagHealthIndicator', () => {
 
     expect(result['replication_lag'].status).toBe('up');
     expect(result['replication_lag']).toMatchObject({ lag: 0.42 });
+  });
+
+  it('asks the replica to report no lag when a connected receiver has replayed all WAL', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([{ lag_seconds: 0, is_replica: true }]);
+    const indicator = makeIndicator({
+      hasReplica: true,
+      dbRead: { $queryRawUnsafe: queryRaw },
+    } as unknown as PrismaService);
+
+    const result = await indicator.isHealthy('replication_lag');
+
+    expect(result['replication_lag'].status).toBe('up');
+    const [sql] = queryRaw.mock.calls[0] as [string];
+    expect(sql).toContain('pg_stat_wal_receiver');
+    expect(sql).toContain('pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn()');
   });
 
   it('reports down when a replica has replayed no WAL since startup (null lag)', async () => {

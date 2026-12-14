@@ -700,6 +700,7 @@ spike can't flip every pod out of the load balancer at once). When
 `DATABASE_REPLICA_URL` is set it queries `pg_last_xact_replay_timestamp()` on
 the replica and reports:
 
-- `lag_seconds` in the response body.
+- `lag_seconds` in the response body. The value is 0 when the WAL receiver is connected and the
+  replica has replayed all WAL that it received.
 - 503 if lag > 30 s, replica is unreachable, or the node is no longer in
   recovery (e.g. after a failover promotion).
