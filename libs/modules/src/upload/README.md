@@ -10,5 +10,5 @@ compare-and-set transitions and soft-delete retention.
   returns `READY`; `true` enqueues worker verification.
 - Reads/deletes re-check organization and resource-level `file:read`/`file:delete`
   and answer 404 for other tenants.
-- Scheduler tasks purge stale `FINALIZING`/`VERIFYING`/`REJECTED` rows, orphaned
-  objects, and soft-deleted files after their retention window.
+- Scheduler tasks purge stale `FINALIZING`/`REJECTED` rows, stale `VERIFYING` rows
+  whose object is missing, orphaned objects, and soft-deleted files after their retention window.
