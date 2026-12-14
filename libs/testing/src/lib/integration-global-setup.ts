@@ -27,6 +27,7 @@ export async function setup(): Promise<void> {
   deployTestMigrations(url);
   await provisionRlsRole(url);
   process.env[TEMPLATE_URL_ENV] = url;
+  process.env['DATABASE_REPLICA_URL'] = '';
 }
 
 export async function teardown(): Promise<void> {

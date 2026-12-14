@@ -47,6 +47,10 @@ CLAUDE.md
 .env.*
 !.env.example
 
+# Database backups
+backups
+**/*.dump
+
 # Logs and OS metadata.
 *.log
 npm-debug.log*

@@ -22,9 +22,9 @@ import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { hashPassword } from 'better-auth/crypto';
 
-const url = process.env['DATABASE_URL'];
+const url = process.env['DATABASE_DIRECT_URL'] || process.env['DATABASE_URL'];
 if (!url) {
-  console.error('[seed] DATABASE_URL is not set — aborting.');
+  console.error('[seed] DATABASE_DIRECT_URL and DATABASE_URL are not set — aborting.');
   process.exit(1);
 }
 

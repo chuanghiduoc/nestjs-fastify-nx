@@ -13,6 +13,16 @@ async function stopContainers(): Promise<void> {
   containers = undefined;
 }
 
+const DISPOSABLE_DATABASE_NAME = /(^|[_-])(test|e2e)([_-]|$)/i;
+
+function assertDisposableDatabase(databaseUrl: string): void {
+  const name = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
+  if (DISPOSABLE_DATABASE_NAME.test(name)) return;
+  throw new Error(
+    `E2E_DATABASE_URL points to the database "${name}". The suite deletes all rows. Use a database with "test" or "e2e" in its name.`,
+  );
+}
+
 export async function setup(): Promise<void> {
   const externalDbUrl = process.env['E2E_DATABASE_URL'];
   const externalRedisHost = process.env['E2E_REDIS_HOST'];
@@ -25,6 +35,7 @@ export async function setup(): Promise<void> {
   }
 
   if (externalDbUrl && externalRedisHost && externalRedisPort) {
+    assertDisposableDatabase(externalDbUrl);
     deployTestMigrations(externalDbUrl);
     const rlsUrl = await provisionRlsRole(externalDbUrl);
     configureTestEnvironment(rlsUrl, externalRedisHost, externalRedisPort, externalDbUrl);
@@ -82,6 +93,7 @@ function configureTestEnvironment(
 ): void {
   // Forked workers inherit env from global setup, so every module-init read sees test endpoints.
   process.env['DATABASE_URL'] = dbUrl;
+  process.env['DATABASE_REPLICA_URL'] = '';
   process.env['E2E_DATABASE_URL'] = dbUrl;
   // Owner connection for assertions about rows the request-scoped RLS role cannot see.
   process.env['E2E_ADMIN_DATABASE_URL'] = adminDbUrl;
