@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
+import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
 import { EventBusService } from './event-bus.service';
@@ -14,12 +15,46 @@ const event: DomainEvent = {
 
 type Listener = (event: DomainEvent) => unknown;
 
+const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90700001';
+
+function scopeRecorder(): {
+  prisma: PrismaService;
+  scopes: string[];
+  current: () => string | undefined;
+} {
+  const scopes: string[] = [];
+  let active: string | undefined;
+  const within = async <R>(scope: string, fn: () => Promise<R>): Promise<R> => {
+    scopes.push(scope);
+    active = scope;
+    try {
+      return await fn();
+    } finally {
+      active = undefined;
+    }
+  };
+  const prisma = {
+    runInOrganization: <R>(organizationId: string, fn: () => Promise<R>) =>
+      within(organizationId, fn),
+    runAsSystem: <R>(fn: () => Promise<R>) => within('system', fn),
+  } as unknown as PrismaService;
+  return { prisma, scopes, current: () => active };
+}
+
 function busWith(listeners: Listener[]): {
   bus: EventBusService;
   emitter: { listeners: ReturnType<typeof vi.fn> };
+  scopes: string[];
+  currentScope: () => string | undefined;
 } {
   const emitter = { listeners: vi.fn().mockReturnValue(listeners) };
-  return { bus: new EventBusService(emitter as unknown as EventEmitter2), emitter };
+  const { prisma, scopes, current } = scopeRecorder();
+  return {
+    bus: new EventBusService(emitter as unknown as EventEmitter2, prisma),
+    emitter,
+    scopes,
+    currentScope: current,
+  };
 }
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -31,6 +66,37 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe('EventBusService', () => {
+  it('runs the listeners inside the organization of the event', async () => {
+    const seen: (string | undefined)[] = [];
+    const { bus, scopes, currentScope } = busWith([
+      () => {
+        seen.push(currentScope());
+      },
+    ]);
+
+    await bus.publish({ ...event, organizationId: ORG_ID });
+
+    expect(scopes).toEqual([ORG_ID]);
+    expect(seen).toEqual([ORG_ID]);
+  });
+
+  it.each([undefined, null])(
+    'runs the listeners of an event whose organization is %j as system work',
+    async (organizationId) => {
+      const seen: (string | undefined)[] = [];
+      const { bus, scopes, currentScope } = busWith([
+        () => {
+          seen.push(currentScope());
+        },
+      ]);
+
+      await bus.publish({ ...event, organizationId });
+
+      expect(scopes).toEqual(['system']);
+      expect(seen).toEqual(['system']);
+    },
+  );
+
   it('rejects an event that has no registered listener as a retryable failure', async () => {
     const { bus } = busWith([]);
 

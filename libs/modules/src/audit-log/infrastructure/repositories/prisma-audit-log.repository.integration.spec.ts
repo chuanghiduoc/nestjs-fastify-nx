@@ -3,7 +3,11 @@ import { ClsService } from 'nestjs-cls';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { REQUEST_CONTEXT_KEYS } from '@nestjs-fastify-nx/core';
 import { generateId } from '@nestjs-fastify-nx/shared';
-import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import {
+  createMigratedTestDatabase,
+  DatabaseCleaner,
+  rlsRoleUrl,
+} from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PrismaAuditLogRepository } from './prisma-audit-log.repository';
@@ -95,6 +99,53 @@ describe('PrismaAuditLogRepository (integration)', () => {
       where: { userId: 'cccccccc-0000-0000-0000-000000000033' },
     });
     expect(rows).toHaveLength(2);
+  });
+
+  describe('as a database role that row-level security applies to', () => {
+    const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90600001';
+    let tenantPrisma: PrismaService;
+    let tenantRepository: PrismaAuditLogRepository;
+
+    beforeAll(async () => {
+      const adminUrl = process.env['DATABASE_URL'];
+      process.env['DATABASE_URL'] = rlsRoleUrl(database.url);
+      tenantPrisma = new PrismaService();
+      process.env['DATABASE_URL'] = adminUrl;
+      await tenantPrisma.onModuleInit();
+      tenantRepository = new PrismaAuditLogRepository(tenantPrisma);
+    });
+
+    afterAll(async () => {
+      await tenantPrisma?.onApplicationShutdown();
+    });
+
+    it('appends an entry of an organization when the caller carries no organization', async () => {
+      const entry = AuditLog.create({
+        id: generateId(),
+        organizationId: ORG_ID,
+        action: 'organizations.created',
+        resource: 'organization',
+      });
+
+      await tenantRepository.append(entry);
+
+      const rows = await prismaService.db.auditLog.findMany({ where: { id: entry.id } });
+      expect(rows.map((row) => row.organizationId)).toEqual([ORG_ID]);
+    });
+
+    it('appends an entry that belongs to no organization', async () => {
+      const entry = AuditLog.create({
+        id: generateId(),
+        action: 'users.registered',
+        userId: '019dd1a5-9235-70db-8d57-54ef90600011',
+        resource: 'user',
+      });
+
+      await tenantRepository.append(entry);
+
+      const rows = await prismaService.db.auditLog.findMany({ where: { id: entry.id } });
+      expect(rows.map((row) => row.organizationId)).toEqual([null]);
+    });
   });
 
   describe('findAllCursor', () => {

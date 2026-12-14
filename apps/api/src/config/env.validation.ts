@@ -152,7 +152,7 @@ const envSchema = z
     // Only a trusted gateway should be allowed to assign the support/log lookup id.
     TRUST_INBOUND_REQUEST_ID: envFlag(false),
 
-    EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('inprocess'),
+    EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('outbox'),
     ...outboxRelayEnvShape(),
     ...outboxPurgeEnvShape(),
 

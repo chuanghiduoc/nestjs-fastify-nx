@@ -20,6 +20,7 @@ import {
 import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 
 const TENANT_SETTING = 'app.current_org_id';
+const ORGANIZATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Derived from the $transaction overload to avoid importing @prisma/client/runtime internals.
 export type TransactionClient = Parameters<PrismaClient['$transaction']>[0] extends (
@@ -40,6 +41,14 @@ interface PrismaQueryEventEmitter {
 // Exported so the threshold decision is unit-testable without wiring a real Prisma event.
 export function isSlowQuery(durationMs: number, thresholdMs: number): boolean {
   return durationMs > thresholdMs;
+}
+
+type TenantScope =
+  { readonly kind: 'organization'; readonly organizationId: string } | { readonly kind: 'system' };
+
+interface BoundTransaction {
+  readonly client: TransactionClient;
+  organizationId: string | null;
 }
 
 function tenantContextRequired(): DomainException {
@@ -85,8 +94,9 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   private readonly _writeClient: PrismaClient;
   private readonly _readClient: PrismaClient;
   private readonly _hasReplica: boolean;
-  private readonly transactionContext = new AsyncLocalStorage<TransactionClient>();
-  private readonly readTransactionContext = new AsyncLocalStorage<TransactionClient>();
+  private readonly transactionContext = new AsyncLocalStorage<BoundTransaction>();
+  private readonly readTransactionContext = new AsyncLocalStorage<BoundTransaction>();
+  private readonly tenantScope = new AsyncLocalStorage<TenantScope>();
 
   constructor(
     @Optional()
@@ -198,11 +208,11 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   }
 
   get currentTransaction(): TransactionClient | undefined {
-    return this.transactionContext.getStore();
+    return this.transactionContext.getStore()?.client;
   }
 
   get currentReadTransaction(): TransactionClient | undefined {
-    return this.readTransactionContext.getStore();
+    return this.readTransactionContext.getStore()?.client;
   }
 
   writeTarget(): TransactionClient {
@@ -217,9 +227,37 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     return this.resolveOrganizationId() !== undefined;
   }
 
-  private resolveOrganizationId(): string | undefined {
+  async runInOrganization<R>(organizationId: string, fn: () => Promise<R>): Promise<R> {
+    if (!ORGANIZATION_ID_PATTERN.test(organizationId)) {
+      throw new Error('A tenant scope requires a valid organization id');
+    }
+    return this.tenantScope.run({ kind: 'organization', organizationId }, fn);
+  }
+
+  async runAsSystem<R>(fn: () => Promise<R>): Promise<R> {
+    return this.tenantScope.run({ kind: 'system' }, fn);
+  }
+
+  private resolveScope(): TenantScope | undefined {
+    const declared = this.tenantScope.getStore();
+    if (declared) return declared;
     if (!this.cls?.isActive()) return undefined;
-    return this.cls.get(REQUEST_CONTEXT_KEYS.organizationId);
+    const organizationId = this.cls.get(REQUEST_CONTEXT_KEYS.organizationId);
+    return organizationId ? { kind: 'organization', organizationId } : undefined;
+  }
+
+  private resolveOrganizationId(): string | undefined {
+    const scope = this.resolveScope();
+    return scope?.kind === 'organization' ? scope.organizationId : undefined;
+  }
+
+  private async joinTransaction(active: BoundTransaction, organizationId: string): Promise<void> {
+    if (active.organizationId === organizationId) return;
+    if (active.organizationId !== null) {
+      throw new Error('The active transaction is bound to another organization');
+    }
+    await this.bindTenant(active.client, organizationId);
+    active.organizationId = organizationId;
   }
 
   private async bindTenant(client: TransactionClient, organizationId: string): Promise<void> {
@@ -242,7 +280,8 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     const organizationId = this.resolveOrganizationId();
     return this._writeClient.$transaction(async (client) => {
       if (organizationId) await this.bindTenant(client, organizationId);
-      return this.transactionContext.run(client, () => fn(client));
+      const bound = { client, organizationId: organizationId ?? null };
+      return this.transactionContext.run(bound, () => fn(client));
     }, options);
   }
 
@@ -256,12 +295,12 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     const readOnly = options?.readOnly === true;
     const limits = { maxWait: options?.maxWait, timeout: options?.timeout };
 
-    const activeClient = readOnly
+    const active = readOnly
       ? (this.transactionContext.getStore() ?? this.readTransactionContext.getStore())
       : this.transactionContext.getStore();
-    if (activeClient) {
-      await this.bindTenant(activeClient, organizationId);
-      return fn(activeClient);
+    if (active) {
+      await this.joinTransaction(active, organizationId);
+      return fn(active.client);
     }
 
     if (!readOnly || !this._hasReplica) {
@@ -270,20 +309,23 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
 
     return this._readClient.$transaction(async (client) => {
       await this.bindTenant(client, organizationId);
-      return this.readTransactionContext.run(client, () => fn(client));
+      return this.readTransactionContext.run({ client, organizationId }, () => fn(client));
     }, limits);
   }
 
-  runTenantScoped<R>(
+  async runTenantScoped<R>(
     fn: (client: TransactionClient) => Promise<R>,
     options: { readOnly: boolean },
   ): Promise<R> {
+    const scope = this.resolveScope();
+    if (!scope) throw tenantContextRequired();
+    if (scope.kind === 'organization') {
+      return this.withTenantContext(fn, { readOnly: options.readOnly });
+    }
     const ambient = options.readOnly
       ? (this.currentTransaction ?? this.currentReadTransaction)
       : this.currentTransaction;
-    if (ambient) return fn(ambient);
-    if (!this.hasTenantContext) return fn(options.readOnly ? this.dbRead : this.db);
-    return this.withTenantContext(fn, { readOnly: options.readOnly });
+    return fn(ambient ?? (options.readOnly ? this.dbRead : this.db));
   }
 
   async onModuleInit(): Promise<void> {

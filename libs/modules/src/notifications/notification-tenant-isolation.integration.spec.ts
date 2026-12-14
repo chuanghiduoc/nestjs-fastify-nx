@@ -276,6 +276,14 @@ describe('notifications tenant isolation (integration)', () => {
       expect(await notificationIds(admin)).toContain(NOTIFICATION_C);
     });
 
+    it('creates a row for a listener that declares the organization of its event', async () => {
+      await prisma.runInOrganization(ORG_A, () =>
+        repository.create(notificationFor(NOTIFICATION_C, ORG_A, USER_A)),
+      );
+
+      expect(await notificationIds(admin)).toContain(NOTIFICATION_C);
+    });
+
     it('refuses to create a row in another organization', async () => {
       await expect(
         asOrganization(ORG_A, () =>
@@ -286,18 +294,18 @@ describe('notifications tenant isolation (integration)', () => {
       expect(await notificationIds(admin)).not.toContain(NOTIFICATION_C);
     });
 
-    it('sees no rows and cannot insert when no organization is in context', async () => {
-      const page = await repository.findAllCursor({
-        organizationId: ORG_A,
-        userId: USER_A,
-        limit: 10,
-        unreadOnly: false,
-      });
-
-      expect(page.items).toHaveLength(0);
+    it('refuses to read or insert when no organization is in context', async () => {
+      await expect(
+        repository.findAllCursor({
+          organizationId: ORG_A,
+          userId: USER_A,
+          limit: 10,
+          unreadOnly: false,
+        }),
+      ).rejects.toMatchObject({ code: 'organization_context_required' });
       await expect(
         repository.create(notificationFor(NOTIFICATION_C, ORG_A, USER_A)),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: 'organization_context_required' });
       expect(await notificationIds(admin)).not.toContain(NOTIFICATION_C);
     });
   });

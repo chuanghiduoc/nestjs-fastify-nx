@@ -218,9 +218,11 @@ describe('validateConfig', () => {
     expect(() => validateConfig({ ...baseProdEnv, EVENT_PUBLISHER_DRIVER: 'inprocess' })).toThrow(
       /EVENT_PUBLISHER_DRIVER/,
     );
-    // Default is inprocess, so omitting it entirely must also fail in production.
+  });
+
+  it('defaults EVENT_PUBLISHER_DRIVER to outbox', () => {
     const { EVENT_PUBLISHER_DRIVER: _omit, ...withoutDriver } = baseProdEnv;
-    expect(() => validateConfig(withoutDriver)).toThrow(/EVENT_PUBLISHER_DRIVER/);
+    expect(validateConfig(withoutDriver).EVENT_PUBLISHER_DRIVER).toBe('outbox');
   });
 
   it('accepts a valid production environment', () => {

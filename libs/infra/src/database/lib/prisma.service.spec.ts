@@ -292,6 +292,7 @@ describe('PrismaService — DATABASE_LOG_QUERIES full query debug logging', () =
 describe('PrismaService — tenant context', () => {
   const originalEnv = process.env;
   const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90400001';
+  const OTHER_ORG_ID = '019dd1a5-9235-70db-8d57-54ef90400002';
 
   beforeEach(() => {
     process.env = { ...originalEnv };
@@ -462,26 +463,156 @@ describe('PrismaService — tenant context', () => {
       expect(write.transaction).toHaveBeenCalledTimes(1);
     });
 
-    it('runs on the plain primary client when no organization is in context', async () => {
+    it('refuses work when neither an organization nor a system scope is declared', async () => {
+      const svc = new PrismaService(clsStub() as never);
+      const { transaction } = stubTransaction(svc, '_writeClient');
+      const work = vi.fn();
+
+      await expect(svc.runTenantScoped(work, { readOnly: false })).rejects.toMatchObject({
+        code: 'organization_context_required',
+      });
+      expect(work).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses undeclared work inside a transaction that no organization owns', async () => {
+      const svc = new PrismaService(clsStub() as never);
+      stubTransaction(svc, '_writeClient');
+      const work = vi.fn();
+
+      await expect(
+        svc.transaction(() => svc.runTenantScoped(work, { readOnly: false })),
+      ).rejects.toMatchObject({ code: 'organization_context_required' });
+      expect(work).not.toHaveBeenCalled();
+    });
+
+    it('runs declared system work on the plain primary client', async () => {
       const svc = new PrismaService(clsStub() as never);
       const { transaction } = stubTransaction(svc, '_writeClient');
 
-      const seen = await svc.runTenantScoped(async (target) => target, { readOnly: false });
+      const seen = await svc.runAsSystem(() =>
+        svc.runTenantScoped(async (target) => target, { readOnly: false }),
+      );
 
       expect(seen).toBe(svc.db);
       expect(transaction).not.toHaveBeenCalled();
     });
 
-    it('runs on the plain replica client for reads when no organization is in context', async () => {
+    it('runs declared system reads on the plain replica client', async () => {
       process.env['DATABASE_REPLICA_URL'] = 'postgresql://test:test@localhost:5433/test';
       const svc = new PrismaService();
       const { transaction } = stubTransaction(svc, '_readClient');
 
-      const seen = await svc.runTenantScoped(async (target) => target, { readOnly: true });
+      const seen = await svc.runAsSystem(() =>
+        svc.runTenantScoped(async (target) => target, { readOnly: true }),
+      );
 
       expect(seen).toBe(svc.dbRead);
       expect(transaction).not.toHaveBeenCalled();
     });
+
+    it('runs declared system work on the ambient transaction', async () => {
+      const svc = new PrismaService(clsStub() as never);
+      const { client, executeRaw } = stubTransaction(svc, '_writeClient');
+
+      const seen = await svc.transaction(() =>
+        svc.runAsSystem(() => svc.runTenantScoped(async (target) => target, { readOnly: false })),
+      );
+
+      expect(seen).toBe(client);
+      expect(executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('lets a declared system scope override the organization of the request', async () => {
+      const svc = new PrismaService(clsStub(ORG_ID) as never);
+      const { executeRaw, transaction } = stubTransaction(svc, '_writeClient');
+
+      const seen = await svc.runAsSystem(() =>
+        svc.runTenantScoped(async (target) => target, { readOnly: false }),
+      );
+
+      expect(seen).toBe(svc.db);
+      expect(transaction).not.toHaveBeenCalled();
+      expect(executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('binds the organization given to runInOrganization when the request carries none', async () => {
+      const svc = new PrismaService(clsStub() as never);
+      const { client, executeRaw } = stubTransaction(svc, '_writeClient');
+
+      const seen = await svc.runInOrganization(ORG_ID, () =>
+        svc.runTenantScoped(async (target) => target, { readOnly: false }),
+      );
+
+      expect(seen).toBe(client);
+      expect(executeRaw.mock.calls.map((call) => call[2])).toEqual([ORG_ID]);
+    });
+
+    it('prefers the organization given to runInOrganization over the organization of the request', async () => {
+      const svc = new PrismaService(clsStub(ORG_ID) as never);
+      const { executeRaw } = stubTransaction(svc, '_writeClient');
+
+      await svc.runInOrganization(OTHER_ORG_ID, () =>
+        svc.runTenantScoped(async () => undefined, { readOnly: false }),
+      );
+
+      expect(executeRaw.mock.calls.map((call) => call[2])).toEqual([OTHER_ORG_ID]);
+    });
+
+    it('keeps the scopes of units of work that run at the same time apart', async () => {
+      const svc = new PrismaService();
+      const { executeRaw } = stubTransaction(svc, '_writeClient');
+      const scoped = (organizationId: string) =>
+        svc.runInOrganization(organizationId, async () => {
+          await Promise.resolve();
+          await svc.runTenantScoped(async () => undefined, { readOnly: false });
+        });
+
+      await Promise.all([scoped(ORG_ID), scoped(OTHER_ORG_ID), scoped(ORG_ID)]);
+
+      expect(executeRaw.mock.calls.map((call) => call[2])).toEqual([ORG_ID, OTHER_ORG_ID, ORG_ID]);
+    });
+
+    it('binds a transaction that no organization owns once and then reuses it', async () => {
+      const svc = new PrismaService(clsStub() as never);
+      const { executeRaw, transaction } = stubTransaction(svc, '_writeClient');
+
+      await svc.transaction(() =>
+        svc.runInOrganization(ORG_ID, async () => {
+          await svc.runTenantScoped(async () => undefined, { readOnly: false });
+          await svc.runTenantScoped(async () => undefined, { readOnly: false });
+        }),
+      );
+
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(executeRaw.mock.calls.map((call) => call[2])).toEqual([ORG_ID]);
+    });
+
+    it('refuses to run work of one organization in the transaction of another', async () => {
+      const svc = new PrismaService(clsStub(ORG_ID) as never);
+      stubTransaction(svc, '_writeClient');
+      const work = vi.fn();
+
+      await expect(
+        svc.transaction(() =>
+          svc.runInOrganization(OTHER_ORG_ID, () => svc.runTenantScoped(work, { readOnly: false })),
+        ),
+      ).rejects.toThrow(/another organization/);
+      expect(work).not.toHaveBeenCalled();
+    });
+
+    it.each(['', 'not-a-uuid', '019dd1a5-9235-70db-8d57-54ef9040000'])(
+      'rejects %j as the organization of a scope',
+      async (organizationId) => {
+        const svc = new PrismaService();
+        const work = vi.fn();
+
+        await expect(svc.runInOrganization(organizationId, work)).rejects.toThrow(
+          /organization id/,
+        );
+        expect(work).not.toHaveBeenCalled();
+      },
+    );
 
     it('opens a tenant-bound transaction when an organization is in context', async () => {
       const svc = new PrismaService(clsStub(ORG_ID) as never);

@@ -19,7 +19,20 @@ Repositories must never call `prisma.db` / `prisma.dbRead` directly:
 - `prisma.transaction(fn)` — opens an interactive transaction and propagates it;
   nested calls throw (reuse `prisma.currentTransaction`).
 - `prisma.withTenantContext(fn, { readOnly? })` — binds `app.current_org_id` for
-  RLS-guarded tables; fails closed when no organization is in CLS.
+  RLS-guarded tables; fails closed when no organization is in scope.
+- `prisma.runTenantScoped(fn, { readOnly })` — the accessor for a repository on
+  an RLS-guarded table. It binds the organization in scope. It throws
+  `organization_context_required` when the caller has no organization and did
+  not declare system work.
+- `prisma.runInOrganization(organizationId, fn)` — declares the organization
+  for work that has no request, such as a job or an event listener. It has
+  priority over the organization of the request.
+- `prisma.runAsSystem(fn)` — declares work that belongs to no organization. It
+  does not bypass row-level security: under a `NOBYPASSRLS` role the database
+  still hides tenant rows.
+
+A transaction belongs to one organization. Work for a different organization
+inside that transaction throws.
 
 ## Public API
 
