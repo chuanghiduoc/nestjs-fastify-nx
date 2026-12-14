@@ -82,6 +82,7 @@ const DEFAULT_ROOT = 'storage';
 const SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const OBJECTS_DIR = 'objects';
 const META_DIR = 'meta';
+const META_EXTENSION = '.json';
 const TMP_DIR = 'tmp';
 const MS_PER_SECOND = 1000;
 
@@ -391,9 +392,34 @@ export class LocalStorageAdapter implements StoragePort {
         .join('/');
       await this.removeObject(this.locate(this.bucket, key));
     }
+    await this.discardOrphanMetadata(prefix, cutoff);
     const expiredTemps = await this.collectOlderThan(join(this.root, TMP_DIR), cutoff);
     for (const tempPath of expiredTemps) await this.discard(tempPath);
     return expiredObjects.length;
+  }
+
+  private async discardOrphanMetadata(prefix: string, cutoff: Date): Promise<void> {
+    const metaRoot = join(this.root, META_DIR, this.bucket);
+    const expired = await this.collectOlderThan(
+      join(metaRoot, ...this.segments(this.bucket, prefix)),
+      cutoff,
+    );
+    for (const metaPath of expired) {
+      const objectPath = join(
+        this.root,
+        OBJECTS_DIR,
+        this.bucket,
+        metaPath.slice(metaRoot.length + 1, -META_EXTENSION.length),
+      );
+      const hasObject = await stat(objectPath).then(
+        () => true,
+        (err: unknown) => {
+          if (isMissing(err)) return false;
+          throw err;
+        },
+      );
+      if (!hasObject) await this.discard(metaPath);
+    }
   }
 
   private failure(
@@ -416,7 +442,7 @@ export class LocalStorageAdapter implements StoragePort {
     const segments = this.segments(bucket, key);
     return {
       objectPath: join(this.root, OBJECTS_DIR, bucket, ...segments),
-      metaPath: `${join(this.root, META_DIR, bucket, ...segments)}.json`,
+      metaPath: `${join(this.root, META_DIR, bucket, ...segments)}${META_EXTENSION}`,
     };
   }
 

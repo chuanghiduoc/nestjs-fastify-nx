@@ -1,10 +1,26 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { Logger } from '@nestjs/common';
 import { isAPIError } from 'better-auth/api';
 import type { PrismaClient, TransactionClient } from '@nestjs-fastify-nx/infra/database';
 
 class RejectedAuthResponse extends Error {}
 
-type AuthMutation = 'deletion' | 'invitation';
+type AuthMutation = 'deletion' | 'organization';
+type DeferredWork = () => Promise<void>;
+
+interface MutationScope {
+  readonly client: TransactionClient;
+  readonly deferred: DeferredWork[];
+}
+
+const ORGANIZATION_MUTATIONS = [
+  '/organization/accept-invitation',
+  '/organization/invite-member',
+  '/organization/delete-role',
+  '/organization/update-role',
+] as const;
+
+const logger = new Logger('AuthMutation');
 type CommitFailure = (failure: unknown) => Promise<boolean>;
 
 function resolveRoute(url: string): string {
@@ -25,7 +41,7 @@ export async function authMutation(request: Request): Promise<AuthMutation | und
   const path = resolveRoute(request.url);
   if (path.endsWith('/delete-user/callback') && request.method === 'GET') return 'deletion';
   if (request.method !== 'POST') return undefined;
-  if (path.endsWith('/organization/accept-invitation')) return 'invitation';
+  if (ORGANIZATION_MUTATIONS.some((mutation) => path.endsWith(mutation))) return 'organization';
   if (!path.endsWith('/delete-user')) return undefined;
   try {
     const body: unknown = await request.clone().json();
@@ -65,23 +81,40 @@ function withoutCookies(response: Response): Response {
 }
 
 export function createAuthMutationTransactions(prisma: PrismaClient) {
-  const scope = new AsyncLocalStorage<TransactionClient>();
+  const scope = new AsyncLocalStorage<MutationScope>();
   const client = new Proxy(prisma, {
     get(target, property) {
-      const active = scope.getStore() ?? target;
+      const active = scope.getStore()?.client ?? target;
       const value: unknown = Reflect.get(active, property, active);
       const bound: unknown = typeof value === 'function' ? value.bind(active) : value;
       return bound;
     },
   });
 
+  async function afterCommit(work: DeferredWork): Promise<void> {
+    const active = scope.getStore();
+    if (!active) return work();
+    active.deferred.push(work);
+  }
+
+  async function runDeferred(deferred: readonly DeferredWork[]): Promise<void> {
+    for (const work of deferred) {
+      try {
+        await work();
+      } catch (err) {
+        logger.error({ err }, 'Work after the commit of an auth mutation failed');
+      }
+    }
+  }
+
   async function run<T>(work: () => Promise<T>, commitFailure?: CommitFailure): Promise<T> {
     if (scope.getStore()) return work();
 
+    const deferred: DeferredWork[] = [];
     let rejected: { result: T } | undefined;
     try {
       const outcome = await prisma.$transaction(async (tx) =>
-        scope.run(tx, async () => {
+        scope.run({ client: tx, deferred }, async () => {
           let result: T;
           try {
             result = await work();
@@ -101,6 +134,7 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
         }),
       );
       if (outcome.kind === 'failure') throw outcome.error;
+      await runDeferred(deferred);
       return outcome.result;
     } catch (err) {
       if (err instanceof RejectedAuthResponse && rejected) return rejected.result;
@@ -108,5 +142,5 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
     }
   }
 
-  return { client, run };
+  return { client, run, afterCommit };
 }

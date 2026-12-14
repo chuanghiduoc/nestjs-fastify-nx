@@ -11,6 +11,7 @@ export interface TermAcceptanceRecord {
 
 export interface TermRepositoryPort {
   findPublished(): Promise<Term[]>;
+  findDrafts(): Promise<Term[]>;
   findLatestPublished(type: TermType): Promise<Term | null>;
   findById(id: string): Promise<Term | null>;
   create(term: Term): Promise<void>;

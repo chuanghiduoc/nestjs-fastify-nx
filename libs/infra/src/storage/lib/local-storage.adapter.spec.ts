@@ -259,14 +259,14 @@ describe('LocalStorageAdapter', () => {
   });
 
   it('expires only staging objects older than the cutoff', async () => {
-    await presignAndUpload('uploads/u1/old.png', PNG);
-    await presignAndUpload('uploads/u1/new.png', PNG);
+    await presignAndUpload('uploads/u1/o1/old.png', PNG);
+    await presignAndUpload('uploads/u1/o1/new.png', PNG);
     await adapter.uploadStream('files/u1/kept.png', Readable.from([PNG]), {
       contentType: 'image/png',
       size: PNG.length,
     });
     const past = new Date('2020-01-01T00:00:00.000Z');
-    await utimes(join(root, 'objects', 'uploads', 'uploads', 'u1', 'old.png'), past, past);
+    await utimes(join(root, 'objects', 'uploads', 'uploads', 'u1', 'o1', 'old.png'), past, past);
     await utimes(join(root, 'objects', 'uploads', 'files', 'u1', 'kept.png'), past, past);
 
     const deleted = await adapter.deleteObjectsOlderThan(
@@ -275,9 +275,26 @@ describe('LocalStorageAdapter', () => {
     );
 
     expect(deleted).toBe(1);
-    expect(await adapter.head('uploads/u1/old.png')).toBeNull();
-    expect(await adapter.head('uploads/u1/new.png')).not.toBeNull();
+    expect(await adapter.head('uploads/u1/o1/old.png')).toBeNull();
+    expect(await adapter.head('uploads/u1/o1/new.png')).not.toBeNull();
     expect(await adapter.head('files/u1/kept.png')).not.toBeNull();
+  });
+
+  it('expires staged metadata whose object is gone and keeps metadata in use', async () => {
+    const past = new Date('2020-01-01T00:00:00.000Z');
+    const metaDir = join(root, 'meta', 'uploads', 'uploads', 'u1', 'o1');
+    for (const name of ['orphan', 'live']) {
+      await adapter.uploadStream(`uploads/u1/o1/${name}.png`, Readable.from(Buffer.from('x')), {
+        contentType: 'image/png',
+        size: 1,
+      });
+      await utimes(join(metaDir, `${name}.png.json`), past, past);
+    }
+    await rm(join(root, 'objects', 'uploads', 'uploads', 'u1', 'o1', 'orphan.png'));
+
+    await adapter.deleteObjectsOlderThan('uploads', new Date('2021-01-01T00:00:00.000Z'));
+
+    expect(await readdir(metaDir)).toEqual(['live.png.json']);
   });
 
   it('returns zero when the staging prefix does not exist yet', async () => {

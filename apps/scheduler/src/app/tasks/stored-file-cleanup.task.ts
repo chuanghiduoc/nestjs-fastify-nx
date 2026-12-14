@@ -20,7 +20,14 @@ interface RetentionCandidate {
   deletedAt: Date;
 }
 
-const PURGE_START = { deletedAt: new Date(0), id: '00000000-0000-0000-0000-000000000000' };
+interface ScanCursor {
+  updatedAt: Date;
+  id: string;
+}
+
+const FIRST_ID = '00000000-0000-0000-0000-000000000000';
+const SCAN_START: ScanCursor = { updatedAt: new Date(0), id: FIRST_ID };
+const PURGE_START = { deletedAt: new Date(0), id: FIRST_ID };
 
 @Injectable()
 export class StoredFileCleanupTask {
@@ -28,7 +35,7 @@ export class StoredFileCleanupTask {
   private readonly batchSize = positiveIntEnv('STORED_FILE_CLEANUP_BATCH_SIZE', 500);
   private readonly finalizingStaleMinutes = positiveIntEnv(
     'STORED_FILE_FINALIZING_STALE_MINUTES',
-    60,
+    90,
   );
   private readonly verifyingStaleHours = positiveIntEnv('STORED_FILE_VERIFYING_STALE_HOURS', 24);
   private readonly rejectedRetainHours = positiveIntEnv('STORED_FILE_REJECTED_RETAIN_HOURS', 72);
@@ -46,6 +53,7 @@ export class StoredFileCleanupTask {
   private orphanRunning = false;
   private purgeRunning = false;
   private purgeCursor = PURGE_START;
+  private readonly scanCursors = new Map<string, ScanCursor>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -86,20 +94,36 @@ export class StoredFileCleanupTask {
         const includeSoftDeleted = status === STORED_FILE_STATUS.REJECTED;
         await this.processCandidates(
           label,
-          () =>
-            this.prisma.db.$queryRaw<CleanupCandidate[]>`
-            SELECT id, key, bucket, status, "updatedAt"
-              FROM stored_files
-             WHERE status = ${status} AND "updatedAt" < ${cutoff}
-               AND (${includeSoftDeleted} OR "deletedAt" IS NULL)
-             ORDER BY "updatedAt"
-             LIMIT ${this.batchSize}`,
+          () => this.scanStatus(status, cutoff, includeSoftDeleted),
           !includeSoftDeleted,
         );
       }
     } finally {
       this.cleanupRunning = false;
     }
+  }
+
+  private async scanStatus(
+    status: string,
+    cutoff: Date,
+    includeSoftDeleted: boolean,
+  ): Promise<CleanupCandidate[]> {
+    const cursor = this.scanCursors.get(status) ?? SCAN_START;
+    const candidates = await this.prisma.db.$queryRaw<CleanupCandidate[]>`
+      SELECT id, key, bucket, status, "updatedAt"
+        FROM stored_files
+       WHERE status = ${status} AND "updatedAt" < ${cutoff}
+         AND (${includeSoftDeleted} OR "deletedAt" IS NULL)
+         AND ("updatedAt", id) > (${cursor.updatedAt}, ${cursor.id}::uuid)
+       ORDER BY "updatedAt", id
+       LIMIT ${this.batchSize}`;
+    const last = candidates.at(-1);
+    if (last && candidates.length === this.batchSize) {
+      this.scanCursors.set(status, { updatedAt: last.updatedAt, id: last.id });
+    } else {
+      this.scanCursors.delete(status);
+    }
+    return candidates;
   }
 
   // `stored_files.userId` intentionally has no FK (see schema comment) so the scheduler can still
@@ -267,6 +291,13 @@ export class StoredFileCleanupTask {
   private async confirmUnverifiedObject(candidate: CleanupCandidate): Promise<boolean> {
     try {
       const meta = await this.storage.head(candidate.key, candidate.bucket);
+      if (meta && candidate.status === STORED_FILE_STATUS.VERIFYING) {
+        this.logger.error(
+          { fileId: candidate.id, key: candidate.key, updatedAt: candidate.updatedAt },
+          'Stored file still waits for its malware scan; check the scanner and the verification queue',
+        );
+        return false;
+      }
       if (meta) {
         this.logger.warn(
           { status: candidate.status, fileId: candidate.id, key: candidate.key },

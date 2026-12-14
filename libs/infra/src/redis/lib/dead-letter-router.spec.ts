@@ -70,6 +70,32 @@ describe('routeFailedJobToDlq', () => {
     expect(dlq.add).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['password-reset', false],
+    ['organization-invitation', false],
+    ['welcome', true],
+  ])('keeps the body of a dead-lettered %s email: %s', async (templateId, keepsBody) => {
+    const body = '<a href="https://app.example.test/x?token=secret">x</a>';
+    const source = buildSource({
+      id: 'job-6',
+      name: templateId,
+      data: { to: 'a@b.c', subject: 'S', body, templateId },
+      attemptsMade: 3,
+    });
+    const dlq = buildDlq();
+
+    await routeFailedJobToDlq(
+      source,
+      dlq,
+      { jobId: 'job-6', failedReason: 'smtp down' },
+      silentLogger(),
+    );
+
+    const [, envelope] = dlq.add.mock.calls[0] as unknown as [string, DeadLetterEnvelope];
+    expect(envelope.payload).toMatchObject({ to: 'a@b.c', subject: 'S', templateId });
+    expect(JSON.stringify(envelope).includes('token=secret')).toBe(keepsBody);
+  });
+
   it('routes a job that failed for good before using up its retry budget', async () => {
     const source = buildSource({
       id: 'job-5',

@@ -161,6 +161,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       );
     }
 
+    if (reply.raw.headersSent) return;
+
     reply
       .status(normalized.status)
       .header('content-type', PROBLEM_CONTENT_TYPE)

@@ -1190,6 +1190,11 @@ export type TermsAcceptances200 = ListResponseDto & {
   hasMore?: false;
 };
 
+export type TermsDrafts200 = ListResponseDto & {
+  data?: TermResponseDto[];
+  hasMore?: false;
+};
+
 export type SessionsListParams = {
   /** Items per page (1–100). */
   limit?: number;
@@ -1425,39 +1430,6 @@ export type GetSession403 = {
 };
 
 export type GetSession404 = {
-  message?: string;
-};
-
-export type GetSessionPostParams = {
-  /** Disable cookie cache and fetch session from database */
-  disableCookieCache?: boolean;
-  /** Disable session refresh. Useful for checking session status, without updating the session */
-  disableRefresh?: boolean;
-};
-
-export type GetSessionPostBody = { [key: string]: unknown };
-
-/**
- * @nullable
- */
-export type GetSessionPost200 = {
-  session: Session;
-  user: User;
-} | null;
-
-export type GetSessionPost400 = {
-  message: string;
-};
-
-export type GetSessionPost401 = {
-  message: string;
-};
-
-export type GetSessionPost403 = {
-  message?: string;
-};
-
-export type GetSessionPost404 = {
   message?: string;
 };
 
@@ -2155,7 +2127,7 @@ export type ListUserAccounts404 = {
 
 export type DeleteUserCallbackParams = {
   /** The token to verify the deletion request */
-  token?: string;
+  token: string;
   /** The URL to redirect to after deletion */
   callbackURL?: string;
 };
@@ -2284,6 +2256,15 @@ export type GetAccessToken403 = {
 
 export type GetAccessToken404 = {
   message?: string;
+};
+
+export type AccountInfoParams = {
+  /** The Better Auth account ID */
+  accountId?: string;
+  /** The user ID associated with the account */
+  userId?: string;
+  /** Select the current OAuth account from its signed cookie */
+  useAccountCookie?: true;
 };
 
 export type AccountInfo200User = {
@@ -2656,7 +2637,7 @@ export type OrganizationAcceptInvitation404 = {
 
 export type OrganizationGetInvitationParams = {
   /** The ID of the invitation to get */
-  id?: string;
+  id: string;
 };
 
 export type OrganizationGetInvitation200 = {
@@ -3393,6 +3374,21 @@ export type OrganizationListRoles403 = {
 
 export type OrganizationListRoles404 = {
   message?: string;
+};
+
+export type OrganizationGetRoleParams = {
+  /** The id of the organization to read a role for. If not provided, the user's active organization will be used. */
+  organizationId?: string;
+  /**
+   * The name of the role to read
+   * @minLength 1
+   */
+  roleName?: string;
+  /**
+   * The id of the role to read
+   * @minLength 1
+   */
+  roleId?: string;
 };
 
 export type OrganizationGetRole400 = {

@@ -158,6 +158,15 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Use a fresh key for a different request body.',
   },
   {
+    code: ERROR_CODES.IDEMPOTENCY_KEY_CONSUMED,
+    status: 409,
+    title: 'Idempotency key already consumed',
+    meaning:
+      'The request with this key succeeded, but its response holds a secret that the API does not store.',
+    resolution:
+      'Read the existing resource. If the secret is lost, revoke the resource and create a new one with a fresh key.',
+  },
+  {
     code: ERROR_CODES.USER_NOT_FOUND,
     status: 404,
     title: 'User not found',
@@ -312,8 +321,17 @@ const DOCS: readonly ErrorTypeDoc[] = [
     status: 409,
     title: 'Role still in use',
     meaning:
-      'The role is still assigned to at least one member, so deleting it would strip their permissions silently.',
-    resolution: 'Reassign every member holding the role, then delete it.',
+      'At least one member holds the role, or a pending invitation names it. A change would remove permissions without a warning.',
+    resolution:
+      'Give another role to each member that holds the role. Cancel each pending invitation that names it. Then send the request again.',
+  },
+  {
+    code: ERROR_CODES.ORGANIZATION_ROLE_EXCEEDS_GRANT,
+    status: 403,
+    title: 'Role exceeds grant',
+    meaning:
+      'The requested role includes a permission that the caller does not hold, so the caller cannot give it to a member.',
+    resolution: 'Select a role within your own permissions, or ask an owner to assign the role.',
   },
   {
     code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
@@ -352,6 +370,14 @@ const DOCS: readonly ErrorTypeDoc[] = [
     meaning:
       'The invitation was already accepted, rejected or canceled, so it cannot be canceled again.',
     resolution: 'Send a new invitation instead of canceling a settled one.',
+  },
+  {
+    code: ERROR_CODES.INVITATION_SINGLE_TEAM_ONLY,
+    status: 422,
+    title: 'Invitation accepts one team',
+    meaning: 'An invitation can add the new member to one team only.',
+    resolution:
+      'Send one team. Add the member to the other teams after the invitation is accepted.',
   },
   {
     code: ERROR_CODES.API_KEY_NOT_FOUND,

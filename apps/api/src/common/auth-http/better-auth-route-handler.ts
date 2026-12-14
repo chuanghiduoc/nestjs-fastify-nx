@@ -13,6 +13,10 @@ import { maskBetterAuthServerResponse } from '../filters/better-auth-response';
 import { RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS } from './auth-rate-limits';
 import type { AuthAttemptSettler } from './auth-rate-limits';
 
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+const UNKNOWN_OUTCOME_DETAIL =
+  'The server did not finish in time and the request can still complete. Read the current state before you send it again.';
+
 export interface BetterAuthRouteHandlerOptions {
   // reply.hijack() detaches the request from Fastify, so neither the Nest TimeoutInterceptor nor any
   // Fastify timeout bounds this handler. Watchdog it so a Better Auth handler that hangs without
@@ -105,6 +109,7 @@ export function createBetterAuthRouteHandler(
           buildProblemDetails({
             status,
             title: timedOut ? 'Service Unavailable' : 'Internal Server Error',
+            detail: timedOut && !SAFE_METHODS.has(req.method) ? UNKNOWN_OUTCOME_DETAIL : undefined,
             code: timedOut ? ERROR_CODES.SERVICE_UNAVAILABLE : ERROR_CODES.INTERNAL_SERVER_ERROR,
             instance: sanitizeUrlForLogging(req.url),
             requestId,
@@ -116,7 +121,8 @@ export function createBetterAuthRouteHandler(
           'X-Request-Id': requestId,
           'X-Correlation-Id': correlationId,
         };
-        if (timedOut) headers['Retry-After'] = String(RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS);
+        if (timedOut && SAFE_METHODS.has(req.method))
+          headers['Retry-After'] = String(RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS);
         reply.raw.writeHead(status, headers);
         reply.raw.end(body);
       } else if (!reply.raw.writableEnded) {

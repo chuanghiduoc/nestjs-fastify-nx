@@ -17,6 +17,8 @@ import type { AuthSessionPolicy } from './auth-session-policy';
 import { usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { assertMemberRolesDefined } from './member-role-guard';
+import { guardOrganizationRequest } from './organization-request-guard';
+import { translateCustomRoles } from './organization-role-adapter';
 import {
   createAuthMutationTransactions,
   hasDeletionToken,
@@ -61,6 +63,7 @@ type SessionResolutionContext = Parameters<typeof getAuthoritativeSessionFromCtx
 
 interface RequestSession {
   user: { id: string };
+  session: { activeOrganizationId?: string | null };
 }
 
 async function resolveRequestSession(
@@ -162,11 +165,17 @@ export function createBetterAuth(
         await assertActiveUser(session.user.id);
         if (ctx.path === DELETE_USER_PATH)
           await assertOwnershipTransferred(prisma, session.user.id);
+        await guardOrganizationRequest(prisma, {
+          path: ctx.path,
+          body: ctx.body,
+          userId: session.user.id,
+          activeOrganizationId: session.session.activeOrganizationId,
+        });
       }),
     },
     ...(secret ? { secret } : {}),
     ...(baseURL ? { baseURL } : {}),
-    database: prismaAdapter(prisma, { provider: 'postgresql' }),
+    database: translateCustomRoles(prismaAdapter(prisma, { provider: 'postgresql' })),
     ...(enabledProviders.length > 0 ? { socialProviders } : {}),
     emailAndPassword: {
       enabled: true,
@@ -340,41 +349,42 @@ export function createBetterAuth(
           beforeAcceptInvitation: ({ invitation }) =>
             assertMemberRolesDefined(prisma, invitation.organizationId, invitation.role),
         },
-        sendInvitationEmail: async (data, request) => {
-          const lang = resolveRequestLocale(request);
-          const link = `${frontendBase}/accept-invitation?id=${encodeURIComponent(data.id)}`;
-          const keys = I18N_KEYS.emails.organization_invitation;
-          const inviterName = data.inviter.user.name || data.inviter.user.email;
-          const body = await renderAuthEmail(i18n, lang, keys, [
-            { kind: 'greeting' },
-            {
-              kind: 'text',
-              key: 'lead',
-              args: {
-                inviter: escapeHtml(inviterName),
-                organization: escapeHtml(data.organization.name),
+        sendInvitationEmail: (data, request) =>
+          mutation.afterCommit(async () => {
+            const lang = resolveRequestLocale(request);
+            const link = `${frontendBase}/accept-invitation?id=${encodeURIComponent(data.id)}`;
+            const keys = I18N_KEYS.emails.organization_invitation;
+            const inviterName = data.inviter.user.name || data.inviter.user.email;
+            const body = await renderAuthEmail(i18n, lang, keys, [
+              { kind: 'greeting' },
+              {
+                kind: 'text',
+                key: 'lead',
+                args: {
+                  inviter: escapeHtml(inviterName),
+                  organization: escapeHtml(data.organization.name),
+                },
               },
-            },
-            { kind: 'text', key: 'role', args: { role: escapeHtml(data.role) } },
-            { kind: 'text', key: 'accept' },
-            { kind: 'link', link },
-            {
-              kind: 'text',
-              key: 'expiry',
-              args: { expiresAt: data.invitation.expiresAt.toISOString() },
-            },
-          ]);
-          await sendAuthEmail({
-            mail,
-            i18n,
-            to: data.email,
-            lang,
-            subjectKey: keys.subject,
-            subjectArgs: { organization: data.organization.name },
-            templateId: EMAIL_TEMPLATES.ORGANIZATION_INVITATION,
-            body,
-          });
-        },
+              { kind: 'text', key: 'role', args: { role: escapeHtml(data.role) } },
+              { kind: 'text', key: 'accept' },
+              { kind: 'link', link },
+              {
+                kind: 'text',
+                key: 'expiry',
+                args: { expiresAt: data.invitation.expiresAt.toISOString() },
+              },
+            ]);
+            await sendAuthEmail({
+              mail,
+              i18n,
+              to: data.email,
+              lang,
+              subjectKey: keys.subject,
+              subjectArgs: { organization: data.organization.name },
+              templateId: EMAIL_TEMPLATES.ORGANIZATION_INVITATION,
+              body,
+            });
+          }),
       }),
     ],
   });
@@ -407,6 +417,9 @@ export function createBetterAuth(
     api: {
       ...auth.api,
       acceptInvitation: wrap(auth.api.acceptInvitation, () => true),
+      createInvitation: wrap(auth.api.createInvitation, () => true),
+      deleteOrgRole: wrap(auth.api.deleteOrgRole, () => true),
+      updateOrgRole: wrap(auth.api.updateOrgRole, () => true),
       deleteUser: wrap(
         auth.api.deleteUser,
         (input) => hasDeletionToken(readObjectProperty(input, 'body')),

@@ -26,6 +26,7 @@ interface OutboxRow {
 const PARKED_REVIEW_INTERVAL_MS = 60_000;
 const MAX_OUTBOX_ERROR_MESSAGE_LENGTH = 2_000;
 const VERSION_SKEW_ERROR = 'Unsupported outbox schemaVersion';
+const LISTENER_HOLD_TIMEOUT_FACTOR = 10;
 
 // Three-stage dispatch: CLAIM tx (FOR UPDATE SKIP LOCKED) → PUBLISH (no tx) → MARK tx (per-row).
 // Lock windows stay short and a poison-pill listener cannot roll back an entire batch.
@@ -55,7 +56,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   private running = false;
   private stopped = false;
   private lastParkedReviewAt?: number;
-  private readonly listenersStillRunning = new Set<string>();
+  private readonly listenersStillRunning = new Map<string, Promise<void>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -249,7 +250,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
           this.batchSize,
           this.retryBaseMs / 1000,
           this.retryMaxMs / 1000,
-          [...this.listenersStillRunning],
+          [...this.listenersStillRunning.keys()],
         );
       },
       { timeout: this.txTimeoutMs },
@@ -323,7 +324,15 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private holdUntilListenerSettles(row: OutboxRow, publish: Promise<void>): void {
-    this.listenersStillRunning.add(row.id);
+    this.listenersStillRunning.set(row.id, publish);
+    const holdTimer = setTimeout(() => {
+      if (!this.releaseHold(row.id, publish)) return;
+      this.logger.error(
+        { outboxId: row.id, eventType: row.eventType },
+        'Outbox listener never settled; its row is released for another attempt',
+      );
+    }, this.dispatchTimeoutMs * LISTENER_HOLD_TIMEOUT_FACTOR);
+    holdTimer.unref();
     publish
       .then(
         () =>
@@ -337,7 +346,15 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
             'Outbox listener failed after its dispatch timeout',
           ),
       )
-      .finally(() => this.listenersStillRunning.delete(row.id));
+      .finally(() => {
+        clearTimeout(holdTimer);
+        this.releaseHold(row.id, publish);
+      });
+  }
+
+  private releaseHold(id: string, publish: Promise<void>): boolean {
+    if (this.listenersStillRunning.get(id) !== publish) return false;
+    return this.listenersStillRunning.delete(id);
   }
 
   private async markProcessed(id: string): Promise<void> {

@@ -92,7 +92,7 @@ export class LocalStorageController {
   async download(@Query() query: LocalDownloadQueryDto, @Res() reply: FastifyReply): Promise<void> {
     const download = await this.storage.openSignedDownload(query);
     if (!download) throw new NotFoundException();
-    await reply
+    void reply
       .header('content-type', download.contentType)
       .header('content-length', String(download.size))
       .header('content-disposition', 'attachment')

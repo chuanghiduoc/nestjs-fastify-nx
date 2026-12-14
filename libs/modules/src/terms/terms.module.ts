@@ -3,6 +3,7 @@ import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
 import { TERM_REPOSITORY } from './term-repository.port';
 import { PrismaTermRepository } from './prisma-term.repository';
 import { ListPublishedTermsHandler } from './list-published-terms';
+import { ListDraftTermsHandler } from './list-draft-terms';
 import { GetLatestTermHandler } from './get-latest-term';
 import { ListMyTermAcceptancesHandler } from './list-my-term-acceptances';
 import { CreateTermHandler } from './create-term';
@@ -16,6 +17,7 @@ import { TermsController } from './terms.controller';
   providers: [
     { provide: TERM_REPOSITORY, useClass: PrismaTermRepository },
     ListPublishedTermsHandler,
+    ListDraftTermsHandler,
     GetLatestTermHandler,
     ListMyTermAcceptancesHandler,
     CreateTermHandler,

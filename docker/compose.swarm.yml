@@ -172,6 +172,20 @@ services:
         constraints: [node.labels.role.db == true]
         max_replicas_per_node: 1
 
+  garage-init:
+    networks: [app-net]
+    depends_on: !override
+      - garage
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 20
+        window: 60s
+      placement:
+        constraints: [node.labels.role.db == true]
+
   # ── One-shot migration ────────────────────────────────────────────────────
 
   migration:

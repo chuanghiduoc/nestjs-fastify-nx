@@ -8,7 +8,7 @@ describe('authMutation', () => {
   it('includes invitation confirmation and the account deletion callback', async () => {
     await expect(
       authMutation(new Request(base + '/organization/accept-invitation', { method: 'POST' })),
-    ).resolves.toBe('invitation');
+    ).resolves.toBe('organization');
     await expect(
       authMutation(new Request(base + '/delete-user/callback?token=fixture')),
     ).resolves.toBe('deletion');

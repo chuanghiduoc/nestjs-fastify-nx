@@ -72,6 +72,11 @@ if [[ ${#SERVICES[@]} -eq 0 ]]; then
   SERVICES=("${DEFAULT_SERVICES[@]}")
 fi
 
+OBS_SERVICES=()
+if [[ $WITH_OBS -eq 1 ]]; then
+  OBS_SERVICES=(otel-collector jaeger prometheus loki alloy grafana)
+fi
+
 # --env-file .env is required because the compose files live under docker/.
 # Without it compose looks for `docker/.env` (not present) and every
 # `${VAR:-default}` interpolation falls back to its default. The same .env
@@ -146,7 +151,7 @@ done
 # shellcheck disable=SC2086
 if ! API_REPLICAS="${API_REPLICAS:-1}" WORKER_REPLICAS="${WORKER_REPLICAS:-1}" \
   docker compose "${COMPOSE_ARGS[@]}" up -d --force-recreate --remove-orphans \
-  --wait --wait-timeout "${WAIT_TIMEOUT:-180}" "${SERVICES[@]}"; then
+  --wait --wait-timeout "${WAIT_TIMEOUT:-180}" "${SERVICES[@]}" "${OBS_SERVICES[@]+"${OBS_SERVICES[@]}"}"; then
   sec::err "Compose startup failed. Container status and recent dependency logs follow."
   docker compose "${COMPOSE_ARGS[@]}" ps -a || true
   docker compose "${COMPOSE_ARGS[@]}" logs --tail=100 \
@@ -217,7 +222,7 @@ sec::ok "OpenAPI:    ${API_BASE}/docs-json   (raw spec for Orval / Postman)"
 sec::ok "Auth docs:  ${API_BASE}/api/auth/reference"
 if [[ $WITH_OBS -eq 1 ]]; then
   # Ports are fixed in compose.observability.yml (bound to 127.0.0.1); only the password is tunable.
-  sec::ok "Grafana:    http://localhost:3001  (admin / ${GRAFANA_ADMIN_PASSWORD:-admin})"
+  sec::ok "Grafana:    http://localhost:3001  (user admin, password GRAFANA_ADMIN_PASSWORD from .env)"
   sec::ok "Jaeger:     http://localhost:16686"
   sec::ok "Prometheus: http://localhost:9090"
 fi

@@ -43,7 +43,7 @@
     "unknown_permission": "Có quyền nằm ngoài danh mục quyền của hệ thống",
     "role_not_found": "Không tìm thấy vai trò",
     "role_already_exists": "Tổ chức đã có vai trò trùng tên này",
-    "role_in_use": "Vai trò vẫn đang được gán cho ít nhất một thành viên",
+    "role_in_use": "Vai trò vẫn đang được gán cho thành viên hoặc nằm trong một lời mời đang chờ",
     "role_changed_concurrently": "Vai trò đã bị thay đổi trong lúc yêu cầu này đang cập nhật. Hãy tải lại rồi thử lại.",
     "team_not_found": "Không tìm thấy nhóm",
     "team_name_taken": "Tổ chức đã có nhóm trùng tên này",

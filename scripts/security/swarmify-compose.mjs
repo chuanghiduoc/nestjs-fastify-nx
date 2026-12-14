@@ -41,6 +41,19 @@ for (const svc of Object.values(doc.services ?? {})) {
     svc.depends_on = Object.keys(svc.depends_on);
   }
 
+  const { cpus, mem_limit: memory } = svc;
+  if (cpus != null || memory != null) {
+    svc.deploy ??= {};
+    svc.deploy.resources ??= {};
+    svc.deploy.resources.limits = {
+      ...(cpus != null && { cpus }),
+      ...(memory != null && { memory }),
+      ...svc.deploy.resources.limits,
+    };
+    delete svc.cpus;
+    delete svc.mem_limit;
+  }
+
   for (const quota of ['limits', 'reservations']) {
     const resources = svc.deploy?.resources?.[quota];
     if (resources?.cpus != null) resources.cpus = String(resources.cpus);

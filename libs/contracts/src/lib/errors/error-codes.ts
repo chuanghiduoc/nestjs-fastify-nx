@@ -23,6 +23,7 @@ export const ERROR_CODES = {
   IDEMPOTENCY_KEY_INVALID: 'idempotency_key_invalid',
   IDEMPOTENCY_KEY_CONFLICT: 'idempotency_key_conflict',
   IDEMPOTENCY_KEY_MISMATCH: 'idempotency_key_mismatch',
+  IDEMPOTENCY_KEY_CONSUMED: 'idempotency_key_consumed',
 
   // Domain rule violations. A DomainException must carry one of these, never an ad-hoc string —
   // the client keys its i18n off this value.
@@ -44,11 +45,13 @@ export const ERROR_CODES = {
   ORGANIZATION_ROLE_NOT_FOUND: 'organization_role_not_found',
   ORGANIZATION_ROLE_ALREADY_EXISTS: 'organization_role_already_exists',
   ORGANIZATION_ROLE_IN_USE: 'organization_role_in_use',
+  ORGANIZATION_ROLE_EXCEEDS_GRANT: 'organization_role_exceeds_grant',
   ORGANIZATION_OWNER_REQUIRED: 'organization_owner_required',
   TEAM_NOT_FOUND: 'team_not_found',
   TEAM_NAME_TAKEN: 'team_name_taken',
   INVITATION_NOT_FOUND: 'invitation_not_found',
   INVITATION_NOT_PENDING: 'invitation_not_pending',
+  INVITATION_SINGLE_TEAM_ONLY: 'invitation_single_team_only',
 
   API_KEY_NOT_FOUND: 'api_key_not_found',
   API_KEY_INVALID_CREDENTIAL: 'api_key_invalid_credential',

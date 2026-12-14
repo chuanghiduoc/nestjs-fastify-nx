@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
 import {
+  type DeadLetterEnvelope,
   closeQueueQuietly,
   dlqJobIdFor,
   dlqNameFor,
@@ -91,7 +92,26 @@ export class DlqMonitorTask implements OnApplicationShutdown {
     }
   }
 
+  private async dropRecovered(source: Queue, dlq: Queue): Promise<void> {
+    try {
+      const entries = await dlq.getJobs(['waiting', 'failed'], 0, RECONCILE_SCAN_LIMIT - 1);
+      for (const entry of entries) {
+        const { originalJobId } = entry.data as DeadLetterEnvelope;
+        const original = await source.getJob(originalJobId);
+        if (!original || !(await original.isCompleted())) continue;
+        await entry.remove();
+        this.logger.log(
+          { queue: source.name, jobId: originalJobId },
+          'Removed a DLQ entry because a later run of its job succeeded',
+        );
+      }
+    } catch (err) {
+      this.logger.error({ err, queue: source.name }, 'DLQ recovered-entry cleanup failed');
+    }
+  }
+
   private async reconcilePair(source: Queue, dlq: Queue): Promise<void> {
+    await this.dropRecovered(source, dlq);
     let failed: Awaited<ReturnType<Queue['getFailed']>>;
     try {
       failed = await source.getFailed(0, RECONCILE_SCAN_LIMIT - 1);

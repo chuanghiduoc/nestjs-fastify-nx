@@ -20,6 +20,7 @@
  */
 import type {
   AccountInfo200,
+  AccountInfoParams,
   CallbackIdParams,
   CallbackIdPostBody,
   CallbackIdPostParams,
@@ -39,9 +40,6 @@ import type {
   GetOrganizationParams,
   GetSession200,
   GetSessionParams,
-  GetSessionPost200,
-  GetSessionPostBody,
-  GetSessionPostParams,
   LinkSocialAccount200,
   LinkSocialAccountBody,
   ListUserAccounts200Item,
@@ -63,6 +61,7 @@ import type {
   OrganizationGetActiveMemberRoleParams,
   OrganizationGetInvitation200,
   OrganizationGetInvitationParams,
+  OrganizationGetRoleParams,
   OrganizationHasPermission200,
   OrganizationHasPermissionBody,
   OrganizationLeaveBody,
@@ -171,21 +170,6 @@ export const getAuth = () => {
     });
   };
   /**
-   * Get the current session
-   */
-  const getSessionPost = (
-    getSessionPostBody?: GetSessionPostBody,
-    params?: GetSessionPostParams,
-  ) => {
-    return customAxiosInstance<GetSessionPost200>({
-      url: `/api/auth/get-session`,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      data: getSessionPostBody,
-      params,
-    });
-  };
-  /**
    * Sign out the current user
    */
   const signOut = (signOutBody?: SignOutBody) => {
@@ -200,7 +184,7 @@ export const getAuth = () => {
    * Sign up a user using email and password
    */
   const signUpWithEmailAndPassword = (
-    signUpWithEmailAndPasswordBody?: SignUpWithEmailAndPasswordBody,
+    signUpWithEmailAndPasswordBody: SignUpWithEmailAndPasswordBody,
   ) => {
     return customAxiosInstance<SignUpWithEmailAndPassword200>({
       url: `/api/auth/sign-up/email`,
@@ -256,7 +240,7 @@ export const getAuth = () => {
   /**
    * Send a verification email to the user
    */
-  const sendVerificationEmail = (sendVerificationEmailBody?: SendVerificationEmailBody) => {
+  const sendVerificationEmail = (sendVerificationEmailBody: SendVerificationEmailBody) => {
     return customAxiosInstance<SendVerificationEmail200>({
       url: `/api/auth/send-verification-email`,
       method: 'POST',
@@ -297,7 +281,7 @@ export const getAuth = () => {
   /**
    * Update the current user
    */
-  const updateUser = (updateUserBody?: UpdateUserBody) => {
+  const updateUser = (updateUserBody: UpdateUserBody) => {
     return customAxiosInstance<UpdateUser200>({
       url: `/api/auth/update-user`,
       method: 'POST',
@@ -308,7 +292,7 @@ export const getAuth = () => {
   /**
    * Delete the user
    */
-  const deleteUser = (deleteUserBody?: DeleteUserBody) => {
+  const deleteUser = (deleteUserBody: DeleteUserBody) => {
     return customAxiosInstance<DeleteUser200>({
       url: `/api/auth/delete-user`,
       method: 'POST',
@@ -340,7 +324,7 @@ export const getAuth = () => {
   /**
    * Revoke a single session
    */
-  const revokeSession = (revokeSessionBody?: RevokeSessionBody) => {
+  const revokeSession = (revokeSessionBody: RevokeSessionBody) => {
     return customAxiosInstance<RevokeSession200>({
       url: `/api/auth/revoke-session`,
       method: 'POST',
@@ -393,7 +377,7 @@ export const getAuth = () => {
   /**
    * Callback to complete user deletion with verification token
    */
-  const deleteUserCallback = (params?: DeleteUserCallbackParams) => {
+  const deleteUserCallback = (params: DeleteUserCallbackParams) => {
     return customAxiosInstance<DeleteUserCallback200>({
       url: `/api/auth/delete-user/callback`,
       method: 'GET',
@@ -436,8 +420,12 @@ export const getAuth = () => {
   /**
    * Get the account info provided by the provider
    */
-  const accountInfo = () => {
-    return customAxiosInstance<AccountInfo200>({ url: `/api/auth/account-info`, method: 'GET' });
+  const accountInfo = (params?: AccountInfoParams) => {
+    return customAxiosInstance<AccountInfo200>({
+      url: `/api/auth/account-info`,
+      method: 'GET',
+      params,
+    });
   };
   /**
    * Check if the API is working
@@ -477,7 +465,7 @@ export const getAuth = () => {
    * Delete an organization
    */
   const organizationDelete = (organizationDeleteBody: OrganizationDeleteBody) => {
-    return customAxiosInstance<string>({
+    return customAxiosInstance<Organization>({
       url: `/api/auth/organization/delete`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -488,7 +476,7 @@ export const getAuth = () => {
    * Set the active organization
    */
   const setActiveOrganization = (setActiveOrganizationBody: SetActiveOrganizationBody) => {
-    return customAxiosInstance<Organization>({
+    return customAxiosInstance<Organization | null>({
       url: `/api/auth/organization/set-active`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -499,7 +487,7 @@ export const getAuth = () => {
    * Get the organization metadata
    */
   const getOrganization = (params?: GetOrganizationParams) => {
-    return customAxiosInstance<Organization>({
+    return customAxiosInstance<Organization | null>({
       url: `/api/auth/organization/get-organization`,
       method: 'GET',
       params,
@@ -509,7 +497,7 @@ export const getAuth = () => {
    * Get the full organization
    */
   const getFullOrganization = (params?: GetFullOrganizationParams) => {
-    return customAxiosInstance<Organization>({
+    return customAxiosInstance<Organization | null>({
       url: `/api/auth/organization/get-full-organization`,
       method: 'GET',
       params,
@@ -563,7 +551,7 @@ export const getAuth = () => {
   /**
    * Get an invitation by ID
    */
-  const organizationGetInvitation = (params?: OrganizationGetInvitationParams) => {
+  const organizationGetInvitation = (params: OrganizationGetInvitationParams) => {
     return customAxiosInstance<OrganizationGetInvitation200>({
       url: `/api/auth/organization/get-invitation`,
       method: 'GET',
@@ -712,7 +700,7 @@ export const getAuth = () => {
   const organizationSetActiveTeam = (
     organizationSetActiveTeamBody: OrganizationSetActiveTeamBody,
   ) => {
-    return customAxiosInstance<Team>({
+    return customAxiosInstance<Team | null>({
       url: `/api/auth/organization/set-active-team`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -788,8 +776,12 @@ export const getAuth = () => {
       params,
     });
   };
-  const organizationGetRole = () => {
-    return customAxiosInstance<unknown>({ url: `/api/auth/organization/get-role`, method: 'GET' });
+  const organizationGetRole = (params?: OrganizationGetRoleParams) => {
+    return customAxiosInstance<unknown>({
+      url: `/api/auth/organization/get-role`,
+      method: 'GET',
+      params,
+    });
   };
   const organizationUpdateRole = (organizationUpdateRoleBody: OrganizationUpdateRoleBody) => {
     return customAxiosInstance<unknown>({
@@ -803,7 +795,7 @@ export const getAuth = () => {
    * Check if the user has permission
    */
   const organizationHasPermission = (
-    organizationHasPermissionBody?: OrganizationHasPermissionBody,
+    organizationHasPermissionBody: OrganizationHasPermissionBody,
   ) => {
     return customAxiosInstance<OrganizationHasPermission200>({
       url: `/api/auth/organization/has-permission`,
@@ -817,7 +809,6 @@ export const getAuth = () => {
     callbackId,
     callbackIdPost,
     getSession,
-    getSessionPost,
     signOut,
     signUpWithEmailAndPassword,
     signInEmail,
@@ -893,9 +884,6 @@ export type CallbackIdPostResult = NonNullable<
 >;
 export type GetSessionResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['getSession']>>
->;
-export type GetSessionPostResult = NonNullable<
-  Awaited<ReturnType<ReturnType<typeof getAuth>['getSessionPost']>>
 >;
 export type SignOutResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getAuth>['signOut']>>>;
 export type SignUpWithEmailAndPasswordResult = NonNullable<

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type Redis from 'ioredis';
-import { RedisLeaderLease } from './redis-leader-lease';
+import { LEASE_TTL_MS, RedisLeaderLease } from './redis-leader-lease';
 
 function redisMock() {
   return {
@@ -111,6 +111,27 @@ describe('RedisLeaderLease', () => {
 
     expect(lease.isLeader()).toBe(false);
     expect(onError).toHaveBeenCalledWith(expect.stringContaining('leader election tick failed'));
+  });
+
+  it('stops claiming leadership once the lease time passed without a renewal', async () => {
+    vi.useFakeTimers();
+    try {
+      const redis = redisMock();
+      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      const lease = new RedisLeaderLease({ redis, key: 'k' });
+      await lease.tick();
+
+      await vi.advanceTimersByTimeAsync(LEASE_TTL_MS - 1);
+      expect(lease.isLeader()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(lease.isLeader()).toBe(false);
+
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
+      await lease.tick();
+      expect(lease.isLeader()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('releases only its own lease on stop', async () => {

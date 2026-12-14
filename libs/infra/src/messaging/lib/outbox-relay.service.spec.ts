@@ -214,6 +214,30 @@ describe('OutboxRelayService', () => {
     expect(excludedIdsPerClaim).toEqual([[], []]);
   });
 
+  it('releases a row whose listener never settles and keeps the newer hold of a later attempt', async () => {
+    process.env['OUTBOX_DISPATCH_TIMEOUT_MS'] = '5';
+    const { prisma, excludedIdsPerClaim } = buildPrisma({ claim: () => [buildRow()] });
+    const bus = buildBus();
+    let finishFirst: () => void = () => undefined;
+    bus.publish
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
+      )
+      .mockReturnValue(new Promise<void>(() => undefined));
+    const relay = new OutboxRelayService(prisma, bus);
+
+    await relay.tick();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await relay.tick();
+    finishFirst();
+    await new Promise((resolve) => setImmediate(resolve));
+    await relay.tick();
+
+    expect(excludedIdsPerClaim).toEqual([[], [], ['row-1']]);
+  });
+
   describe('re-driving rows parked by a schema-version skew', () => {
     it('revives the rows this relay can read before its first claim as leader', async () => {
       const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });

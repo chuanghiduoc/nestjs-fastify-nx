@@ -44,6 +44,6 @@ export class GetUploadHandler implements IQueryHandler<GetUploadQuery, StoredFil
       },
     );
     if (!decision.allowed) throw objectNotFound();
-    return this.publication.result(file);
+    return this.publication.current(file);
   }
 }

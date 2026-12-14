@@ -206,6 +206,24 @@ describe('organization repositories (integration)', () => {
       expect(await roles.findByName(organizationId, 'sales')).toBeNull();
     });
 
+    it.each([
+      ['keeps a role that a pending invitation names', 60_000, 'in_use'],
+      ['ignores an expired invitation', -60_000, 'deleted'],
+    ])('%s', async (_name, expiresInMs, outcome) => {
+      await defineRole('sales');
+      await prisma.db.invitation.create({
+        data: {
+          organizationId,
+          inviterId: userId,
+          email: 'invitee@roles.test',
+          role: 'member,sales',
+          expiresAt: new Date(Date.now() + expiresInMs),
+        },
+      });
+
+      expect(await roles.deleteUnlessHeld(organizationId, 'sales')).toBe(outcome);
+    });
+
     it('does not mistake a longer role name for a holder', async () => {
       await defineRole('sales');
       await defineRole('salesperson');

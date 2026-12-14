@@ -47,7 +47,10 @@ function sha256(input: string): string {
   return createHash('sha256').update(input).digest('hex');
 }
 
+const WITHHELD_RESPONSE = { withheld: true } as const;
 const SECRET_BEARING_REQUESTS = new Set(['POST /api/v1/api-keys']);
+
+const EXPIRING_GRANT_REQUESTS = new Set(['POST /api/v1/upload/presign']);
 
 function isSecretBearing(req: FastifyRequest): boolean {
   return SECRET_BEARING_REQUESTS.has(`${req.method} ${req.routeOptions.url}`);
@@ -101,7 +104,8 @@ function shouldHandle(req: FastifyRequest): boolean {
   return (
     MUTATING_METHODS.has(req.method) &&
     req.url.startsWith(SCOPED_PATH_PREFIX) &&
-    typeof req.headers[IDEMPOTENCY_HEADER] === 'string'
+    typeof req.headers[IDEMPOTENCY_HEADER] === 'string' &&
+    !EXPIRING_GRANT_REQUESTS.has(`${req.method} ${req.routeOptions.url}`)
   );
 }
 
@@ -165,17 +169,15 @@ export function registerIdempotency(
         secretBearing: isSecretBearing(req),
         completeLate: async (status, value, contentType) => {
           if (status < 200 || status >= 300) return;
-          if (isSecretBearing(req)) return;
           // Same capture contract as the onSend hook (replayableBody): undefined => non-capturable
           // (Buffer/stream) — leave the record pending until TTL rather than store a wrong body.
           const body = serializeReplayBody(value);
           if (body === undefined) return;
+          const response = { status, contentType: contentType ?? 'application/json', body };
           try {
             await store.complete(storeKey, ownerToken, {
               fingerprint,
-              status,
-              contentType: contentType ?? 'application/json',
-              body,
+              ...(isSecretBearing(req) ? WITHHELD_RESPONSE : response),
             });
           } catch (err) {
             try {
@@ -204,6 +206,16 @@ export function registerIdempotency(
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: ERROR_CODES.IDEMPOTENCY_KEY_MISMATCH,
         detail: 'This Idempotency-Key was already used with a different request payload.',
+      });
+      return;
+    }
+
+    if (record.withheld) {
+      await sendProblem(req, reply, {
+        status: HttpStatus.CONFLICT,
+        code: ERROR_CODES.IDEMPOTENCY_KEY_CONSUMED,
+        detail:
+          'The request with this Idempotency-Key succeeded. Its response holds a secret that is shown only once.',
       });
       return;
     }
@@ -298,12 +310,10 @@ async function completeSuccessRecord(
     );
     return;
   }
-  if (ctx.secretBearing) return;
+  const contentType = String(reply.getHeader('content-type') ?? 'application/json');
   const completed = await store.complete(ctx.storeKey, ctx.ownerToken, {
     fingerprint: ctx.fingerprint,
-    status,
-    contentType: String(reply.getHeader('content-type') ?? 'application/json'),
-    body,
+    ...(ctx.secretBearing ? WITHHELD_RESPONSE : { status, contentType, body }),
   });
   if (!completed) {
     reportError('idempotency completion skipped because request no longer owns the lock');

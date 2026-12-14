@@ -113,6 +113,30 @@ describe('ConfirmUploadHandler — ownership (IDOR)', () => {
   });
 });
 
+describe('ConfirmUploadHandler — organization of the presigned key', () => {
+  const FILE_NAME = '019dd1a6-102a-7b25-a5a3-54b298b81864.png';
+
+  it('rejects a key that another organization presigned for the same user', async () => {
+    const { handler, storage, files } = build();
+
+    await expect(
+      handler.execute(command(`uploads/${USER_ID}/${USER_ID}/${FILE_NAME}`)),
+    ).rejects.toMatchObject({ kind: 'not_found' });
+    expect(storage.head).not.toHaveBeenCalled();
+    expect(files.findBySourceKey).not.toHaveBeenCalled();
+  });
+
+  it('accepts a key that the active organization presigned', async () => {
+    const { handler, storage } = build();
+    storage.head.mockResolvedValue(null);
+
+    await expect(
+      handler.execute(command(`uploads/${USER_ID}/${ORGANIZATION_ID}/${FILE_NAME}`)),
+    ).rejects.toMatchObject({ kind: 'not_found' });
+    expect(storage.head).toHaveBeenCalledOnce();
+  });
+});
+
 describe('ConfirmUploadHandler — staged object validation', () => {
   it('rejects and deletes an object whose Content-Type is not allow-listed', async () => {
     const { handler, storage } = build();
@@ -218,6 +242,18 @@ describe('ConfirmUploadHandler — happy path', () => {
     expect(storage.readRange).toHaveBeenCalledWith(result.key, LIMITS.magicByteCount, 'uploads');
     expect(files.transition).toHaveBeenCalledWith(result.id, 'FINALIZING', 'READY');
     expect(verification.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('returns the file id without a URL when the download URL cannot be signed', async () => {
+    const { handler, storage } = build({ malwareScanEnabled: false });
+    storage.head.mockResolvedValue(validMeta());
+    storage.readRange.mockResolvedValue(PNG_HEADER);
+    storage.getSignedUrl.mockRejectedValue(new Error('signer unavailable'));
+
+    const result = await handler.execute(command());
+
+    expect(result).toMatchObject({ id: expect.any(String), status: STORED_FILE_STATUS.READY });
+    expect(result.url).toBeUndefined();
   });
 
   it('keeps verification durable and reports processing during a queue outage', async () => {

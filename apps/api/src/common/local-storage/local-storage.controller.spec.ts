@@ -11,6 +11,8 @@ import type { FastifyReply } from 'fastify';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
 import { ProblemDetailsValidationPipe } from '../pipes';
+import type { LocalDownloadQueryDto } from './local-download-query.dto';
+import { LocalStorageController } from './local-storage.controller';
 import { LocalStorageModule } from './local-storage.module';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9, 9]);
@@ -121,6 +123,27 @@ describe('LocalStorageController', () => {
     expect(download.headers['content-disposition']).toBe('attachment');
     expect(download.headers['x-content-type-options']).toBe('nosniff');
     expect(download.rawPayload).toEqual(PNG);
+  });
+
+  it('completes the handler as soon as the download starts', async () => {
+    const presigned = await storage.presignUpload('uploads/u1/slow.png', {
+      contentType: 'image/png',
+      maxBytes: 1024,
+    });
+    await post(presigned.fields, PNG);
+    const url = new URL(await storage.getSignedUrl('uploads/u1/slow.png', 60));
+    const query = Object.fromEntries(url.searchParams) as unknown as LocalDownloadQueryDto;
+    const neverFinished = {
+      header: () => neverFinished,
+      send: (stream: { destroy(): void }) => {
+        stream.destroy();
+        return new Promise(() => undefined);
+      },
+    };
+
+    await expect(
+      app.get(LocalStorageController).download(query, neverFinished as unknown as FastifyReply),
+    ).resolves.toBeUndefined();
   });
 
   it('rejects an oversized upload without breaking the keep-alive connection', async () => {

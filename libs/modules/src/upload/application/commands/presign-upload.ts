@@ -11,6 +11,7 @@ import { UPLOAD_LIMITS, type UploadLimits } from '../upload-limits';
 
 export class PresignUploadCommand extends Command<PresignedUpload> {
   constructor(
+    readonly organizationId: string,
     readonly userId: string,
     readonly contentType: string,
   ) {
@@ -33,7 +34,7 @@ export class PresignUploadHandler implements ICommandHandler<
   async execute(command: PresignUploadCommand): Promise<PresignedUpload> {
     const extension = extensionForMimeType(command.contentType);
     // The user id in the prefix makes the otherwise bearer-like storage key tenant-scoped.
-    const key = `uploads/${command.userId}/${generateId()}.${extension}`;
+    const key = `uploads/${command.userId}/${command.organizationId}/${generateId()}.${extension}`;
 
     return this.storage.presignUpload(key, {
       contentType: command.contentType,

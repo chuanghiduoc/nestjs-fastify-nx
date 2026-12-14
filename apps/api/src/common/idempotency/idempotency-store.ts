@@ -13,6 +13,7 @@ export interface CompletedIdempotencyRecord {
   status?: number;
   contentType?: string;
   body?: string;
+  withheld?: true;
 }
 
 export type IdempotencyRecord = PendingIdempotencyRecord | CompletedIdempotencyRecord;

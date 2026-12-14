@@ -5,6 +5,7 @@ interface QueueMock {
   name: string;
   getJobCounts: Mock;
   getFailed: Mock;
+  getJobs: Mock;
   getJob: Mock;
   add: Mock;
   close: Mock;
@@ -29,6 +30,7 @@ vi.mock('bullmq', () => ({
       name,
       getJobCounts: vi.fn().mockResolvedValue({ waiting: 0, failed: 0 }),
       getFailed: vi.fn().mockResolvedValue([]),
+      getJobs: vi.fn().mockResolvedValue([]),
       getJob: vi.fn().mockResolvedValue(undefined),
       add: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
@@ -155,6 +157,22 @@ describe('DlqMonitorTask.reconcile', () => {
       expect.objectContaining({ jobId: 'j1' }),
       expect.anything(),
     );
+  });
+
+  it('drops only the DLQ entries whose job succeeded in a later run', async () => {
+    const { task } = build();
+    const entries = ['done', 'still-failed', 'evicted'].map((originalJobId) => ({
+      data: { originalJobId },
+      remove: vi.fn().mockResolvedValue(undefined),
+    }));
+    q('upload-verification.dlq').getJobs.mockResolvedValue(entries);
+    q('upload-verification').getJob.mockImplementation(async (id: string) =>
+      id === 'evicted' ? undefined : { id, isCompleted: async () => id === 'done' },
+    );
+
+    await task.reconcile();
+
+    expect(entries.map((entry) => entry.remove.mock.calls.length)).toEqual([1, 0, 0]);
   });
 
   it('does nothing on a follower replica', async () => {

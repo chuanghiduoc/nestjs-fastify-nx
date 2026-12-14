@@ -1,7 +1,7 @@
 import { Logger, Type } from '@nestjs/common';
 import { OnQueueEvent, QueueEventsHost, QueueEventsListener } from '@nestjs/bullmq';
 import type { Queue, JobsOptions } from 'bullmq';
-import { sanitizeSensitiveText } from '@nestjs-fastify-nx/shared';
+import { redactSecretEmailBody, sanitizeSensitiveText } from '@nestjs-fastify-nx/shared';
 
 interface FailedEvent {
   jobId: string;
@@ -56,7 +56,7 @@ export async function routeFailedJobToDlq(
       originalQueue: source.name,
       originalJobId: String(job.id ?? args.jobId),
       originalJobName: job.name,
-      payload: job.data,
+      payload: redactSecretEmailBody(job.data),
       failedReason: sanitizeSensitiveText(args.failedReason),
       attemptsMade: job.attemptsMade,
       failedAt: new Date().toISOString(),

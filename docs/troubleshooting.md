@@ -137,7 +137,9 @@ Symptom: `outbox_events` rows stay pending, or the scheduler logs `Outbox dispat
 
 Cause: two separate budgets apply. `OUTBOX_TX_TIMEOUT_MS` (default 30 s) bounds only the claim
 transaction. `OUTBOX_DISPATCH_TIMEOUT_MS` (default 30 s) bounds each listener dispatch. A listener
-that runs past its budget keeps running, and the relay skips its row until the listener settles.
+that runs past its budget keeps running, and the relay skips its row until the listener settles. If
+the listener does not settle in 10 times the budget, the relay logs `Outbox listener never settled`
+and tries the row again.
 
 Resolution:
 

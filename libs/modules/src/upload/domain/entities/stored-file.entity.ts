@@ -147,9 +147,17 @@ export function assertMagicBytesMatch(head: Buffer, declaredContentType: string)
 }
 
 /** A key outside the caller's own prefix is reported as missing so object existence stays private. */
-export function assertOwnsSourceKey(sourceKey: string, userId: string): void {
-  if (sourceKey.startsWith(`uploads/${userId}/`)) return;
-  throw objectNotFound();
+export interface SourceKeyOwner {
+  readonly organizationId: string;
+  readonly userId: string;
+}
+
+export function assertOwnsSourceKey(sourceKey: string, owner: SourceKeyOwner): void {
+  const [prefix, userId, ...rest] = sourceKey.split('/');
+  if (prefix !== 'uploads' || userId !== owner.userId) throw objectNotFound();
+  const issuedBeforeOrganizationScope = rest.length === 1;
+  if (issuedBeforeOrganizationScope) return;
+  if (rest.length !== 2 || rest[0] !== owner.organizationId) throw objectNotFound();
 }
 
 export function objectNotFound(): DomainException {

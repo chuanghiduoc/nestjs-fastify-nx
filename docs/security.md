@@ -234,12 +234,13 @@ that matter, all enforced in code and pinned by tests:
 
 - **Only a SHA-256 digest is stored.** The raw key is returned once, by `POST /api/v1/api-keys`,
   and is unrecoverable afterwards. A database leak yields digests, not credentials. The response
-  is also never captured by the idempotency replay cache: a request to that route carrying an
-  `Idempotency-Key` completes normally but the record stays pending, so a retry gets `409`
-  instead of a replayed body that would contain the credential a second time.
+  is also never stored by the idempotency replay cache. A retry with the same `Idempotency-Key`
+  gets `409 idempotency_key_consumed`.
 - **A key can never exceed its issuer.** Requested scopes are checked against the permissions the
   calling member actually holds; anything beyond them is refused with
   `api_key_scope_exceeds_grant`. Without this, `api_key:create` is a grant of the whole catalog.
+- **Keys are for servers only.** The CORS policy does not allow the `X-Api-Key` header, so a
+  browser on another origin cannot send a key.
 - **Routes opt in explicitly** with `@AllowApiKey()`. A key presented to any other route is
   refused _before_ the database lookup, so the response cannot confirm the key exists and no
   handler expecting a session is ever reached.

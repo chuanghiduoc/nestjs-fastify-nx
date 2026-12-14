@@ -115,7 +115,11 @@ redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
 5. Purge genuinely unrecoverable jobs (data from a bad deploy) after confirming replay is safe:
    Bull Board → "Clean" → select "failed" state → confirm.
 
-**Redis outage right after delivery:** the worker keeps retrying the `email:sent:<jobId>` marker for up to ten minutes, so a job replayed after its lock expired does not send the email again. `Email delivered but sent-marker persistence failed` in the log means the window ran out and a replay of that job can send a duplicate.
+**Entries that clear themselves:** the scheduler removes a DLQ entry when a later run of the same job succeeds.
+
+**Emails with a secret link:** the DLQ entry of a verification, reset, deletion or invitation email does not hold the body. The failed job keeps it for 48 hours, the longest lifetime of a link. After that, the user must request a new email.
+
+**Redis outage right after delivery:** the worker keeps retrying the `<REDIS_QUEUE_PREFIX>:email:sent:<jobId>` marker for up to ten minutes, so a job replayed after its lock expired does not send the email again. `Email delivered but sent-marker persistence failed` in the log means the window ran out and a replay of that job can send a duplicate.
 
 **Escalation:** If the queue fills faster than the worker can drain (sustained spike), scale the worker replicas via your orchestrator or raise the per-queue concurrency: `WORKER_EMAIL_CONCURRENCY` for the email queue, `WORKER_UPLOAD_CONCURRENCY` for upload verification. There is no `BULLMQ_CONCURRENCY` variable. Alert the team if a runaway job producer is suspected.
 
