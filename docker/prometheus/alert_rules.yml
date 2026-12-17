@@ -77,3 +77,12 @@ groups:
         annotations:
           summary: 'Queue {{ $labels.queue }} failing jobs'
           description: '{{ $labels.queue }} is failing {{ $value | printf "%.2f" }} jobs/s. Check the DLQ (docs/runbook.md "DLQ full") and worker logs.'
+
+      - alert: DeadLetterQueueNotEmpty
+        expr: max by (queue) (bullmq_dlq_depth) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Dead-letter queue {{ $labels.queue }} holds jobs'
+          description: '{{ $value }} job(s) in {{ $labels.queue }} need manual triage — docs/runbook.md "DLQ full".'

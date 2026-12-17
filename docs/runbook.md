@@ -78,7 +78,7 @@ rollout instead of resetting it.
 
 ## 2. DLQ full (BullMQ)
 
-**Symptom:** Worker stops processing jobs. Bull Board (`/api/admin/queues`) shows a large failed job count. New jobs queue but never complete.
+**Symptom:** `DeadLetterQueueNotEmpty` fires (`bullmq_dlq_depth` above zero for 5 minutes), or the worker stops processing jobs. Bull Board (`/api/admin/queues`) shows a large failed job count. New jobs queue but never complete.
 
 **Diagnostic:**
 
@@ -86,10 +86,11 @@ rollout instead of resetting it.
 # List failed jobs via Bull Board UI
 open http://localhost:3000/api/admin/queues
 
-# Or inspect via Redis CLI
+# Or inspect via Redis CLI (failed jobs are a sorted set; dead letters wait in a list)
 redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
-> LLEN bull:email-notification:failed
-> LRANGE bull:email-notification:failed 0 9
+> ZCARD bull:email-notification:failed
+> ZRANGE bull:email-notification:failed 0 9
+> LLEN bull:email-notification.dlq:wait
 ```
 
 ```bash
@@ -108,12 +109,13 @@ docker compose logs worker --tail=200 | grep -E "failed|error|exception"
 ```bash
 # Retry all failed jobs in a queue (Bull Board preferred; CLI for automation)
 redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
-> LRANGE bull:email-notification:failed 0 -1
+> ZRANGE bull:email-notification:failed 0 -1
 # Pipe each job ID through `bull:email-notification:retry <id>` using bullmq CLI if installed
 ```
 
 5. Purge genuinely unrecoverable jobs (data from a bad deploy) after confirming replay is safe:
    Bull Board → "Clean" → select "failed" state → confirm.
+6. Clear the dead letters you have triaged: Bull Board lists `<queue>.dlq` next to each queue; remove single jobs there, or use the queue's "Empty" action, which removes every waiting job. `DeadLetterQueueNotEmpty` resolves once `bullmq_dlq_depth` is back to zero. A dead letter never expires on its own, and the scheduler only drops one whose original job later completed, so an entry whose original you purged in step 5 or that BullMQ already removed stays until you clean it here.
 
 **Entries that clear themselves:** the scheduler removes a DLQ entry when a later run of the same job succeeds.
 

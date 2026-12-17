@@ -9,6 +9,7 @@ import type { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
 import {
   closeQueueQuietly,
+  dlqNameFor,
   QUEUE_COMMAND_OPTIONS,
   QUEUE_PRODUCER_OPTIONS,
 } from '@nestjs-fastify-nx/infra/redis';
@@ -148,7 +149,8 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
     const serverAdapter = new FastifyAdapter();
     serverAdapter.setBasePath(opts.basePath);
 
-    const rawQueues = Object.values(QUEUE_NAMES).map(
+    const queueNames = Object.values(QUEUE_NAMES).flatMap((name) => [name, dlqNameFor(name)]);
+    const rawQueues = queueNames.map(
       (name) =>
         new Queue(name, {
           ...QUEUE_PRODUCER_OPTIONS,
