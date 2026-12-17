@@ -273,9 +273,6 @@ CREATE TABLE "term_acceptances" (
 -- The UNIQUE index on email already serves every lookup path; a second
 -- non-unique index would only double write amplification, so it is omitted.
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
-CREATE INDEX "users_role_idx" ON "users"("role");
-CREATE INDEX "users_status_idx" ON "users"("status");
-CREATE INDEX "users_createdAt_idx" ON "users"("createdAt");
 CREATE INDEX "users_status_statusChangedAt_idx" ON "users"("status", "statusChangedAt");
 
 -- Pin role/status to their domain enum values at the DB layer.
@@ -328,13 +325,8 @@ CREATE INDEX "team_members_userId_idx" ON "team_members"("userId");
 
 CREATE UNIQUE INDEX "organization_roles_organizationId_role_key" ON "organization_roles"("organizationId", "role");
 
--- Relay scan path — must come first because (processedAt, createdAt) is the leftmost prefix
--- `WHERE processedAt IS NULL ORDER BY createdAt` uses.
-CREATE INDEX "outbox_events_processedAt_createdAt_idx" ON "outbox_events"("processedAt", "createdAt");
--- Backoff-aware claim path: `WHERE processedAt IS NULL AND (nextAttemptAt IS NULL OR
--- nextAttemptAt <= NOW()) ORDER BY createdAt`. The index above cannot serve the added
--- `nextAttemptAt` predicate.
-CREATE INDEX "outbox_events_processedAt_nextAttemptAt_createdAt_idx" ON "outbox_events"("processedAt", "nextAttemptAt", "createdAt");
+CREATE INDEX "outbox_events_pending_idx" ON "outbox_events"("createdAt", "id") WHERE ("processedAt" IS NULL);
+CREATE INDEX "outbox_events_processed_idx" ON "outbox_events"("createdAt") WHERE ("processedAt" IS NOT NULL);
 -- Ops debugging path — "show me all undelivered users.registered events".
 CREATE INDEX "outbox_events_eventType_processedAt_idx" ON "outbox_events"("eventType", "processedAt");
 
@@ -347,11 +339,9 @@ CREATE INDEX "audit_logs_organizationId_createdAt_id_idx" ON "audit_logs"("organ
 
 CREATE UNIQUE INDEX "stored_files_sourceKey_key" ON "stored_files"("sourceKey");
 CREATE UNIQUE INDEX "stored_files_key_key" ON "stored_files"("key");
-CREATE INDEX "stored_files_userId_status_idx" ON "stored_files"("userId", "status");
 CREATE INDEX "stored_files_status_updatedAt_idx" ON "stored_files"("status", "updatedAt");
-CREATE INDEX "stored_files_organizationId_status_idx" ON "stored_files"("organizationId", "status");
 CREATE INDEX "stored_files_org_createdAt_id_desc_idx" ON "stored_files"("organizationId", "createdAt" DESC, "id" DESC);
-CREATE INDEX "stored_files_deletedAt_idx" ON "stored_files"("deletedAt");
+CREATE INDEX "stored_files_deleted_idx" ON "stored_files"("deletedAt", "id") WHERE ("deletedAt" IS NOT NULL);
 
 CREATE UNIQUE INDEX "api_keys_keyHash_key" ON "api_keys"("keyHash");
 CREATE INDEX "api_keys_organizationId_revokedAt_idx" ON "api_keys"("organizationId", "revokedAt");
@@ -714,11 +704,7 @@ END $$;
 --   ORDER BY "createdAt" DESC, "id" DESC
 --   WHERE ("createdAt", "id") < ($cursorCreatedAt, $cursorId)  -- row-comparison form
 --
--- The single-column `users_createdAt_idx` (from the @@index above) covers the
--- ORDER BY on a non-cursor first page but Postgres cannot use it to seek the
--- (createdAt, id) compound predicate — it falls back to filter-after-scan as
--- the table grows, which is exactly the pathology cursor pagination was
--- introduced to avoid. The composite index below makes the seek O(log N) and
+-- The composite index below makes the seek O(log N) and
 -- lets Postgres satisfy the ORDER BY directly from the index without a
 -- separate sort step.
 --
