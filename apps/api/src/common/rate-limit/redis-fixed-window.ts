@@ -35,20 +35,6 @@ export async function redisFixedWindowIncr(
   return { count, ttlMs: Number.isFinite(ttlMs) ? Math.max(0, ttlMs) : 0 };
 }
 
-export const FIXED_WINDOW_REFUND_SCRIPT = `
-local ttl = redis.call('pttl', KEYS[1])
-if ttl < 0 or ttl > tonumber(ARGV[1]) then return 0 end
-if tonumber(redis.call('get', KEYS[1])) <= 0 then return 0 end
-return redis.call('decr', KEYS[1])`;
-
-export async function redisFixedWindowRefund(
-  redis: Redis,
-  key: string,
-  charged: FixedWindowState,
-): Promise<void> {
-  await redis.eval(FIXED_WINDOW_REFUND_SCRIPT, 1, key, String(charged.ttlMs));
-}
-
 export const FIXED_WINDOW_ADMIT_SCRIPT = `
 local count = tonumber(redis.call('get', KEYS[1]) or '0')
 if count >= tonumber(ARGV[2]) then return {1, redis.call('pttl', KEYS[1])} end

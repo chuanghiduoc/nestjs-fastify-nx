@@ -7,8 +7,7 @@ import type { IncomingMessage } from 'node:http';
 import type Redis from 'ioredis';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
-import { redisFixedWindowIncr, redisFixedWindowRefund } from '../rate-limit/redis-fixed-window';
-import type { FixedWindowState } from '../rate-limit/redis-fixed-window';
+import { redisFixedWindowIncr } from '../rate-limit/redis-fixed-window';
 import { clientNetworkKey } from './client-network';
 import { ensureRequestIds } from '../logging/request-id';
 import { buildProblemDetails, sendProblem } from '../filters/problem-details.helper';
@@ -142,7 +141,7 @@ export async function registerAuthRateLimits(
   // This bucket keys on the request's email, so it only augments credential paths that carry one
   // (sign-in, sign-up, request-password-reset). reset-password submits only { token, newPassword }
   // and is covered by the per-IP bucket alone — its token is unguessable, so that is sufficient.
-  const signInAttempts = new WeakMap<IncomingMessage, { key: string; charged: FixedWindowState }>();
+  const signInAttempts = new WeakMap<IncomingMessage, string>();
 
   fastify.addHook('onRequest', async (req, reply) => {
     if (!req.routeOptions.url?.startsWith(AUTH_PREFIX)) return;
@@ -169,10 +168,9 @@ export async function registerAuthRateLimits(
 
     try {
       const key = accountBucketKey(matchedRoute, email);
-      const charged = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
-      const { count, ttlMs } = charged;
+      const { count, ttlMs } = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
       if (count <= authRateLimitMax) {
-        if (matchedRoute === SIGN_IN_PATH) signInAttempts.set(req.raw, { key, charged });
+        if (matchedRoute === SIGN_IN_PATH) signInAttempts.set(req.raw, key);
         return;
       }
 
@@ -223,12 +221,12 @@ export async function registerAuthRateLimits(
   };
 
   const settleAuthAttempt: AuthAttemptSettler = async (req, statusCode) => {
-    const attempt = signInAttempts.get(req);
-    if (!attempt || statusCode !== HttpStatus.OK) return;
+    const key = signInAttempts.get(req);
+    if (!key || statusCode !== HttpStatus.OK) return;
     try {
-      await redisFixedWindowRefund(redis, attempt.key, attempt.charged);
+      await redis.del(key);
     } catch (err) {
-      logger.warn({ err }, 'Account rate-limit refund failed');
+      logger.warn({ err }, 'Account rate-limit reset failed');
     }
   };
 
