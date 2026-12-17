@@ -8,6 +8,7 @@ export interface RequestContextStore extends ClsStore {
   correlationId?: string;
   userId?: string;
   organizationId?: string;
+  memberRole?: string;
 }
 
 export const REQUEST_CONTEXT_KEYS = {
@@ -15,4 +16,5 @@ export const REQUEST_CONTEXT_KEYS = {
   correlationId: 'correlationId',
   userId: 'userId',
   organizationId: 'organizationId',
+  memberRole: 'memberRole',
 } as const;

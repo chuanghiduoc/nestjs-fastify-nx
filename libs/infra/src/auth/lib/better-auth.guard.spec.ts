@@ -49,7 +49,9 @@ function makePrisma(options?: { member?: boolean; teamMember?: boolean }): Prism
       member: {
         findUnique: vi
           .fn()
-          .mockResolvedValue(options?.member === false ? null : { organizationId: 'org-1' }),
+          .mockResolvedValue(
+            options?.member === false ? null : { organizationId: 'org-1', role: 'owner,auditor' },
+          ),
       },
       teamMember: {
         findFirst: vi
@@ -205,5 +207,26 @@ describe('BetterAuthGuard', () => {
 
     expect(request['user']).toMatchObject({ organizationId: 'org-1' });
     expect(request['user']).not.toHaveProperty('teamId');
+  });
+
+  it('hands the member role it read to the rest of the request', async () => {
+    const session = {
+      user: { id: 'u1', email: 'a@b.com', name: 'Alice', role: 'USER', status: 'ACTIVE' },
+      session: { id: 's1', token: 'tok123', activeOrganizationId: 'org-1' },
+    };
+    const request: Record<string, unknown> = { headers: {}, user: undefined };
+    const context = {
+      getHandler: () => undefined,
+      getClass: () => undefined,
+      getType: () => 'http',
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+    const cls = makeCls();
+    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), cls, makePrisma());
+
+    await guard.canActivate(context);
+
+    expect(cls.set).toHaveBeenCalledWith('organizationId', 'org-1');
+    expect(cls.set).toHaveBeenCalledWith('memberRole', 'owner,auditor');
   });
 });
