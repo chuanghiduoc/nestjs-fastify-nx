@@ -86,7 +86,8 @@ rollout instead of resetting it.
 # List failed jobs via Bull Board UI
 open http://localhost:3000/api/admin/queues
 
-# Or inspect via Redis CLI (failed jobs are a sorted set; dead letters wait in a list)
+# Or inspect via Redis CLI (failed jobs are a sorted set; dead letters wait in a list).
+# Keys start with REDIS_QUEUE_PREFIX; replace `bull` below if you changed it.
 redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
 > ZCARD bull:email-notification:failed
 > ZRANGE bull:email-notification:failed 0 9
@@ -107,7 +108,8 @@ docker compose logs worker --tail=200 | grep -E "failed|error|exception"
    Or via Redis CLI — move jobs back to waiting:
 
 ```bash
-# Retry all failed jobs in a queue (Bull Board preferred; CLI for automation)
+# Retry all failed jobs in a queue (Bull Board preferred; CLI for automation).
+# Replace `bull` with REDIS_QUEUE_PREFIX if you changed it.
 redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
 > ZRANGE bull:email-notification:failed 0 -1
 # Pipe each job ID through `bull:email-notification:retry <id>` using bullmq CLI if installed
