@@ -159,6 +159,33 @@ describe('Auth rate-limit parity', () => {
     expect(res.status).toBe(429);
   });
 
+  it('clears the failed sign-ins of an account once it signs in successfully', async () => {
+    const email = uniqueEmail('reset');
+    await request(ctx.app.getHttpServer())
+      .post('/api/auth/sign-up/email')
+      .send({ email, password: PASSWORD, name: 'Reset' })
+      .expect(200);
+    await ctx.prisma.db.user.updateMany({ where: { email }, data: { emailVerified: true } });
+
+    for (let attempt = 1; attempt < accountLimit; attempt += 1) {
+      await request(ctx.app.getHttpServer())
+        .post('/api/auth/sign-in/email')
+        .send({ email, password: WRONG_PASSWORD })
+        .expect(401);
+    }
+    await request(ctx.app.getHttpServer())
+      .post('/api/auth/sign-in/email')
+      .send({ email, password: PASSWORD })
+      .expect(200);
+
+    for (let attempt = 0; attempt < accountLimit; attempt += 1) {
+      await request(ctx.app.getHttpServer())
+        .post('/api/auth/sign-in/email')
+        .send({ email, password: WRONG_PASSWORD })
+        .expect(401);
+    }
+  });
+
   it('keeps password reset available for an account whose sign-in bucket is exhausted', async () => {
     const email = uniqueEmail('locked-out');
     await exhaustAccountBucket(email);

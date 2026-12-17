@@ -203,7 +203,7 @@ because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 
 | Variable                            | Default    | Required | Description                                                                                                       |
 | ----------------------------------- | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `AUTH_RATE_LIMIT_MAX`               | `5`        | No       | STRICT: max requests per window, per route, for one normalized email account; successful sign-ins are not counted |
+| `AUTH_RATE_LIMIT_MAX`               | `5`        | No       | STRICT: max requests per window, per route, for one normalized email account; successful sign-in resets the count |
 | `AUTH_IP_RATE_LIMIT_MAX`            | `50`       | No       | STRICT: total credential requests per client network (IPv4 address or IPv6 /64) per window                        |
 | `AUTH_RATE_LIMIT_WINDOW_MS`         | `900000`   | No       | STRICT window in milliseconds (15 min default)                                                                    |
 | `AUTH_SESSION_RATE_LIMIT_MAX`       | `60`       | No       | LOOSE: max requests per window on other `/api/auth/*` paths (per client network)                                  |

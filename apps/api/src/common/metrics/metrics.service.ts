@@ -68,6 +68,13 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     registers: [this.registry],
   });
 
+  readonly bullmqDlqDepth = new Gauge({
+    name: 'bullmq_dlq_depth',
+    help: 'Jobs waiting for manual triage in each dead-letter queue',
+    labelNames: ['queue'] as const,
+    registers: [this.registry],
+  });
+
   readonly outboxLagSeconds = new Gauge({
     name: 'outbox_lag_seconds',
     help: 'Age of the oldest outbox event still inside its retry budget in seconds',

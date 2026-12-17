@@ -446,7 +446,7 @@ Credential routes (sign-in, sign-up, password reset) get a strict bucket keyed b
 IP+email — `AUTH_RATE_LIMIT_MAX` (5) per `AUTH_RATE_LIMIT_WINDOW_MS` — plus a
 looser per-IP ceiling, `AUTH_IP_RATE_LIMIT_MAX` (50), so one address cannot
 enumerate accounts by rotating the email. IPv6 clients are keyed by /64, the
-account budget is per route and counts only failed sign-ins, and a
+account budget is per route and counts failed sign-ins since the last successful one, and a
 non-canonical path under `/api/auth/` answers 404. Every other `/api/auth/*` route uses
 `AUTH_SESSION_RATE_LIMIT_MAX` (60) per `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`.
 Exceeding a limit returns 429 as `application/problem+json`. Registration must

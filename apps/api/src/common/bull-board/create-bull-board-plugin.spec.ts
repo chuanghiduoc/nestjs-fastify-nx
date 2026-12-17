@@ -583,6 +583,19 @@ describe('createBullBoardPlugin', () => {
     expect(res.json()).toHaveProperty('type');
   });
 
+  it('shows every dead-letter queue next to its source queue', async () => {
+    const local = await buildApp(makeRedis());
+
+    expect(queueInstances.map((queue) => queue.name)).toEqual([
+      'email-notification',
+      'email-notification.dlq',
+      'upload-verification',
+      'upload-verification.dlq',
+    ]);
+
+    await local.close();
+  });
+
   it('closes every queue connection on shutdown', async () => {
     const redis = makeRedis();
     const local = await buildApp(redis);

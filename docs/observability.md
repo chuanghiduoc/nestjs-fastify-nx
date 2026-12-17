@@ -120,12 +120,15 @@ only for worker/scheduler, which have no `/metrics` endpoint. Key series:
   status_code — the route is `routeOptions.url` (`/api/v1/users/:id`), never the raw path, so
   label cardinality stays bounded)
 - `bullmq_jobs_total`, `bullmq_job_duration_seconds`, `bullmq_queue_depth`
+- `bullmq_dlq_depth` — waiting plus failed jobs in each dead-letter queue; `DeadLetterQueueNotEmpty`
+  fires when it stays above zero for 5 minutes. The api records it, so the alert still fires while the
+  scheduler (and its `DlqMonitorTask` log line) is down
 - `outbox_lag_seconds` — age of the oldest outbox event still inside its retry budget
 - `outbox_parked_events` — undelivered outbox events that ran out of retry budget (parked rows)
 - `cqrs_commands_total`, `cqrs_queries_total` (labels: name, status), `cqrs_duration_seconds` —
   per-use-case RED metrics recorded by the traced bus above (present only when `ENABLE_METRICS=true`)
 
-**Global-state metrics are single-writer.** `bullmq_*`, `bullmq_queue_depth`, `outbox_lag_seconds`
+**Global-state metrics are single-writer.** `bullmq_*`, `bullmq_queue_depth`, `bullmq_dlq_depth`, `outbox_lag_seconds`
 and `outbox_parked_events` describe one shared truth in Redis/Postgres that every API replica
 observes (the QueueEvents stream is a broadcast). Recording them on every replica would inflate
 counters by the replica count and set each gauge N times to the same value. `MetricsLeaderService`

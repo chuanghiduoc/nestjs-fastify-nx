@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ClsService } from 'nestjs-cls';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import {
   SYSTEM_ROLE_PERMISSIONS,
@@ -6,16 +7,32 @@ import {
   parsePermissionStatements,
   type Permission,
 } from '@nestjs-fastify-nx/shared';
-import type { AuthorizationCapabilities, Principal } from '@nestjs-fastify-nx/core';
+import {
+  REQUEST_CONTEXT_KEYS,
+  type AuthorizationCapabilities,
+  type Principal,
+  type RequestContextStore,
+} from '@nestjs-fastify-nx/core';
 import type { PolicyContext } from './access-policy';
 import {
   BaseAuthorizationAdapter,
   permissionsForNonUserPrincipal,
 } from './base-authorization.adapter';
 
+type UserPrincipal = Extract<Principal, { type: 'user' }>;
+
+interface ResolvedMembership {
+  readonly role: string | null;
+  readonly permissions: readonly Permission[];
+}
+
 @Injectable()
 export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
   private readonly logger = new Logger(PostgresPbacAdapter.name);
+  private readonly membershipsByRequest = new WeakMap<
+    RequestContextStore,
+    Map<string, Promise<ResolvedMembership>>
+  >();
 
   readonly capabilities: AuthorizationCapabilities = {
     predicateFilter: true,
@@ -23,20 +40,62 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
     consistency: 'strong',
   };
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(ClsService)
+    private readonly cls?: ClsService<RequestContextStore>,
+  ) {
     super();
   }
 
   async permissionsFor(principal: Principal): Promise<readonly Permission[]> {
     if (principal.type !== 'user') return permissionsForNonUserPrincipal(principal) ?? [];
-
-    const role = await this.membershipRole(principal);
-    if (role === null) return [];
-    return this.resolvePermissions(principal.organizationId, role);
+    return (await this.membership(principal)).permissions;
   }
 
-  private async membershipRole(principal: Principal): Promise<string | null> {
-    if (principal.type !== 'user') return null;
+  private membership(principal: UserPrincipal): Promise<ResolvedMembership> {
+    const memo = this.requestMemo();
+    if (!memo) return this.loadMembership(principal);
+
+    const key = `${principal.organizationId}:${principal.userId}`;
+    const cached = memo.get(key);
+    if (cached) return cached;
+
+    const pending = this.loadMembership(principal);
+    memo.set(key, pending);
+    pending.catch(() => {
+      if (memo.get(key) === pending) memo.delete(key);
+    });
+    return pending;
+  }
+
+  private requestMemo(): Map<string, Promise<ResolvedMembership>> | undefined {
+    if (!this.cls?.isActive()) return undefined;
+    const request = this.cls.get();
+    const existing = this.membershipsByRequest.get(request);
+    if (existing) return existing;
+    const created = new Map<string, Promise<ResolvedMembership>>();
+    this.membershipsByRequest.set(request, created);
+    return created;
+  }
+
+  private async loadMembership(principal: UserPrincipal): Promise<ResolvedMembership> {
+    const role =
+      this.roleResolvedBySessionGuard(principal) ?? (await this.membershipRole(principal));
+    if (role === null) return { role: null, permissions: [] };
+    return { role, permissions: await this.resolvePermissions(principal.organizationId, role) };
+  }
+
+  private roleResolvedBySessionGuard(principal: UserPrincipal): string | undefined {
+    if (!this.cls?.isActive()) return undefined;
+    const sameCaller =
+      this.cls.get(REQUEST_CONTEXT_KEYS.userId) === principal.userId &&
+      this.cls.get(REQUEST_CONTEXT_KEYS.organizationId) === principal.organizationId;
+    return sameCaller ? this.cls.get(REQUEST_CONTEXT_KEYS.memberRole) : undefined;
+  }
+
+  private async membershipRole(principal: UserPrincipal): Promise<string | null> {
     const membership = await this.prisma.db.member.findUnique({
       where: {
         organizationId_userId: {
@@ -105,13 +164,7 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
       return { principal, permissions: await this.permissionsFor(principal), isMember: true };
     }
 
-    const role = await this.membershipRole(principal);
-    if (role === null) return { principal, permissions: [], isMember: false };
-
-    return {
-      principal,
-      permissions: await this.resolvePermissions(principal.organizationId, role),
-      isMember: true,
-    };
+    const { role, permissions } = await this.membership(principal);
+    return { principal, permissions, isMember: role !== null };
   }
 }

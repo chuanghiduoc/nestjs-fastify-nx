@@ -92,7 +92,10 @@ export class BetterAuthGuard implements CanActivate {
       activeTeamId?: string | null;
     };
 
-    const { organizationId, teamId } = await this.resolveActiveScope(activeScope, user.id);
+    const { organizationId, teamId, memberRole } = await this.resolveActiveScope(
+      activeScope,
+      user.id,
+    );
 
     const authenticatedSession: AuthenticatedSession = {
       userId: user.id,
@@ -114,6 +117,7 @@ export class BetterAuthGuard implements CanActivate {
       this.cls.set(REQUEST_CONTEXT_KEYS.userId, user.id);
       if (authenticatedSession.organizationId) {
         this.cls.set(REQUEST_CONTEXT_KEYS.organizationId, authenticatedSession.organizationId);
+        this.cls.set(REQUEST_CONTEXT_KEYS.memberRole, memberRole);
       }
     }
     Sentry.setUser({ id: user.id });
@@ -136,7 +140,7 @@ export class BetterAuthGuard implements CanActivate {
   private async resolveActiveScope(
     activeScope: { activeOrganizationId?: string | null; activeTeamId?: string | null },
     userId: string,
-  ): Promise<{ organizationId?: string; teamId?: string }> {
+  ): Promise<{ organizationId?: string; teamId?: string; memberRole?: string }> {
     if (!activeScope.activeOrganizationId) return {};
 
     const membership = await this.prisma.db.member.findUnique({
@@ -146,12 +150,12 @@ export class BetterAuthGuard implements CanActivate {
           userId,
         },
       },
-      select: { organizationId: true },
+      select: { organizationId: true, role: true },
     });
     if (!membership) return {};
 
-    const organizationId = membership.organizationId;
-    if (!activeScope.activeTeamId) return { organizationId };
+    const { organizationId, role: memberRole } = membership;
+    if (!activeScope.activeTeamId) return { organizationId, memberRole };
 
     const teamMembership = await this.prisma.db.teamMember.findFirst({
       where: {
@@ -161,8 +165,8 @@ export class BetterAuthGuard implements CanActivate {
       },
       select: { teamId: true },
     });
-    if (!teamMembership) return { organizationId };
+    if (!teamMembership) return { organizationId, memberRole };
 
-    return { organizationId, teamId: teamMembership.teamId };
+    return { organizationId, teamId: teamMembership.teamId, memberRole };
   }
 }
