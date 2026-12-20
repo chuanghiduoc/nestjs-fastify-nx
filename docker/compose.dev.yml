@@ -10,7 +10,7 @@ services:
   # One-shot: assigns the single-node layout, imports the bucket-scoped app key, creates the
   # STORAGE_BUCKET and applies its orphan-expiry lifecycle rule. Idempotent across restarts.
   garage-init:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     restart: 'no'
     depends_on:
       garage:
@@ -77,7 +77,7 @@ services:
   # Fake SMTP for dev/CI mail testing — UI at http://localhost:8025.
   # Prod deployments terminate at real SMTP via MAIL_HOST in .env.
   mailpit:
-    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     restart: unless-stopped
     mem_limit: 64m
     cpus: 0.25
