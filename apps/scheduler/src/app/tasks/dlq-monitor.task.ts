@@ -12,7 +12,7 @@ import {
   routeFailedJobToDlq,
 } from '@nestjs-fastify-nx/infra/redis';
 import { QUEUE_NAMES, positiveIntEnv } from '@nestjs-fastify-nx/shared';
-import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
+import { LeaderJobRunner } from '../leadership/leader-job.runner';
 import type { SchedulerEnvConfig } from '../../config/env.validation';
 
 type DlqMonitorEnv = Pick<
@@ -30,13 +30,10 @@ export class DlqMonitorTask implements OnApplicationShutdown {
   private readonly threshold = positiveIntEnv('DLQ_ALERT_THRESHOLD', 10);
   // Each source queue paired with its DLQ. Source queues are needed by reconcile(); the DLQs by check().
   private readonly pairs: { source: Queue; dlq: Queue }[];
-  // Skip a tick if the previous one is still running (slow Redis) — @nestjs/schedule won't serialize.
-  private running = false;
-  private reconcileRunning = false;
 
   constructor(
     config: ConfigService<DlqMonitorEnv, true>,
-    private readonly leadership: SchedulerLeaderService,
+    private readonly jobs: LeaderJobRunner,
   ) {
     const connection = {
       ...QUEUE_COMMAND_OPTIONS,
@@ -55,13 +52,9 @@ export class DlqMonitorTask implements OnApplicationShutdown {
 
   @Cron(CronExpression.EVERY_MINUTE, { timeZone: 'UTC' })
   async check(): Promise<void> {
-    if (!this.leadership.isLeader() || this.running) return;
-    this.running = true;
-    try {
+    await this.jobs.run('DLQ check', async () => {
       for (const { dlq } of this.pairs) await this.warnAboveThreshold(dlq);
-    } finally {
-      this.running = false;
-    }
+    });
   }
 
   private async warnAboveThreshold(dlq: Queue): Promise<void> {
@@ -85,13 +78,9 @@ export class DlqMonitorTask implements OnApplicationShutdown {
   // idempotent (jobId `dlq__<id>`); the pre-check just avoids redundant work and log noise.
   @Cron(CronExpression.EVERY_5_MINUTES, { timeZone: 'UTC' })
   async reconcile(): Promise<void> {
-    if (!this.leadership.isLeader() || this.reconcileRunning) return;
-    this.reconcileRunning = true;
-    try {
-      await Promise.all(this.pairs.map(({ source, dlq }) => this.reconcilePair(source, dlq)));
-    } finally {
-      this.reconcileRunning = false;
-    }
+    await this.jobs.run('DLQ reconcile', () =>
+      Promise.all(this.pairs.map(({ source, dlq }) => this.reconcilePair(source, dlq))),
+    );
   }
 
   private async dropRecovered(source: Queue, dlq: Queue): Promise<void> {
