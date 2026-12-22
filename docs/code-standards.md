@@ -4,7 +4,7 @@ This document is the authority for the code in this repository.
 
 **A rule has no exception.** If code and this document disagree, correct the code. If a rule is wrong, change this document, the lint rule and the code in one change. Do not add a list of exempt files.
 
-ESLint applies most of these rules in the editor, in the pre-commit hook and in CI. A comment cannot turn a rule off: ESLint ignores each `eslint-disable`, and `@ts-ignore` and `@ts-expect-error` are errors. A rule with the check "Review" has no tool. The reviewer is responsible for it.
+ESLint applies most of these rules in the editor, in the pre-commit hook and in CI. `pnpm check:workspace` applies the rules that need the full repository or its history. It runs before a push and in CI. A comment cannot turn a rule off: ESLint ignores each `eslint-disable`, and `@ts-ignore` and `@ts-expect-error` are errors. A rule with the check "Review" has no tool. The reviewer is responsible for it.
 
 - [Architecture Rules](#architecture-rules)
 - [What the outbox is for](#what-the-outbox-is-for), and [BullMQ, RabbitMQ or Kafka](#bullmq-rabbitmq-or-kafka)
@@ -123,18 +123,20 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 ### Layers and contexts
 
-| Do not                                                                          | Because                                          | Do this                                                    | Check                                           |
-| ------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------- |
-| Import the barrel or a file of another context                                  | It couples two contexts without a declaration    | Import its `contract/` along a declared edge               | `libs-groups/no-cross-context-imports`          |
-| Write a table of another owner                                                  | The rules of the owner do not run                | Send a command, or publish an event that the owner handles | `libs-groups/prisma-table-ownership`            |
-| Import NestJS, Prisma or an outer layer in `domain/`                            | The domain must run without a framework          | Define a port in the domain                                | `no-restricted-imports`                         |
-| Import `infrastructure/` or `presentation/` in an operation                     | An operation depends on ports                    | Inject the port                                            | `no-restricted-imports`                         |
-| Inject a handler                                                                | It bypasses the bus, its trace and its metrics   | Dispatch through `CommandBus` or `QueryBus`                | `no-restricted-syntax`                          |
-| Export a handler, a repository or a repository token                            | Another context can then bypass the public API   | Export the command, the query and the result type          | `no-restricted-syntax`                          |
-| Add `domain/` or `application/` to a composition lib, or use the database there | A composition lib only wires and dispatches      | Move the logic to the owner                                | `no-restricted-syntax`, `no-restricted-imports` |
-| Use `@nestjs/swagger` or `class-validator` outside the presentation layer       | A handler must run without HTTP                  | Use pure TypeScript types                                  | `no-restricted-imports`                         |
-| Put a port with a business noun in `libs/core`                                  | `libs/core` holds technical capabilities only    | Put it in the `contract/` of the owner                     | Review                                          |
-| Put a business rule in a controller, a guard, a cron task or a module file      | The rule does not run for the other entry points | Put it in the entity or in the operation                   | Review                                          |
+| Do not                                                                          | Because                                                       | Do this                                                             | Check                                           |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------- |
+| Import the barrel or a file of another context                                  | It couples two contexts without a declaration                 | Import its `contract/` along a declared edge                        | `libs-groups/no-cross-context-imports`          |
+| Write a table of another owner                                                  | The rules of the owner do not run                             | Send a command, or publish an event that the owner handles          | `libs-groups/prisma-table-ownership`            |
+| Import NestJS, Prisma or an outer layer in `domain/`                            | The domain must run without a framework                       | Define a port in the domain                                         | `no-restricted-imports`                         |
+| Import `infrastructure/` or `presentation/` in an operation                     | An operation depends on ports                                 | Inject the port                                                     | `no-restricted-imports`                         |
+| Inject a handler                                                                | It bypasses the bus, its trace and its metrics                | Dispatch through `CommandBus` or `QueryBus`                         | `no-restricted-syntax`                          |
+| Export a handler, a repository or a repository token                            | Another context can then bypass the public API                | Export the command, the query and the result type                   | `no-restricted-syntax`                          |
+| Add `domain/` or `application/` to a composition lib, or use the database there | A composition lib only wires and dispatches                   | Move the logic to the owner                                         | `no-restricted-syntax`, `no-restricted-imports` |
+| Use `@nestjs/swagger` or `class-validator` outside the presentation layer       | A handler must run without HTTP                               | Use pure TypeScript types                                           | `no-restricted-imports`                         |
+| Put a port with a business noun in `libs/core`                                  | `libs/core` holds technical capabilities only                 | Put it in the `contract/` of the owner                              | Review                                          |
+| Put a rule or a constant of one context in `libs/shared`                        | Another context can then depend on it without a declared edge | Put it in the context. Export it from the barrel if an app needs it | `pnpm check:workspace`                          |
+| Use a data client, a queue or the storage in a scheduled task                   | The task then holds the rule of a context                     | Dispatch a command of the owner                                     | `no-restricted-imports`                         |
+| Put a business rule in a controller, a guard, a cron task or a module file      | The rule does not run for the other entry points              | Put it in the entity or in the operation                            | Review                                          |
 
 ### Data and events
 
@@ -147,20 +149,21 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 | Read a row, then write it without a check                               | Two requests overwrite each other                                             | Use a `version` column, a conditional `UPDATE` or a lock       | Review                                     |
 | Use the outbox as a queue                                               | It has one relay with 8 slots for all contexts                                | Read [What the outbox is for](#what-the-outbox-is-for)         | `OutboxPublisher`, `no-restricted-imports` |
 | Write a listener that fails or repeats its effect on a second delivery  | The outbox delivers at least once                                             | Use a unique key, an upsert or a fixed `jobId`                 | Integration spec                           |
-| Edit a migration that a database has applied                            | Databases that applied it never get the change, and Prisma reports a mismatch | Add a new migration                                            | Review                                     |
+| Edit a migration that a database has applied                            | Databases that applied it never get the change, and Prisma reports a mismatch | Add a new migration                                            | `pnpm check:workspace`                     |
 
 ### HTTP
 
-| Do not                                                         | Because                                                    | Do this                                      | Check                   |
-| -------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------- | ----------------------- |
-| Throw an `HttpException` outside the presentation layer        | The same operation runs under GraphQL and the scheduler    | Throw `DomainException` with a `kind`        | `no-restricted-imports` |
-| Build an error body or a `{ data, meta }` envelope             | The global filter owns the shape                           | Throw, or return the resource                | Review                  |
-| Use `ParseUUIDPipe` without a version, or an id without a pipe | It accepts an id that this system never creates            | `new ParseUUIDPipe({ version: '7' })`        | `no-restricted-syntax`  |
-| Read the user from `@Req()`                                    | The type is not checked                                    | `@CurrentUser() user: AuthenticatedSession`  | `no-restricted-syntax`  |
-| Hide a field with `@Exclude` or `ClassSerializerInterceptor`   | A new sensitive field is public until a person excludes it | Map to a DTO that does not declare the field | `no-restricted-syntax`  |
-| Put `@Roles()` on a tenant endpoint                            | It refuses the owner and admits the staff of the provider  | `@RequirePermission()`                       | Review                  |
-| Use a bare id as a cursor                                      | Rows with an equal timestamp repeat or disappear           | `encodeCursor(sortField, id)`                | Review                  |
-| Return `totalCount: -1`                                        | A client reads it as a number                              | Omit the field                               | `no-restricted-syntax`  |
+| Do not                                                         | Because                                                    | Do this                                                                   | Check                   |
+| -------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------- |
+| Throw an `HttpException` outside the presentation layer        | The same operation runs under GraphQL and the scheduler    | Throw `DomainException` with a `kind`                                     | `no-restricted-imports` |
+| Build an error body or a `{ data, meta }` envelope             | The global filter owns the shape                           | Throw, or return the resource                                             | Review                  |
+| Use `ParseUUIDPipe` without a version, or an id without a pipe | It accepts an id that this system never creates            | `new ParseUUIDPipe({ version: '7' })`                                     | `no-restricted-syntax`  |
+| Read the user from `@Req()`                                    | The type is not checked                                    | `@CurrentUser() user: AuthenticatedSession`                               | `no-restricted-syntax`  |
+| Hide a field with `@Exclude` or `ClassSerializerInterceptor`   | A new sensitive field is public until a person excludes it | Map to a DTO that does not declare the field                              | `no-restricted-syntax`  |
+| Add a route without a declaration of its callers               | A reviewer cannot see if the open route is deliberate      | `@RequirePermission()`, `@Roles()`, `@Public()` or `@AnySignedInCaller()` | `no-restricted-syntax`  |
+| Put `@Roles()` on a tenant endpoint                            | It refuses the owner and admits the staff of the provider  | `@RequirePermission()`                                                    | Review                  |
+| Use a bare id as a cursor                                      | Rows with an equal timestamp repeat or disappear           | `encodeCursor(sortField, id)`                                             | Review                  |
+| Return `totalCount: -1`                                        | A client reads it as a number                              | Omit the field                                                            | `no-restricted-syntax`  |
 
 ### Functions and types
 
@@ -179,14 +182,15 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 ### Logs and tests
 
-| Do not                                          | Because                                                        | Do this                                                              | Check        |
-| ----------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- | ------------ |
-| Call `console`                                  | The line has no request id and no redaction                    | Use the Nest `Logger`. The migration CLI is the only console program | `no-console` |
-| Log a token, a key, a password or personal data | Logs have more readers than the database                       | Log the id                                                           | Review       |
-| Wrap an error only to add context               | In production, the logger keeps the `type` and the `code` only | Log the context as fields, then throw the original error             | Review       |
-| Mock Prisma in a repository spec                | A mock accepts SQL that PostgreSQL refuses                     | Use `createMigratedTestDatabase()`                                   | Review       |
-| Test that a class forwards to another class     | The types already prove it                                     | Test the behaviour. Read [Testing](#testing)                         | Review       |
-| Let a spec read a value from the local `.env`   | The result changes from one machine to the next                | Set the value with `vi.stubEnv()`                                    | Review       |
+| Do not                                          | Because                                                        | Do this                                                                                                              | Check                  |
+| ----------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Call `console`                                  | The line has no request id and no redaction                    | Use the Nest `Logger`. The migration CLI has no Nest application: it writes to `process.stdout` and `process.stderr` | `no-console`           |
+| Log the message before the fields               | Pino drops each argument after the message                     | `logger.error({ err }, 'Purge failed')`                                                                              | `no-restricted-syntax` |
+| Log a token, a key, a password or personal data | Logs have more readers than the database                       | Log the id                                                                                                           | Review                 |
+| Wrap an error only to add context               | In production, the logger keeps the `type` and the `code` only | Log the context as fields, then throw the original error                                                             | `no-restricted-syntax` |
+| Mock Prisma in a repository spec                | A mock accepts SQL that PostgreSQL refuses                     | Use `createMigratedTestDatabase()`                                                                                   | Review                 |
+| Test that a class forwards to another class     | The types already prove it                                     | Test the behaviour. Read [Testing](#testing)                                                                         | Review                 |
+| Let a spec read a value from the local `.env`   | The result changes from one machine to the next                | Set the value with `vi.stubEnv()`                                                                                    | Review                 |
 
 ## Common pitfalls
 
@@ -397,10 +401,13 @@ and uncompressed serialized body for exact replay.
 - Concurrent duplicate → `409 idempotency_key_conflict`; key reused with a different
   body (fingerprint = `method + url + body`) → `422 idempotency_key_mismatch`; malformed
   key → `400 idempotency_key_invalid`.
-- A response that holds a one-time secret (`POST /api/v1/api-keys`) is not stored. A retry after a
-  success gets `409 idempotency_key_consumed` until the record expires.
-- `POST /api/v1/upload/presign` ignores the key. Its response expires before the record does, so
-  each request returns a new policy.
+- The route declares a different replay policy with `@IdempotentReplay()` from
+  `@nestjs-fastify-nx/contracts`:
+  - `IDEMPOTENT_REPLAY.WITHHELD`: the response holds a one-time secret, and the API does not store
+    it. A retry after a success gets `409 idempotency_key_consumed` until the record expires.
+    `POST /api/v1/api-keys` uses it.
+  - `IDEMPOTENT_REPLAY.DISABLED`: the route ignores the key. `POST /api/v1/upload/presign` uses it,
+    because its response expires before the record does.
 - Scope: the store key hashes verified session ID + user ID + active organization, or
   verified API-key ID + organization, together with the client key. Raw credentials and
   IP addresses never select the cache scope. Anonymous writes bypass idempotency.
@@ -422,8 +429,8 @@ and uncompressed serialized body for exact replay.
 > that row in the same transaction as the business write.
 
 **Request timeout** — a global `TimeoutInterceptor` (`HTTP_REQUEST_TIMEOUT_MS`, default
-30s) aborts a handler that runs too long with `504 request_timeout`. WebSocket handlers
-are exempt. Node cannot cancel the orphaned promise, so background work still completes;
+30s) aborts a handler that runs too long with `504 request_timeout`. It does not apply to
+WebSocket handlers. Node cannot cancel the orphaned promise, so background work still completes;
 the client just stops waiting and the socket is freed. Auth routes (`reply.hijack()`)
 bypass the Nest pipeline and are unaffected.
 

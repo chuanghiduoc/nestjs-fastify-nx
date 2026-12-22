@@ -77,7 +77,7 @@ Queue producers and raw commands have a two-second connection, socket and comman
 short-lived (5 min) S3 presigned-POST policy, upload the bytes browser→S3
 directly, then call `POST /api/v1/upload/confirm` so the server HEADs the
 object and verifies size + MIME via magic-byte detection
-(`libs/shared/src/lib/file-signature.ts`). The
+(`libs/modules/src/upload/domain/file-signature.ts`). The
 allow-list is hard-coded to `image/jpeg`, `image/png`, `image/gif`,
 `image/webp`, `application/pdf`. Both the multipart parser and the presign
 policy honour `UPLOAD_MAX_FILE_BYTES` so the two layers reject at the same

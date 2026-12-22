@@ -597,11 +597,11 @@ Set `OUTBOX_PURGE_MAX_BATCHES` to at least that value and redeploy.
 
 ## 9. Tampered upload (declared MIME ≠ actual binary)
 
-**Symptom:** Worker log entry like `verify-magic-bytes: MIME mismatch — deleting tampered upload`. The object disappears without a `/confirm` follow-through visible to the client.
+**Symptom:** Worker log entry like `upload-verification: signature rejected — deleting object`. The object disappears without a `/confirm` follow-through visible to the client.
 
 **Cause:** Magic-byte verification runs in one of two places depending on `MALWARE_SCANNER_ENABLED`:
 
-- **`false` (default):** `confirm` reads the first 16 bytes inline in the API, runs `detectFileType()` from `libs/shared/src/lib/file-signature.ts`, and returns `READY` (or deletes the object and rejects the confirm) in the same request. There is no worker job and no `VERIFYING` state.
+- **`false` (default):** `confirm` reads the first 16 bytes inline in the API, runs `detectFileType()` from `libs/modules/src/upload/domain/file-signature.ts`, and returns `READY` (or deletes the object and rejects the confirm) in the same request. There is no worker job and no `VERIFYING` state.
 - **`true`:** `confirm` advances the row to `VERIFYING`, enqueues an `UploadVerificationProcessor` job in the worker, and the worker reads the object via S3 `GetObject Range` and deletes it if the signature contradicts the MIME declared at presign time.
 
 Both paths catch `.exe` renamed to `.png`. Check `MALWARE_SCANNER_ENABLED` first: with the default you will find the deletion in the **API** logs, not the worker.
@@ -614,7 +614,7 @@ Both paths catch `.exe` renamed to `.png`. Check `MALWARE_SCANNER_ENABLED` first
 **Action:**
 
 1. Genuine tampering — no action needed beyond noting the source IP in audit logs.
-2. False positive on a legitimate format — extend `SIGNATURES` in `libs/shared/src/lib/file-signature.ts` to recognize the binary header, add a unit test, redeploy worker.
+2. False positive on a legitimate format — extend `SIGNATURES` in `libs/modules/src/upload/domain/file-signature.ts` to recognize the binary header, add a unit test, redeploy worker.
 3. Repeated false positives from a single user — review whether the allow-list in the `presign` DTO is too narrow for the use case.
 
 **Escalation:** Surge of deletions correlated with a single IP range may indicate an automated probe. Tighten `/upload/presign` rate-limit (currently 10/min per session — see `PRESIGN_LIMIT` in `upload.controller.ts`) or add a global ban list.
