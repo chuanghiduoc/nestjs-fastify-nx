@@ -353,11 +353,15 @@ hand-edit `CHANGELOG.md` or bump `package.json` manually.
 
 1. Merge your work to `main`.
 2. Trigger the **Version and Tag** workflow (`.github/workflows/version.yml`,
-   `workflow_dispatch`). It bumps the version, writes `CHANGELOG.md`, and opens a
-   `chore(release): v{version}` **pull request** with auto-merge enabled — it does not
-   push to `main`, because `main` requires a pull request with `enforce_admins` on and
-   no bypass allowance, so no token can push to it directly. Run it with `dry-run: true`
-   first to preview the version and changelog without creating anything.
+   `workflow_dispatch`). It bumps the version, writes `CHANGELOG.md`, and pushes the branch
+   `release/v{version}`. It does not push to `main`, because `main` requires a pull request
+   with `enforce_admins` on and no bypass allowance, so no token can push to it directly. Run it
+   with `dry-run: true` first to preview the version without creating anything.
+
+   Then open the job summary of the run and select **Open the release pull request**. Create the
+   pull request with the title that the form shows. You can enable auto-merge on it. Merge it
+   from your own account: GitHub does not start the tag workflow for a merge that a workflow
+   makes with `GITHUB_TOKEN`.
 
    `pnpm release:dry` previews the same thing locally. `pnpm release` writes and pushes
    directly and will therefore be rejected by branch protection — use the workflow.
@@ -367,7 +371,7 @@ hand-edit `CHANGELOG.md` or bump `package.json` manually.
    The current version is resolved from the last `v*` git tag, and the new version
    is written to the root `package.json`.
 
-3. Merging that PR triggers [tag-release.yml](../.github/workflows/tag-release.yml): it tags the
+3. The merge of that PR triggers [tag-release.yml](../.github/workflows/tag-release.yml): it tags the
    squashed commit that actually landed (a tag made before the squash would point at a commit
    `main` never sees), then calls the release workflow at that exact commit. A retry accepts an
    existing tag only if it still resolves to the same commit. A failed lookup is not treated as
@@ -400,9 +404,10 @@ to verify a signed tag locally with `cosign verify`.
   fork has no `v*` tag, seed one once: `git tag v0.1.0 && git push origin v0.1.0`. Use the version
   that you want as your baseline. Every later release comes from the commits.
 - **No release PAT is needed.** The release path goes through a pull request, so the default
-  `GITHUB_TOKEN` is sufficient: `version.yml` needs `contents: write` + `pull-requests: write`
-  to open and auto-merge the release PR, and `tag-release.yml` needs `contents: write` to tag
-  and publish the GitHub Release. A long-lived PAT with push access to `main` would be a
+  `GITHUB_TOKEN` is sufficient: `version.yml` needs `contents: write` to push the release
+  branch, and `tag-release.yml` needs `contents: write` to tag and publish the GitHub Release.
+  A person opens and merges the release PR, so the repository setting that lets GitHub Actions
+  create pull requests can stay off. A long-lived PAT with push access to `main` would be a
   standing bypass of the branch protection every other change obeys.
 
 ## Health Checks

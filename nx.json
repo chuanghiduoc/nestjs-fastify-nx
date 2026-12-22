@@ -117,7 +117,8 @@
       "projectChangelogs": false,
       "workspaceChangelog": {
         "file": "{workspaceRoot}/CHANGELOG.md",
-        "createRelease": "github",
+        "createRelease": false,
+        "renderer": "{workspaceRoot}/tools/generators/src/release/changelog-renderer.mjs",
         "renderOptions": { "authors": false }
       }
     },

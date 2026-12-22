@@ -1,8 +1,8 @@
 name: Tag release
 
-# Second half of the release path. `version.yml` opens a PR containing the version bump and
-# changelog; when that PR merges, this tags the squashed commit that actually landed on `main` and
-# hands off to `release.yml`.
+# Second half of the release path. `version.yml` pushes a branch with the version bump and
+# changelog; when the PR of that branch merges, this tags the squashed commit that actually landed
+# on `main` and hands off to `release.yml`.
 #
 # Tagging happens here rather than in `version.yml` because a squash merge rewrites the commit —
 # a tag created before the merge would point at a commit that never reaches `main`.

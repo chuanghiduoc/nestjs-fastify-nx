@@ -205,8 +205,10 @@ Enforced by ESLint + Lefthook + CI.
 
 Releases are cut through the Nx Release workflows, not by pushing to `main` by hand:
 
-1. Run the **version** workflow — it opens a release PR (never a direct push to `main`).
-2. Merge the PR; the **tag-release** workflow tags the squashed commit and calls **release**.
+1. Run the **version** workflow. It pushes a release branch (never `main`), and the job summary
+   links to a prefilled release PR. Open that PR.
+2. Merge the PR from your own account; the **tag-release** workflow tags the squashed commit and
+   calls **release**.
 3. `release` builds each image for `linux/amd64`, gates on a Trivy scan **before** pushing, then
    pushes to GHCR with SBOM + SLSA provenance and signs the digest with Cosign.
 
