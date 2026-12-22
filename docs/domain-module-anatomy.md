@@ -206,7 +206,6 @@ export const USER_REPOSITORY_PORT = Symbol('USER_REPOSITORY_PORT');
 export interface UserRepositoryPort {
   findById(id: string): Promise<User | null>;
   findByEmail(email: string): Promise<User | null>;
-  findAllCursor(options: FindAllCursorOptions): Promise<FindAllCursorResult>;
   save(user: User): Promise<void>;
 }
 ```
@@ -277,65 +276,67 @@ Single-item read (`users/application/queries/get-user-profile.ts`):
 
 ```typescript
 export interface UserProfileResult {
-  id: string; email: string; name: string; role: UserRole; status: UserStatus;
-  createdAt: Date; updatedAt: Date;
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  status: UserStatus;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export class GetUserProfileQuery extends Query<UserProfileResult> {
-  constructor(readonly userId: string) { super(); }
+  constructor(readonly userId: string) {
+    super();
+  }
 }
 
 @QueryHandler(GetUserProfileQuery)
-export class GetUserProfileHandler implements IQueryHandler<GetUserProfileQuery, UserProfileResult> {
+export class GetUserProfileHandler implements IQueryHandler<
+  GetUserProfileQuery,
+  UserProfileResult
+> {
   constructor(@Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort) {}
 
   async execute(query: GetUserProfileQuery): Promise<UserProfileResult> {
     const user = await this.users.findById(query.userId);
-    if (!user) {
-      // `title` is required for any kind other than 'validation': the default titles itself with a
-      // business-rule literal that only reads right there — and a literal is never translated,
-      // because the filter only translates dotted i18n keys.
-      throw new DomainException({
-        kind: 'not_found',
-        title: I18N_KEYS.common.not_found,
-        code: ERROR_CODES.USER_NOT_FOUND,
-        messageKey: I18N_KEYS.errors.users.not_found,
-        violations: [...],
-      });
-    }
-    return { id: user.id, email: user.email.toString(), name: user.name, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt };
+    if (!user) throw userNotFound();
+    return {
+      id: user.id,
+      email: user.email.toString(),
+      name: user.name,
+      role: user.role,
+      status: user.status,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
   }
 }
 ```
 
-Cursor-paginated list (`users/application/queries/list-users-cursor.ts`):
+Build the exception in a factory (`users/application/user-errors.ts`) with
+`fieldProblem(...)`. The function sets the `title` that matches the `kind`. The
+default title is correct for `validation` only.
+
+Cursor-paginated list (`organizations/application/queries/list-members.ts`):
 
 ```typescript
-export interface ListUsersCursorResult {
-  data: UserListItemDto[];
+export interface ListMembersResult {
+  data: MemberListItemDto[];
   hasMore: boolean;
   lastCursor: string | null;
 }
 
-export class ListUsersCursorQuery extends Query<ListUsersCursorResult> {
-  constructor(
-    readonly organizationId: string,
-    readonly limit: number,
-    readonly options: {
-      startingAfter?: string;
-      role?: string;
-      status?: string;
-      search?: string;
-    } = {},
-  ) {
+export class ListMembersQuery extends Query<ListMembersResult> {
+  constructor(organizationId: string, limit: number, filters: ListMembersFilters = {}) {
     super();
+    // assigns organizationId, limit, startingAfter, role, status and search
   }
 }
 ```
 
-The handler calls `users.findAllCursor(...)`, maps entities to
-`UserListItemDto`, and computes `lastCursor` via
-`encodeCursor(lastItem.createdAt, lastItem.id)` — see
+The handler calls `members.findAllCursor(...)`, maps records to
+`MemberListItemDto`, and computes `lastCursor` via `lastCursorOf(items)` — see
 [`architecture.md`](./architecture.md) for the cursor contract.
 
 **Rules**: domain-not-found is a `DomainException({ kind: 'not_found' })`, never a
@@ -347,19 +348,19 @@ status and renders RFC 9457 Problem Details. See [error-handling.md](./error-han
 A **pure TypeScript interface, no decorators**, declared in the operation
 file that produces it (leaf) or in `application/dto/<name>.dto.ts` when
 several engine operations share it (`organizations`'
-`application/dto/organization-role-application.dto.ts`, `users`'
-`application/dto/user-list-item.dto.ts`). Application code must stay
+`application/dto/organization-role-application.dto.ts` and
+`application/dto/member-list-item.dto.ts`). Application code must stay
 framework-agnostic — the same handler could run from REST, GraphQL, or a
 queue consumer.
 
 ```typescript
-// users/application/dto/user-list-item.dto.ts
-export interface UserListItemDto {
+// organizations/application/dto/member-list-item.dto.ts
+export interface MemberListItemDto {
   id: string;
   email: string;
   name: string;
-  role: UserRole;
-  status: UserStatus;
+  role: string;
+  status: UserStatusValue;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -410,7 +411,8 @@ here). BullMQ custom `jobId`s must never contain `:`.
 ### `prisma-<ctx>.repository.ts` — the Prisma adapter
 
 An `@Injectable()` implementing a repository port, talking to Prisma — the
-only file in the context importing `@nestjs-fastify-nx/infra/database`. Prisma
+only kind of file in the context that reads or writes a table. A command
+handler imports `PrismaService` only to open `prisma.transaction(...)`. Prisma
 types (`Prisma`, model rows) come from that same barrel, not from
 `@prisma/client` directly (the Prisma 7 `prisma-client` generator emits into
 the database lib and re-exports through its barrel). Create one per
@@ -439,16 +441,12 @@ export class PrismaUserRepository implements UserRepositoryPort {
     const raw = await this.prisma.writeTarget().user.findUnique({ where: { id } });
     return raw ? this.mapToEntity(raw as UserRow) : null;
   }
-
-  async findAllCursor(options: FindAllCursorOptions): Promise<FindAllCursorResult> {
-    // builds a Prisma `where`, reads from this.prisma.readTarget() (replica-tolerant), take: limit + 1
-  }
 }
 ```
 
 `this.prisma.writeTarget()` serves `findById`, `findByEmail`, `save` — the
 primary client, or the ambient transaction when `prisma.transaction(...)` is
-open. `this.prisma.readTarget()` serves `findAllCursor` — the replica when
+open. `this.prisma.readTarget()` serves the `findAllCursor` lists — the replica when
 `DATABASE_REPLICA_URL` is set, falling back to the primary. Never call
 `prisma.db` / `prisma.dbRead` directly: those bypass the AsyncLocalStorage
 transaction and silently lose outbox atomicity. See
@@ -519,9 +517,9 @@ export class UsersController {
 }
 ```
 
-`ListUsersCursorQuery` is dispatched the same way, but from
-`AdminUsersController` in the `admin` **composition** lib — listing all users
-is admin-only/cross-cutting, while `/users/me` is self-service. This is the
+`ListMembersQuery` of `organizations` is dispatched the same way, but from
+`AdminUsersController` in the `admin` **composition** lib — the admin surface
+groups routes of several contexts, while `/users/me` is self-service. This is the
 concrete instance of "composition orchestrates, modules own the rule" (see
 [`architecture.md`](./architecture.md)).
 
@@ -564,13 +562,13 @@ fields without redeclaring them.
 
 **Which DTO lives where, and why**:
 
-| DTO                        | File role    | Decorators                                 | Reason                                                      |
-| -------------------------- | ------------ | ------------------------------------------ | ----------------------------------------------------------- |
-| `UserProfileResult`        | application  | none                                       | pure use-case output, reusable from GraphQL/queue consumers |
-| `UserListItemDto`          | application  | none                                       | shaped for the query handler, not HTTP                      |
-| `UserProfileResponseDto`   | presentation | `@ApiProperty`                             | Swagger contract for `GET /users/me`                        |
-| `UserListItemResponseDto`  | presentation | `@ApiProperty`                             | Swagger contract for the admin list item                    |
-| `ListUsersCursorFilterDto` | presentation | `class-validator` + `@ApiPropertyOptional` | validates + documents the incoming query string             |
+| DTO                       | File role    | Decorators                                 | Reason                                                      |
+| ------------------------- | ------------ | ------------------------------------------ | ----------------------------------------------------------- |
+| `UserProfileResult`       | application  | none                                       | pure use-case output, reusable from GraphQL/queue consumers |
+| `MemberListItemDto`       | application  | none                                       | shaped for the query handler, not HTTP                      |
+| `UserProfileResponseDto`  | presentation | `@ApiProperty`                             | Swagger contract for `GET /users/me`                        |
+| `UserListItemResponseDto` | presentation | `@ApiProperty`                             | Swagger contract for the admin list item                    |
+| `ListMembersFilterDto`    | presentation | `class-validator` + `@ApiPropertyOptional` | validates + documents the incoming query string             |
 
 **Rules**: never let `@nestjs/swagger` or `class-validator` leak into an
 operation file, a port, or a module. In a leaf the presentation DTO lives in
@@ -585,6 +583,8 @@ port→adapter binding), and imports.
 
 ```typescript
 // libs/modules/src/users/users.module.ts
+// @Global() because the module exports a port that its contract/ publishes.
+@Global()
 @Module({
   imports: [UsersListenersModule],
   controllers: [UsersController],
@@ -593,8 +593,9 @@ port→adapter binding), and imports.
     // Query handlers registered with the global QueryBus by CqrsModule's explorer;
     // consumers dispatch via QueryBus, so they aren't exported for direct DI.
     GetUserProfileHandler,
-    ListUsersCursorHandler,
+    { provide: USER_DIRECTORY_PORT, useClass: UserDirectory },
   ],
+  exports: [USER_DIRECTORY_PORT],
 })
 export class UsersModule {}
 ```
@@ -654,17 +655,8 @@ export {
   GetUserProfileQuery,
   type UserProfileResult,
 } from './application/queries/get-user-profile';
-export {
-  ListUsersCursorQuery,
-  type ListUsersCursorResult,
-} from './application/queries/list-users-cursor';
-export type { UserListItemDto } from './application/dto/user-list-item.dto';
 
-export { ListUsersCursorFilterDto } from './presentation/dto/list-users-cursor-filter.dto';
-export {
-  UserListItemResponseDto,
-  UserProfileResponseDto,
-} from './presentation/dto/auth-response.dto';
+export { UserProfileResponseDto } from './presentation/dto/auth-response.dto';
 ```
 
 **Rules**: export only what a consumer genuinely needs — handlers, the entity

@@ -27,6 +27,9 @@ import { PERSONAL_ORGANIZATION_REPOSITORY } from './domain/ports/personal-organi
 import { PrismaPersonalOrganizationRepository } from './infrastructure/repositories/prisma-personal-organization.repository';
 import { EnsurePersonalOrganizationHandler } from './application/commands/ensure-personal-organization';
 import { ORGANIZATION_MEMBERSHIP_PORT } from './contract';
+import { MEMBER_REPOSITORY } from './domain/ports/member-repository.port';
+import { PrismaMemberRepository } from './infrastructure/repositories/prisma-member.repository';
+import { ListMembersHandler } from './application/queries/list-members';
 import { PrismaOrganizationMembershipRepository } from './infrastructure/repositories/prisma-organization-membership.repository';
 
 @Global()
@@ -46,7 +49,9 @@ import { PrismaOrganizationMembershipRepository } from './infrastructure/reposit
     { provide: ORGANIZATION_ROLE_REPOSITORY, useClass: PrismaOrganizationRoleRepository },
     { provide: TEAM_REPOSITORY, useClass: PrismaTeamRepository },
     { provide: INVITATION_REPOSITORY, useClass: PrismaInvitationRepository },
+    { provide: MEMBER_REPOSITORY, useClass: PrismaMemberRepository },
     GetCurrentOrganizationHandler,
+    ListMembersHandler,
     ListOrganizationRolesHandler,
     ListTeamsHandler,
     ListInvitationsHandler,

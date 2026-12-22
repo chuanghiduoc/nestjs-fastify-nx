@@ -263,7 +263,7 @@ GET /api/v1/users/me → UsersController.getProfile (BetterAuthGuard)
 
 GET /api/v1/admin/users → AdminUsersController.list (BetterAuthGuard + PermissionGuard)
   → PermissionGuard resolves `member:read` for (user, active organization) and 403s without it
-  → QueryBus.execute(ListUsersCursorQuery) → ListUsersCursorHandler (cursor-paginated)
+  → QueryBus.execute(ListMembersQuery) → ListMembersHandler (cursor-paginated)
 
 GET /api/v1/feature-flags (Authorization: Bearer sk_…) → FeatureFlagsController.list
   → ApiKeyGuard verifies the digest, stamps req.apiKey, BetterAuthGuard steps aside
@@ -650,7 +650,7 @@ flowchart TD
     OR["Outbox relay (tx)"] --> db
     CH["Command handlers (tx)"] --> db
     FW["findById / findByEmail<br/>read-your-writes"] --> db
-    FA["findAllCursor (admin list)"] --> dbRead
+    FA["findAllCursor (member list)"] --> dbRead
 
     classDef primary fill:#1e3a8a,stroke:#1e40af,color:#fff;
     classDef replica fill:#065f46,stroke:#047857,color:#fff;
@@ -670,9 +670,9 @@ flowchart TD
 
 ### What uses `dbRead` (replica, falls back to primary)
 
-| Consumer                             | Notes                                              |
-| ------------------------------------ | -------------------------------------------------- |
-| `PrismaUserRepository.findAllCursor` | Admin user-list — stale by a few ms is acceptable. |
+| Consumer                               | Notes                                          |
+| -------------------------------------- | ---------------------------------------------- |
+| `PrismaMemberRepository.findAllCursor` | Member list — stale by a few ms is acceptable. |
 
 ### Read-your-writes pattern
 

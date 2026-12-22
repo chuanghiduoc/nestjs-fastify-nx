@@ -12,6 +12,8 @@ export {
   ListOrganizationRolesQuery,
   type ListOrganizationRolesResult,
 } from './application/queries/list-organization-roles';
+export { ListMembersQuery, type ListMembersResult } from './application/queries/list-members';
+export type { MemberListItemDto } from './application/dto/member-list-item.dto';
 export { ListTeamsQuery, type ListTeamsResult } from './application/queries/list-teams';
 export {
   ListInvitationsQuery,
@@ -44,3 +46,4 @@ export {
   UpdateOrganizationRoleDto,
   UpdateTeamDto,
 } from './presentation/dto/organization-roles.dto';
+export { ListMembersFilterDto, UserListItemResponseDto } from './presentation/dto/members.dto';

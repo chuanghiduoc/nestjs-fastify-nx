@@ -21,11 +21,10 @@ export const TABLE_OWNERS = {
 
 export const TABLE_GRANTS = [
   {
-    accessor: 'modules/users',
-    model: 'Member',
+    accessor: 'modules/organizations',
+    model: 'User',
     access: 'read',
-    reason:
-      'ListUsersCursor scopes the member list to one organization and reads the membership role.',
+    reason: 'ListMembers joins the account to search by name or email and to sort by its creation.',
   },
   {
     accessor: 'infra/auth',

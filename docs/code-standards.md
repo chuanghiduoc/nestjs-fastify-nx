@@ -31,7 +31,7 @@ A context is a folder in `libs/modules/src/`. The rules come from external sourc
 
 ```typescript
 // DO: a composition controller imports context barrels and dispatches through the buses
-import { ListUsersCursorQuery } from '@nestjs-fastify-nx/modules/users';
+import { ListMembersQuery } from '@nestjs-fastify-nx/modules/organizations';
 
 // DO: a context imports the contract of another context along a declared edge
 import { organizationMemberAddedPayloadSchema } from '@nestjs-fastify-nx/modules/organizations/contract';
@@ -46,15 +46,16 @@ If lint rejects an import or a table access, change the design. Never relax the 
 
 - **Identity adapters read context tables.** `BetterAuthGuard`, `ApiKeyGuard` and `PostgresPbacAdapter` run on each request and resolve the caller. They hold no business rule. Each access has a grant.
 - **A trigger on `members` revokes API keys.** When the last member leaves, `members_owner_retained` cancels the pending invitations and revokes the API keys in the same transaction. With an event, a key stays valid until the relay delivers the event.
-- **`apps/scheduler` purges tables of many contexts.** Retention is an operations task. Each table has a grant.
+- **`organizations` reads `users` for the member list.** `PrismaMemberRepository` searches by name or email and sorts by the date of the account. A port cannot give one page from two sources. The access is `read`, and `prisma-member.repository.integration.spec.ts` covers the tenant scope.
 
 ### Known violations
 
 Do not copy these locations. Remove the row when you correct the code.
 
-| Location                                                | Rule | Correction                                    |
-| ------------------------------------------------------- | ---- | --------------------------------------------- |
-| `findAllCursor` in `modules/users` filters by `members` | 3    | Decide which context owns the list of members |
+| Location                                                                                                            | Rule | Correction                                                          |
+| ------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------- |
+| `CleanupTask.purgeInactiveUsers` in `apps/scheduler` decides which user to delete and deletes the row               | 6    | Move the rule to `modules/users`. The task keeps the schedule only  |
+| `StoredFileCleanupTask` and `UploadVerificationRecoveryTask` in `apps/scheduler` change the state of `stored_files` | 6    | Move the rule to `modules/upload`. The tasks keep the schedule only |
 
 ## Logging
 
@@ -111,15 +112,15 @@ application layer import `@nestjs/swagger`, and the layering is gone the moment 
 must stay callable from REST, GraphQL, or a queue consumer without dragging HTTP along.
 
 ```typescript
-// libs/modules/src/users/application/dto/user-list-item.dto.ts
+// libs/modules/src/organizations/application/dto/member-list-item.dto.ts
 // Pure TS. No @nestjs/swagger, no class-validator — nothing framework-shaped.
-export interface UserListItemDto {
+export interface MemberListItemDto {
   id: string;
   email: string;
   role: string;
 }
 
-// libs/modules/src/users/presentation/dto/auth-response.dto.ts
+// libs/modules/src/organizations/presentation/dto/members.dto.ts
 // Swagger decorators live under presentation/ — this DTO and the controller.
 export class UserListItemResponseDto {
   @ApiProperty()
@@ -145,7 +146,7 @@ projecting into a purpose-built DTO that simply never declares them — not by `
 ```typescript
 // libs/modules/src/users/index.ts
 export { UsersModule } from './users.module';
-export type { UserListItemDto } from './application/dto/user-list-item.dto';
+export { UserProfileResponseDto } from './presentation/dto/auth-response.dto';
 // Query class + result type — consumers dispatch via QueryBus, no handler injection.
 export {
   GetUserProfileQuery,

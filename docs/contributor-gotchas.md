@@ -13,7 +13,7 @@ Each entry states the trap, the mechanism, and what not to "fix".
   - **Platform axis** — `User.role` (`ADMIN`/`USER`), gated by `@Roles()` + `RolesGuard`. This is the _provider's own staff_, not the customer. Use it only for back-office surfaces that legitimately span tenants.
   - **Organization axis** — permissions resolved for `(user, activeOrganization)`, gated by `@RequirePermission()` + `PermissionGuard` (`@nestjs-fastify-nx/infra/authorization`). Every tenant-facing endpoint uses this one.
 
-  Putting `@Roles('ADMIN')` on a tenant endpoint is a bug in both directions: it locks out the organization owner (whose platform role is `USER`) **and** lets provider staff read another tenant's data. `GET /api/v1/admin/users` was exactly that before it moved to `member:read`; `users` has no RLS behind it, so the `memberships.some` join in `findAllCursor` is the only thing preventing a cross-tenant member listing — never drop it.
+  Putting `@Roles('ADMIN')` on a tenant endpoint is a bug in both directions: it locks out the organization owner (whose platform role is `USER`) **and** lets provider staff read another tenant's data. `GET /api/v1/admin/users` was exactly that before it moved to `member:read`; `users` has no RLS behind it, so the `memberships.some` join in `PrismaMemberRepository.findAllCursor` is the only thing preventing a cross-tenant member listing — never drop it.
 
   Permission names live in `PERMISSIONS` (`@nestjs-fastify-nx/shared`) and are persisted in `organization_roles.permission`, so renaming one is a data migration. Roles resolve as system roles ∪ tenant-defined custom roles; the engine sits behind `AuthorizationPort` and both adapters must pass the shared conformance suite.
 

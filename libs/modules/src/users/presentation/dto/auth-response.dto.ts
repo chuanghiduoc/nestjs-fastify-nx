@@ -43,30 +43,3 @@ export class UserProfileResponseDto {
   })
   updatedAt!: Date;
 }
-
-export class UserListItemResponseDto {
-  @ApiProperty({
-    description: 'User UUID v7 identifier.',
-    example: '019dd1a5-9235-70db-8d57-54ef901d8185',
-    format: 'uuid',
-  })
-  id!: string;
-
-  @ApiProperty({ example: 'user@example.com', format: 'email' })
-  email!: string;
-
-  @ApiProperty({ description: 'Display name.', example: 'Jane Doe' })
-  name!: string;
-
-  @ApiProperty({ description: 'Organization membership role.', example: 'member' })
-  role!: string;
-
-  @ApiProperty({ enum: UserStatus, example: UserStatus.ACTIVE })
-  status!: UserStatus;
-
-  @ApiProperty({ example: '2026-04-30T22:28:27.356Z', format: 'date-time' })
-  createdAt!: Date;
-
-  @ApiProperty({ example: '2026-04-30T22:28:27.356Z', format: 'date-time' })
-  updatedAt!: Date;
-}

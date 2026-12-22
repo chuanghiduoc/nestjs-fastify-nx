@@ -36,16 +36,16 @@ The lint rule runs in `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src
 Prisma delegate call, a relation key inside a query, or a raw-SQL table name when the accessor does
 not own the table and holds no grant. A `read` grant does not permit writes. Today the map declares these grants:
 
-| Accessor              | Table                                                                     | Access | Reason                                                        |
-| --------------------- | ------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
-| `modules/users`       | `members`                                                                 | read   | Scopes the member list to one organization                    |
-| `infra/auth`          | `api_keys`                                                                | write  | Resolves a presented key and stamps its last use              |
-| `infra/auth`          | `members`, `users`, `teams`, `team_members`                               | read   | Checks the account, the active membership and the active team |
-| `infra/authorization` | `members`, `organization_roles`                                           | read   | Resolves the permissions of a principal                       |
-| `apps/api`            | `outbox_events`                                                           | read   | Outbox lag metric                                             |
-| `apps/scheduler`      | `users`, `stored_files`, `outbox_events`                                  | write  | Retention purges and the orphan-file sweep                    |
-| `apps/scheduler`      | `sessions`, `verifications`, `invitations`, `notifications`, `audit_logs` | write  | Retention purges and audit partition maintenance              |
-| `apps/scheduler`      | `organizations`                                                           | read   | The orphan-file sweep finds files of deleted tenants          |
+| Accessor                | Table                                                                     | Access | Reason                                                        |
+| ----------------------- | ------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
+| `modules/organizations` | `users`                                                                   | read   | Searches and sorts the member list                            |
+| `infra/auth`            | `api_keys`                                                                | write  | Resolves a presented key and stamps its last use              |
+| `infra/auth`            | `members`, `users`, `teams`, `team_members`                               | read   | Checks the account, the active membership and the active team |
+| `infra/authorization`   | `members`, `organization_roles`                                           | read   | Resolves the permissions of a principal                       |
+| `apps/api`              | `outbox_events`                                                           | read   | Outbox lag metric                                             |
+| `apps/scheduler`        | `users`, `stored_files`, `outbox_events`                                  | write  | Retention purges and the orphan-file sweep                    |
+| `apps/scheduler`        | `sessions`, `verifications`, `invitations`, `notifications`, `audit_logs` | write  | Retention purges and audit partition maintenance              |
+| `apps/scheduler`        | `organizations`                                                           | read   | The orphan-file sweep finds files of deleted tenants          |
 
 A split must replace each grant with an event or an API call. Lint cannot see two more kinds of access,
 and a split must replace them too:

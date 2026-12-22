@@ -2,36 +2,40 @@ import { Inject } from '@nestjs/common';
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
 import {
-  USER_REPOSITORY_PORT,
-  type UserRepositoryPort,
-} from '../../domain/ports/user-repository.port';
-import type { UserStatus } from '../../domain/entities/user.entity';
-import type { UserListItemDto } from '../dto/user-list-item.dto';
+  decodeCursor,
+  lastCursorOf,
+  type DecodedCursor,
+  type UserStatusValue,
+} from '@nestjs-fastify-nx/shared';
+import {
+  MEMBER_REPOSITORY,
+  type MemberRepositoryPort,
+} from '../../domain/ports/member-repository.port';
+import type { MemberListItemDto } from '../dto/member-list-item.dto';
 
-export interface ListUsersCursorResult {
-  data: UserListItemDto[];
+export interface ListMembersResult {
+  data: MemberListItemDto[];
   hasMore: boolean;
   lastCursor: string | null;
 }
 
-export interface ListUsersCursorFilters {
+export interface ListMembersFilters {
   readonly startingAfter?: string;
   readonly role?: string;
-  readonly status?: UserStatus;
+  readonly status?: UserStatusValue;
   readonly search?: string;
 }
 
-export class ListUsersCursorQuery extends Query<ListUsersCursorResult> {
+export class ListMembersQuery extends Query<ListMembersResult> {
   readonly organizationId: string;
   readonly limit: number;
   readonly startingAfter?: string;
   readonly role?: string;
-  readonly status?: UserStatus;
+  readonly status?: UserStatusValue;
   readonly search?: string;
 
-  constructor(organizationId: string, limit: number, filters: ListUsersCursorFilters = {}) {
+  constructor(organizationId: string, limit: number, filters: ListMembersFilters = {}) {
     super();
     this.organizationId = organizationId;
     this.limit = limit;
@@ -42,15 +46,12 @@ export class ListUsersCursorQuery extends Query<ListUsersCursorResult> {
   }
 }
 
-@QueryHandler(ListUsersCursorQuery)
-export class ListUsersCursorHandler implements IQueryHandler<
-  ListUsersCursorQuery,
-  ListUsersCursorResult
-> {
-  constructor(@Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort) {}
+@QueryHandler(ListMembersQuery)
+export class ListMembersHandler implements IQueryHandler<ListMembersQuery, ListMembersResult> {
+  constructor(@Inject(MEMBER_REPOSITORY) private readonly members: MemberRepositoryPort) {}
 
-  async execute(query: ListUsersCursorQuery): Promise<ListUsersCursorResult> {
-    const { items, hasMore } = await this.users.findAllCursor({
+  async execute(query: ListMembersQuery): Promise<ListMembersResult> {
+    const { items, hasMore } = await this.members.findAllCursor({
       organizationId: query.organizationId,
       startingAfter: this.decodeStartingAfter(query.startingAfter),
       limit: query.limit,
@@ -59,14 +60,14 @@ export class ListUsersCursorHandler implements IQueryHandler<
       search: query.search,
     });
 
-    const data: UserListItemDto[] = items.map((user) => ({
-      id: user.id,
-      email: user.email.toString(),
-      name: user.name,
-      role: user.organizationRole ?? '',
-      status: user.status,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
+    const data: MemberListItemDto[] = items.map((member) => ({
+      id: member.id,
+      email: member.email,
+      name: member.name,
+      role: member.role,
+      status: member.status,
+      createdAt: member.createdAt,
+      updatedAt: member.updatedAt,
     }));
 
     return { data, hasMore, lastCursor: lastCursorOf(items) };
