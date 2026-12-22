@@ -4,7 +4,7 @@ import * as Sentry from '@sentry/nestjs';
 import { toNodeHandler } from 'better-auth/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
-import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, type ValidationErrorItemDto } from '@nestjs-fastify-nx/contracts';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { ensureRequestIds } from '../logging/request-id';
 import { flushBufferedReplyHeaders } from '../http/flush-reply-headers';
@@ -13,7 +13,11 @@ import { buildProblemDetails, sendProblem } from '../filters/problem-details.hel
 import { maskBetterAuthServerResponse } from '../filters/better-auth-response';
 import { RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS } from './auth-rate-limits';
 import type { AuthAttemptSettler } from './auth-rate-limits';
+import { findMemberListErrors } from './member-list-query';
+import { findMalformedIdErrors } from './organization-request-ids';
 
+const ORGANIZATION_ROUTES = '/api/auth/organization/';
+const MEMBER_LIST_ROUTE = `${ORGANIZATION_ROUTES}list-members`;
 const SAFE_METHODS = new Set(['GET', 'HEAD']);
 const UNKNOWN_OUTCOME_DETAIL =
   'The server did not finish in time and the request can still complete. Read the current state before you send it again.';
@@ -37,7 +41,7 @@ export function createBetterAuthRouteHandler(
   const { timeoutMs, logger, settleAuthAttempt } = options;
 
   return async (req, reply) => {
-    const refusal = refuseNulCharacter(req, reply);
+    const refusal = refuseInvalidInput(req, reply);
     if (refusal) {
       await refusal;
       return;
@@ -96,13 +100,23 @@ export function createBetterAuthRouteHandler(
   };
 }
 
-function refuseNulCharacter(req: FastifyRequest, reply: FastifyReply): FastifyReply | undefined {
-  const error = findNulCharacterError(req.query) ?? findNulCharacterError(req.body);
-  if (!error) return undefined;
+function findInputErrors({ url, query, body }: FastifyRequest): ValidationErrorItemDto[] {
+  const nulCharacterError = findNulCharacterError(query) ?? findNulCharacterError(body);
+  if (nulCharacterError) return [nulCharacterError];
+  if (!url.startsWith(ORGANIZATION_ROUTES)) return [];
+  const idErrors = [query, body].flatMap(findMalformedIdErrors);
+  return url.startsWith(MEMBER_LIST_ROUTE)
+    ? [...idErrors, ...findMemberListErrors(query)]
+    : idErrors;
+}
+
+function refuseInvalidInput(req: FastifyRequest, reply: FastifyReply): FastifyReply | undefined {
+  const errors = findInputErrors(req);
+  if (errors.length === 0) return undefined;
   return sendProblem(req, reply, {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     code: ERROR_CODES.VALIDATION_FAILED,
-    extra: { errors: [error] },
+    extra: { errors },
   });
 }
 
