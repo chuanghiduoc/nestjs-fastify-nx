@@ -207,6 +207,19 @@ describe('createWsAuthMiddleware', () => {
       );
     });
 
+    it('counts the addresses of one IPv6 network together', async () => {
+      const redis = makeRedis(1);
+      const middleware = createWsAuthMiddleware(makeAuth(VALID_SESSION), { redis });
+
+      for (const connRemoteAddress of ['2001:db8:12:34::1', '2001:db8:12:34:ffff::2']) {
+        const socket = makeSocket({ auth: { token: 'tok' }, connRemoteAddress });
+        await middleware(socket as unknown as Socket, vi.fn());
+      }
+
+      const keys = vi.mocked(redis.eval).mock.calls.map(([, , key]) => key);
+      expect(keys).toEqual(['ws:conn:2001:db8:12:34::/64', 'ws:conn:2001:db8:12:34::/64']);
+    });
+
     it('ignores a spoofed X-Forwarded-For when trustedProxies is empty (the default)', async () => {
       const auth = makeAuth(VALID_SESSION);
       const redis = makeRedis(1);

@@ -5,6 +5,7 @@ import proxyaddr from 'proxy-addr';
 import type { BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
 import { USER_STATUS } from '@nestjs-fastify-nx/shared';
 import type Redis from 'ioredis';
+import { clientNetworkKey } from '../common/auth-http/client-network';
 import { extractBearerToken } from '../common/http/bearer-token';
 
 const WS_CONN_KEY_PREFIX = 'ws:conn:';
@@ -179,7 +180,7 @@ async function holdConnectionLease(
   ip: string,
   maxConcurrentPerIp: number,
 ): Promise<boolean> {
-  const key = `${WS_CONN_KEY_PREFIX}${ip}`;
+  const key = `${WS_CONN_KEY_PREFIX}${clientNetworkKey(ip)}`;
   try {
     const count = Number(
       await redis.eval(
