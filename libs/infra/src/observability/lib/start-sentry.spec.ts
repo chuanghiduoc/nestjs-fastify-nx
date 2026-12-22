@@ -101,6 +101,16 @@ describe('startSentry', () => {
     expect(options?.release).toBe('2026.11.15');
   });
 
+  it('reads an empty SENTRY_RELEASE as unset', () => {
+    process.env['SENTRY_DSN'] = 'https://public@example.invalid/1';
+    process.env['OTEL_SERVICE_VERSION'] = '1.2.3';
+    process.env['SENTRY_RELEASE'] = '';
+
+    startSentry({ serviceName: 'worker', tracesSampleRateDefault: 0.1 });
+
+    expect(vi.mocked(Sentry.init).mock.calls[0]?.[0]?.release).toBe('1.2.3');
+  });
+
   it('reports fatal errors without writing their message or stack to stderr', async () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);

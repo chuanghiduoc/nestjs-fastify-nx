@@ -63,7 +63,7 @@ export function startSentry(options: StartSentryOptions): boolean {
   Sentry.init({
     dsn,
     environment: process.env['SENTRY_ENVIRONMENT'] ?? process.env['NODE_ENV'] ?? 'development',
-    release: process.env['SENTRY_RELEASE'] ?? process.env['OTEL_SERVICE_VERSION'],
+    release: process.env['SENTRY_RELEASE'] || process.env['OTEL_SERVICE_VERSION'],
     initialScope: { tags: { service: options.serviceName } },
     tracesSampleRate,
     profileSessionSampleRate: options.profiling ? Math.min(PRODUCTION_SAMPLE_RATE_CAP, cap) : 0,

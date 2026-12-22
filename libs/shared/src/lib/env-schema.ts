@@ -101,7 +101,7 @@ export function sentryEnvShape(tracesSampleRateDefault: number) {
     SENTRY_DSN: z.string().optional().default(''),
     SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(tracesSampleRateDefault),
     SENTRY_ENVIRONMENT: z.string().default('development'),
-    SENTRY_RELEASE: z.string().trim().min(1).optional(),
+    SENTRY_RELEASE: z.string().optional().default(''),
   };
 }
 
