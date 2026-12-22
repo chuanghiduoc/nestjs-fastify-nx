@@ -74,6 +74,46 @@ typedRuleTester().run('libs-groups/prisma-client-access', rule, {
       filename: MODULE_FILE,
     },
     {
+      name: 'a relation into a tenant table in a tenant scope',
+      code: repository(
+        'return this.database.runTenantScoped((client) => client.organization.findMany({ include: { featureFlags: true } }), { readOnly: true });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
+      name: 'a relation into a tenant table that the query does not select',
+      code: repository(
+        'return this.client.organization.findMany({ include: { featureFlags: false, _count: false } });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
+      name: 'a tenant table through a constant that holds the client of a tenant scope',
+      code: repository(
+        'return this.database.runTenantScoped((client) => { const scoped = client; const { featureFlag } = scoped; return Promise.all([featureFlag.findMany(), scoped.organization.findMany({ include: { featureFlags: true } })]); }, { readOnly: true });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
+      name: 'a relation into a table without row-level security',
+      code: repository('return this.client.organization.findMany({ include: { members: true } });'),
+      filename: MODULE_FILE,
+    },
+    {
+      name: 'a tenant table taken by destructuring from the client of a tenant scope',
+      code: repository(
+        'return this.database.runTenantScoped((client) => { const { featureFlag } = client; return featureFlag.findMany(); }, { readOnly: true });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
+      name: 'a tenant table taken in the parameter of a tenant scope',
+      code: repository(
+        'return this.database.runTenantScoped(({ featureFlag }) => featureFlag.findMany(), { readOnly: true });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
       name: 'a property with the name of a tenant table',
       code: repository("const scopes = { featureFlag: 'read' }; return scopes.featureFlag;"),
       filename: MODULE_FILE,
@@ -128,6 +168,90 @@ typedRuleTester().run('libs-groups/prisma-client-access', rule, {
       name: 'a tenant table in a transaction that names no tenant',
       code: repository(
         'return this.database.transaction((client) => client.featureFlag.findMany());',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through include',
+      code: repository(
+        'return this.client.organization.findMany({ include: { featureFlags: true } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through select',
+      code: repository(
+        'return this.client.organization.findMany({ select: { featureFlags: { select: { id: true } } } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through a filter',
+      code: repository(
+        'return this.client.organization.findMany({ where: { featureFlags: { some: {} } } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through a nested write',
+      code: repository(
+        "return this.client.organization.update({ where: { id: '1' }, data: { featureFlags: { deleteMany: {} } } });",
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through a count',
+      code: repository(
+        'return this.client.organization.findMany({ include: { _count: { select: { featureFlags: true } } } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through a count of every relation',
+      code: repository('return this.client.organization.findMany({ include: { _count: true } });'),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through an alias of a client without a tenant scope',
+      code: repository(
+        'const alias = this.client; return alias.organization.findMany({ include: { featureFlags: true } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table below another relation',
+      code: repository(
+        'return this.client.member.findMany({ include: { organization: { include: { featureFlags: true } } } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table kept in a constant',
+      code: repository(
+        'const withFlags = { featureFlags: true }; return this.client.organization.findMany({ include: withFlags });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a tenant table taken from the client by destructuring',
+      code: repository('const { featureFlag } = this.client; return featureFlag.findMany();'),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a tenant table taken in the parameter of a transaction that names no tenant',
+      code: repository(
+        'return this.database.transaction(({ featureFlag }) => featureFlag.findMany());',
       ),
       filename: MODULE_FILE,
       errors: unscoped,
