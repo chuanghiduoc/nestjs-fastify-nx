@@ -52,6 +52,25 @@ describe('Terms E2E', () => {
     expect(await read('/acceptances', staff)).toEqual([]);
   });
 
+  it('stores one outbox event with the actor for each change of a term', async () => {
+    const { id } = (await post('', staff, DRAFT).expect(201)).body;
+    await post(`/${id}/publish`, staff).expect(200);
+    await post(`/${id}/publish`, staff).expect(200);
+
+    const rows = await ctx.prisma.db.outboxEvent.findMany({
+      where: { aggregateId: id },
+      orderBy: { id: 'asc' },
+    });
+
+    expect(rows).toMatchObject([
+      { eventType: 'terms.created', organizationId: null },
+      { eventType: 'terms.published', organizationId: null },
+    ]);
+    for (const { payload } of rows) {
+      expect(payload).toMatchObject({ payload: { userId: staff.userId, version: DRAFT.version } });
+    }
+  });
+
   it('refuses an organization owner who is not platform staff', async () => {
     const { id } = (await post('', staff, DRAFT).expect(201)).body;
 

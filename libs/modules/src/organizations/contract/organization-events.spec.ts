@@ -3,10 +3,14 @@ import { generateId } from '@nestjs-fastify-nx/shared';
 import {
   organizationCreatedPayloadSchema,
   organizationDeletedPayloadSchema,
+  organizationInvitationCanceledPayloadSchema,
   organizationMemberAddedPayloadSchema,
   organizationMemberRemovedPayloadSchema,
   organizationMemberRoleUpdatedPayloadSchema,
   organizationRoleChangedPayloadSchema,
+  organizationTeamCreatedPayloadSchema,
+  organizationTeamDeletedPayloadSchema,
+  organizationTeamRenamedPayloadSchema,
 } from './index';
 
 describe('organization event payload schemas', () => {
@@ -52,6 +56,34 @@ describe('organization event payload schemas', () => {
       ).toBe(true);
     },
   );
+
+  it.each([
+    ['organizations.team_created', organizationTeamCreatedPayloadSchema],
+    ['organizations.team_deleted', organizationTeamDeletedPayloadSchema],
+  ])('%s accepts the team id and name its trigger emits', (_event, schema) => {
+    const teamId = generateId();
+    expect(schema.safeParse({ teamId, name: 'Platform' }).success).toBe(true);
+    expect(schema.safeParse({ teamId }).success).toBe(false);
+  });
+
+  it('organizations.team_renamed requires the previous and the new name', () => {
+    const teamId = generateId();
+    expect(
+      organizationTeamRenamedPayloadSchema.safeParse({ teamId, oldName: 'Platform', name: 'Core' })
+        .success,
+    ).toBe(true);
+    expect(organizationTeamRenamedPayloadSchema.safeParse({ teamId, name: 'Core' }).success).toBe(
+      false,
+    );
+  });
+
+  it('organizations.invitation_canceled accepts an invitation without a role', () => {
+    const payload = { invitationId: generateId(), email: 'invitee@example.com' };
+    expect(
+      organizationInvitationCanceledPayloadSchema.safeParse({ ...payload, role: null }).success,
+    ).toBe(true);
+    expect(organizationInvitationCanceledPayloadSchema.safeParse(payload).success).toBe(false);
+  });
 
   it('organizations.role_changed rejects a missing or unknown action', () => {
     expect(organizationRoleChangedPayloadSchema.safeParse({ role: 'auditor' }).success).toBe(false);

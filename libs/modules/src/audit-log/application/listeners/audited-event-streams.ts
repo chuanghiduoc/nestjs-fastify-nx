@@ -4,4 +4,6 @@ export const AUDITED_EVENT_STREAMS = {
   ORGANIZATIONS: 'organizations.*',
   FEATURE_FLAGS: 'feature_flags.*',
   API_KEYS: 'api_keys.*',
+  TERMS: 'terms.*',
+  FILES: 'files.*',
 } as const;
