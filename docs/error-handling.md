@@ -208,6 +208,11 @@ Verified by `global-exception-filter-redaction.spec.ts` and `graphql-error-forma
   (`class-validator`); ids use `@Param('id', new ParseUUIDPipe({ version: '7' }))`.
 - **Do not** add a check for a NUL character to a DTO. PostgreSQL cannot store one, so the global pipe
   and the `/api/auth/*` route refuse it with `422` in each body, query and path parameter.
+- **Do not** let a malformed id reach Better Auth. It does not validate the format, so PostgreSQL
+  refuses the value and the client gets `500`. `organization-request-ids.ts` declares the id fields of
+  `/api/auth/organization/*` and answers `422`. If a new version of Better Auth adds an id field,
+  `organization-id-validation.e2e-spec.ts` fails until you declare it. `member-list-query.ts` does the
+  same for the filter, the sort and the page of `list-members`.
 
 ## Other transports
 

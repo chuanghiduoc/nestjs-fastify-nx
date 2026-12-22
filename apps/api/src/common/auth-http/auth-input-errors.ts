@@ -1,0 +1,35 @@
+import type { z } from 'zod';
+import { validatorToCode, type ValidationErrorItemDto } from '@nestjs-fastify-nx/contracts';
+import { mapConstraintToI18nKey } from '@nestjs-fastify-nx/infra/i18n';
+import { appendPath } from '../pipes';
+
+export const RULES = {
+  isArray: 'isArray',
+  isDate: 'isDate',
+  isEnum: 'isEnum',
+  isObject: 'isObject',
+  isString: 'isString',
+  isUuid: 'isUuid',
+  min: 'min',
+} as const;
+
+const MESSAGES: Readonly<Record<string, string>> = {
+  isArray: 'must be a list',
+  isDate: 'must be an ISO 8601 date and time',
+  isEnum: 'must be one of the permitted values',
+  isObject: 'must be an object',
+  isString: 'must be a string',
+  isUuid: 'must be a UUID',
+  min: 'must be a whole number that is not negative',
+} satisfies Record<keyof typeof RULES, string>;
+
+export function findSchemaErrors(schema: z.ZodType, input: unknown): ValidationErrorItemDto[] {
+  const { error } = schema.safeParse(input);
+  return (error?.issues ?? []).map(({ path, message: rule }) => ({
+    path: path.map(String).reduce(appendPath, ''),
+    code: validatorToCode(rule),
+    message: MESSAGES[rule] ?? 'is not valid',
+    messageKey: mapConstraintToI18nKey(rule),
+    rule,
+  }));
+}
