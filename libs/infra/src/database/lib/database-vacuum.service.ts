@@ -19,6 +19,9 @@ export class DatabaseVacuumService {
         process.env['DB_PASSWORD_FILE'],
       ),
     });
+    client.on('error', (err: unknown) => {
+      this.logger.error({ err }, 'VACUUM connection failed');
+    });
     try {
       await client.connect();
       await client.query('SET statement_timeout = 0');
