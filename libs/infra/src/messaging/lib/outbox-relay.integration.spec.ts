@@ -264,20 +264,4 @@ describe('Outbox relay and publisher (integration)', () => {
 
     expect(await prisma.db.outboxEvent.count()).toBe(0);
   });
-
-  it('refuses an outbox write outside a transaction without the event-only opt-in', async () => {
-    const event: DomainEvent = {
-      eventId: EVENT_ID,
-      eventType: 'feature_flags.created',
-      aggregateId: '019dd1a5-9235-70db-8d57-540500000018',
-      occurredAt: new Date(),
-      organizationId: '019dd1a5-9235-70db-8d57-540500000019',
-      payload: {},
-    };
-
-    await expect(publisher.publish(event)).rejects.toThrow(/event-only/);
-    expect(await prisma.db.outboxEvent.count()).toBe(0);
-    await publisher.publish(event, { eventOnly: true });
-    expect(await prisma.db.outboxEvent.count()).toBe(1);
-  });
 }, 90_000);

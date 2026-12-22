@@ -31,10 +31,10 @@ Domain code publishes through the `EVENT_PUBLISHER_PORT` token (defined in
 `@nestjs-fastify-nx/core`). The implementation behind it is selected at
 bootstrap by `EVENT_PUBLISHER_DRIVER` (default `outbox`):
 
-| Driver      | Implementation    | Durability                     | Use when                           |
-| ----------- | ----------------- | ------------------------------ | ---------------------------------- |
-| `inprocess` | `EventBusService` | None (in-memory EventEmitter2) | Dev, single-pod, low-stakes events |
-| `outbox`    | `OutboxPublisher` | Postgres `outbox_events` table | Durable event-only writes          |
+| Driver      | Implementation    | Durability                     | Use when                    |
+| ----------- | ----------------- | ------------------------------ | --------------------------- |
+| `inprocess` | `EventBusService` | None (in-memory EventEmitter2) | Local development and tests |
+| `outbox`    | `OutboxPublisher` | Postgres `outbox_events` table | Production                  |
 
 Switching drivers changes where the event is delivered. For atomic aggregate + event commits, call
 the publisher from `PrismaService.transaction(...)`; its async transaction context automatically
@@ -50,7 +50,7 @@ Prisma transaction / database trigger
 
 OutboxRelayService (in scheduler app)
   ├── poll outbox_events WHERE processedAt IS NULL
-  ├── dispatch to @OnEvent listeners (which enqueue BullMQ jobs or call the integration target)
+  ├── dispatch to @OnEvent listeners (which write a row of their context or enqueue a BullMQ job)
   ├── mark processedAt = now()
   └── on failure: increment attempts, retry up to OUTBOX_MAX_ATTEMPTS, then park
 ```
@@ -68,7 +68,9 @@ Tunables (see `docs/environment.md`):
 
 A naive `EventEmitter` publish after `prisma.transaction` introduces a
 window where the DB commit succeeds but the publish fails (process crashes,
-Redis is down, listener throws). The outbox closes that window only when the event row is written
-by the same transaction as the aggregate change, so either both are durable or neither is.
-Outside `PrismaService.transaction(...)`, `OutboxPublisher.publish()` only guarantees that the event
-row itself is durable; it cannot make a separately committed aggregate write atomic retroactively.
+Redis is down, listener throws). The outbox closes that window, because the event row is written
+by the same transaction as the aggregate change: either both are durable or neither is.
+`OutboxPublisher` throws outside `PrismaService.transaction(...)`.
+
+The outbox is not a queue. For the difference, and for the choice between BullMQ, RabbitMQ and
+Kafka, read [What the outbox is for](../../../../docs/code-standards.md#what-the-outbox-is-for).
