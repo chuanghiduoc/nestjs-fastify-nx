@@ -334,6 +334,20 @@ export default defineConfig(
     },
   },
 
+  {
+    files: ['libs/modules/src/**/*.module.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Property[key.name="exports"] Identifier[name=/_REPOSITORY(_PORT)?$/]',
+          message:
+            'A repository is private to its context. Publish a port in contract/ or a domain event instead.',
+        },
+      ],
+    },
+  },
+
   // Leaf contexts are flat folders: the application layer is the operation files themselves, so
   // the framework-agnostic DTO rule keys on what a file IS (dto/controller/presentation) instead of
   // the folder it sits in. Engine contexts keep their presentation/ folder — their

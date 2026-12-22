@@ -46,7 +46,6 @@ export class UploadVerificationModule {
       module: UploadVerificationModule,
       imports: [DatabaseModule, StorageModule, ...options.imports],
       providers: [uploadLimitsProvider, storedFileRepositoryProvider, VerifyUploadHandler],
-      exports: [UPLOAD_LIMITS, STORED_FILE_REPOSITORY],
     };
   }
 }
