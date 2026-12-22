@@ -58,21 +58,23 @@ export class DlqMonitorTask implements OnApplicationShutdown {
     if (!this.leadership.isLeader() || this.running) return;
     this.running = true;
     try {
-      for (const { dlq } of this.pairs) {
-        try {
-          const counts = await dlq.getJobCounts('waiting', 'failed');
-          const total = (counts['waiting'] ?? 0) + (counts['failed'] ?? 0);
-          if (total >= this.threshold) {
-            this.logger.warn(
-              `DLQ "${dlq.name}" has ${total} job(s) (>= threshold ${this.threshold}); manual triage required`,
-            );
-          }
-        } catch (err) {
-          this.logger.error({ err, queue: dlq.name }, 'Failed to count DLQ');
-        }
-      }
+      for (const { dlq } of this.pairs) await this.warnAboveThreshold(dlq);
     } finally {
       this.running = false;
+    }
+  }
+
+  private async warnAboveThreshold(dlq: Queue): Promise<void> {
+    try {
+      const counts = await dlq.getJobCounts('waiting', 'failed');
+      const total = (counts['waiting'] ?? 0) + (counts['failed'] ?? 0);
+      if (total >= this.threshold) {
+        this.logger.warn(
+          `DLQ "${dlq.name}" has ${total} job(s) (>= threshold ${this.threshold}); manual triage required`,
+        );
+      }
+    } catch (err) {
+      this.logger.error({ err, queue: dlq.name }, 'Failed to count DLQ');
     }
   }
 

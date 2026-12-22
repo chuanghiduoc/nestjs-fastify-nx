@@ -45,9 +45,7 @@ export const SENSITIVE_REDACT_CENSOR = '[REDACTED]';
 /** Keep only the request path so query tokens, emails and search terms never enter telemetry. */
 export function sanitizeUrlForLogging(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  const query = value.indexOf('?');
-  const fragment = value.indexOf('#');
-  const cutAt = query === -1 ? fragment : fragment === -1 ? query : Math.min(query, fragment);
+  const cutAt = value.search(/[?#]/);
   return cutAt === -1 ? value : value.slice(0, cutAt);
 }
 
@@ -64,19 +62,18 @@ function safeErrorCode(error: unknown): string | undefined {
   return /^[A-Za-z0-9_.:-]{1,80}$/.test(rendered) ? rendered : undefined;
 }
 
+function safeErrorType(error: unknown): string {
+  if (error instanceof Error) return error.name || 'Error';
+  const name = error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
+  return typeof name === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(name) ? name : 'Error';
+}
+
 /**
  * Messages and stacks can contain DSNs, SQL values, tokens and response bodies. Record only the
  * class and a constrained machine code; call sites add safe operational context separately.
  */
 export function serializeErrorSafely(error: unknown): SafeSerializedError {
-  const candidateName =
-    error && typeof error === 'object' ? (error as { name?: unknown }).name : undefined;
-  const type =
-    error instanceof Error
-      ? error.name || 'Error'
-      : typeof candidateName === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(candidateName)
-        ? candidateName
-        : 'Error';
+  const type = safeErrorType(error);
   const code = safeErrorCode(error);
   return code ? { type, code } : { type };
 }
