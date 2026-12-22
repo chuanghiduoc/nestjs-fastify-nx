@@ -129,6 +129,14 @@ describe('Upload E2E', () => {
       expect(res.body.code).toBe('validation_failed');
     });
 
+    it('returns 404 when the owner in the key is not an id', async () => {
+      await request(ctx.app.getHttpServer())
+        .post('/api/v1/upload/confirm')
+        .set('Cookie', cookie)
+        .send({ key: 'uploads/not-an-id/file.png' })
+        .expect(404);
+    });
+
     it('returns 422 when key omits the uploads/ prefix', async () => {
       const res = await request(ctx.app.getHttpServer())
         .post('/api/v1/upload/confirm')

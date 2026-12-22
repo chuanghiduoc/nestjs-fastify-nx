@@ -310,7 +310,12 @@ function runMutationsInTransactions(auth: AuthInstance, runtime: AuthRuntime): A
       ...auth.api,
       acceptInvitation: wrap(auth.api.acceptInvitation, () => true),
       createInvitation: wrap(auth.api.createInvitation, () => true),
+      createOrganization: wrap(auth.api.createOrganization, () => true),
+      deleteOrganization: wrap(auth.api.deleteOrganization, () => true),
       deleteOrgRole: wrap(auth.api.deleteOrgRole, () => true),
+      leaveOrganization: wrap(auth.api.leaveOrganization, () => true),
+      removeMember: wrap(auth.api.removeMember, () => true),
+      removeTeam: wrap(auth.api.removeTeam, () => true),
       updateOrgRole: wrap(auth.api.updateOrgRole, () => true),
       deleteUser: wrap(
         auth.api.deleteUser,

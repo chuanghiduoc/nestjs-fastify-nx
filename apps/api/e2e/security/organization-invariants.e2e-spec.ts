@@ -76,6 +76,26 @@ describe('Organization invariants', () => {
     expect(organization).toBeNull();
   });
 
+  it('keeps an owner for the other members when two owners leave at the same time', async () => {
+    const first = await signUp(ctx, 'leaving-a');
+    const second = await signUp(ctx, 'leaving-b');
+    const colleague = await signUp(ctx, 'staying');
+    const organizationId = first.organizationId;
+    await join(ctx, first, second, SYSTEM_ROLES.OWNER);
+    await join(ctx, first, colleague, SYSTEM_ROLES.MEMBER);
+
+    const leave = (cookie: string) =>
+      request(ctx.app.getHttpServer())
+        .post('/api/auth/organization/leave')
+        .set('Cookie', cookie)
+        .send({ organizationId });
+    const answers = await Promise.all([leave(first.cookie), leave(second.cookie)]);
+
+    expect(answers.filter(({ status }) => status === 200)).toHaveLength(1);
+    expect(answers.filter(({ status }) => status >= 500)).toEqual([]);
+    expect(await ownerCount(ctx, organizationId)).toBe(1);
+  });
+
   it('keeps an owner when two owners step down at the same time', async () => {
     const first = await signUp(ctx, 'owner-a');
     const second = await signUp(ctx, 'owner-b');
