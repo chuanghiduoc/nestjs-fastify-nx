@@ -46,7 +46,13 @@ EOF
 
 sec::log "Dropped the './$NAME' and './$NAME/*' exports-map entries"
 
-LEFTOVERS="$(grep -rnE "@nestjs-fastify-nx/modules/${NAME}([/'\"\`]|\$)" apps libs --include='*.ts' --include='*.json' || true)"
+CONSTANT="$(tr 'a-z-' 'A-Z_' <<<"$NAME")"
+LEFTOVERS="$(
+  grep -rnE "@nestjs-fastify-nx/modules/${NAME}([/'\"\`]|\$)" apps libs --include='*.ts' --include='*.json' || true
+  grep -nHE "\b(RESOURCE_TYPES\.)?${CONSTANT}(_[A-Z]+)?\]?:" \
+    libs/shared/src/lib/permissions.ts libs/infra/src/authorization/lib/access-policy.ts || true
+  grep -nH "'modules/${NAME}'" tools/generators/src/eslint-rules/table-ownership.map.mjs || true
+)"
 if [[ -n "$LEFTOVERS" ]]; then
   sec::warn "Leftover references to clean up:"
   echo "$LEFTOVERS"

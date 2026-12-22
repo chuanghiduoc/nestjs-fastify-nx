@@ -70,6 +70,19 @@ The boundary rules apply to production code. They do not apply to `*.spec.ts`, `
 
 Read `docs/domain-module-anatomy.md` before you create, promote, or restructure a context. A new context starts as a flat leaf. Promote it to engine only when invariants or the listener count force it.
 
+### Create a module with the generator
+
+**Always create a context with `pnpm gen:module <name>`, and an orchestrator with `pnpm gen:composition <name>`.** Do not create the folder by hand, and do not copy another context. The generator writes the exports-map entry, the permissions and the scope of the resource, and guards each route with `@RequirePermission()`. A folder made by hand misses one of them.
+
+After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
+
+1. Add the Prisma model, and fold its SQL into `init`. A table with an `organizationId` column needs `ENABLE ROW LEVEL SECURITY` and a policy in the same file.
+2. Add the owner of the model to `TABLE_OWNERS` in `tools/generators/src/eslint-rules/table-ownership.map.mjs`.
+3. Import the module in `apps/api/src/app/app.module.ts` and in `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`.
+4. Replace the example fields and operations with the real ones. Give the permissions to the roles that need them.
+
+If the generated code breaks a rule, correct the template in `tools/generators/src/generators/module/`, not only the copy. Remove a context with `pnpm rm:module <name>`, and a composition project with `pnpm rm:project composition-<name>`.
+
 Rules that bite:
 
 - DTO naming is **always singular**: `<ctx>.dto.ts` (leaf) or `presentation/dto/<name>.dto.ts` (engine) is the presentation DTO. `class-validator` belongs only in DTO files; `@nestjs/swagger` only in presentation DTOs and controllers (`<ctx>.dto.ts` / `<ctx>.controller.ts` in a leaf, `presentation/**` in an engine) — operation files and ports stay framework-agnostic. Application result types are **pure TS**: in the operation files for a leaf, in `application/dto/` when several engine operations share them; a presentation DTO is never reused as an application type.

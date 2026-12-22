@@ -1,7 +1,12 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { loadPrismaSchema, parsePrismaSchema } from './prisma-schema.mjs';
-import { TABLE_GRANTS, TABLE_OWNERS } from './table-ownership.map.mjs';
+import {
+  assertTenantTablesAreProtected,
+  loadPrismaSchema,
+  loadTenantTables,
+  parsePrismaSchema,
+} from './prisma-schema.mjs';
+import { TABLE_GRANTS, TABLE_OWNERS, TABLES_WITHOUT_RLS } from './table-ownership.map.mjs';
 
 const WORKSPACE_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const ACCESSOR_ROOTS: Readonly<Record<string, string>> = {
@@ -75,6 +80,46 @@ describe('TABLE_GRANTS', () => {
   it('declares at most one grant per accessor and model', () => {
     const keys = TABLE_GRANTS.map((grant) => `${grant.accessor}:${grant.model}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('assertTenantTablesAreProtected', () => {
+  const models = parsePrismaSchema(`
+model Order {
+  id             String @id
+  organizationId String @db.Uuid
+  @@map("orders")
+}
+
+model Country {
+  id String @id
+}
+`);
+
+  it('accepts a tenant table with row-level security and a table without a tenant', () => {
+    expect(() => assertTenantTablesAreProtected(models, new Set(['orders']), {})).not.toThrow();
+  });
+
+  it('refuses a tenant table without row-level security', () => {
+    expect(() => assertTenantTablesAreProtected(models, new Set(), {})).toThrow(/"orders"/);
+  });
+
+  it('accepts a tenant table that states why it has no row-level security', () => {
+    expect(() =>
+      assertTenantTablesAreProtected(models, new Set(), { Order: 'A guard reads it first.' }),
+    ).not.toThrow();
+  });
+
+  it('refuses a reason for a table that has row-level security', () => {
+    expect(() =>
+      assertTenantTablesAreProtected(models, new Set(['orders']), { Order: 'Old reason.' }),
+    ).toThrow(/Order/);
+  });
+
+  it('covers every table of the workspace', () => {
+    expect(() =>
+      assertTenantTablesAreProtected(loadPrismaSchema(), loadTenantTables(), TABLES_WITHOUT_RLS),
+    ).not.toThrow();
   });
 });
 

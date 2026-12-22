@@ -1,11 +1,14 @@
 import { Controller, Get, Param, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ApiCommonErrors } from '@nestjs-fastify-nx/contracts';
+import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
+import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 
 @ApiTags('<%= fileName %>')
 @Controller('<%= fileName %>')
 export class <%= className %>Controller {
   @Get(':id')
+  @RequirePermission(PERMISSIONS.<%= constantName %>_READ)
   @HttpCode(HttpStatus.OK)
   @ApiCommonErrors({ validation: false, notFound: true })
   findOne(@Param('id', new ParseUUIDPipe({ version: '7' })) id: string): { id: string } {

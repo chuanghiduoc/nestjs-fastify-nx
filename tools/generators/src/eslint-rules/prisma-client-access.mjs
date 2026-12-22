@@ -8,16 +8,23 @@ import {
   rawSqlText,
   typesOf,
 } from './prisma-access.mjs';
-import { loadPrismaSchema, loadTenantTables } from './prisma-schema.mjs';
+import {
+  assertTenantTablesAreProtected,
+  loadPrismaSchema,
+  loadTenantTables,
+} from './prisma-schema.mjs';
+import { TABLES_WITHOUT_RLS } from './table-ownership.map.mjs';
 
 const RAW_CLIENTS = new Set(['db', 'dbRead']);
 const CLIENT_OWNER = 'infra/database';
 const LIBRARY_WITH_ITS_OWN_TRANSACTIONS = 'createBetterAuth';
 const TENANT_SCOPES = new Set(['runTenantScoped', 'withTenantContext']);
 
+const models = loadPrismaSchema();
 const tenantTables = loadTenantTables();
+assertTenantTablesAreProtected(models, tenantTables, TABLES_WITHOUT_RLS);
 const tenantTableByDelegate = new Map(
-  [...loadPrismaSchema()]
+  [...models]
     .filter(([, { table }]) => tenantTables.has(table))
     .map(([model, { table }]) => [delegateNameOf(model), table]),
 );

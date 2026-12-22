@@ -19,6 +19,16 @@ export const TABLE_OWNERS = {
   TermAcceptance: 'modules/terms',
 };
 
+export const TABLES_WITHOUT_RLS = {
+  Member: 'The guard reads the membership to find the organization of the caller.',
+  OrganizationRole: 'The permission check reads the custom roles before a tenant scope is open.',
+  Invitation: 'A user who is not a member yet reads and accepts the invitation.',
+  Team: 'Better Auth writes the teams with a client that opens no tenant scope.',
+  ApiKey: 'The guard finds the key by its hash before the organization is known.',
+  OutboxEvent:
+    'The api writes events without an organization and counts the backlog of all of them.',
+};
+
 const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.integration.spec.ts';
 const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
 const FILE_MAINTENANCE_SPEC =
@@ -28,7 +38,7 @@ export const TABLE_GRANTS = [
   {
     accessor: 'modules/organizations',
     model: 'User',
-    reason: 'ListMembers joins the account to search by name or email and to sort by its creation.',
+    reason: 'ListMembers joins the account to return it and to search by name, email or status.',
     test: 'libs/modules/src/organizations/infrastructure/repositories/prisma-member.repository.integration.spec.ts',
   },
   {

@@ -117,7 +117,8 @@ redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
 
 5. Purge genuinely unrecoverable jobs (data from a bad deploy) after confirming replay is safe:
    Bull Board → "Clean" → select "failed" state → confirm.
-6. Clear the dead letters you have triaged: Bull Board lists `<queue>.dlq` next to each queue; remove single jobs there, or use the queue's "Empty" action, which removes every waiting job. `DeadLetterQueueNotEmpty` resolves once `bullmq_dlq_depth` is back to zero. A dead letter never expires on its own, and the scheduler only drops one whose original job later completed, so an entry whose original you purged in step 5 or that BullMQ already removed stays until you clean it here.
+6. Do step 5 for a job before you clear its dead letter. The scheduler compares the two queues every five minutes, and it adds the dead letter again while the original job is in the `failed` state.
+   Clear the dead letters you have triaged: Bull Board lists `<queue>.dlq` next to each queue; remove single jobs there, or use the queue's "Empty" action, which removes every waiting job. `DeadLetterQueueNotEmpty` resolves once `bullmq_dlq_depth` is back to zero. A dead letter never expires on its own, and the scheduler only drops one whose original job later completed, so an entry whose original you purged in step 5 or that BullMQ already removed stays until you clean it here.
 
 **Entries that clear themselves:** the scheduler removes a DLQ entry when a later run of the same job succeeds.
 

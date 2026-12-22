@@ -55,11 +55,7 @@ function generateFolderModule(tree: Tree, moduleNames: ModuleNames, withCqrs: bo
     throw new Error(`Folder "${folderRoot}" already exists.`);
   }
 
-  registerPermissions(tree, {
-    constantName: moduleNames.constantName,
-    resourceType: moduleNames.fileName.replace(/-/g, '_'),
-    actions: permissionActionsFor(withCqrs),
-  });
+  registerModulePermissions(tree, moduleNames, permissionActionsFor(withCqrs));
 
   generateFiles(tree, path.join(import.meta.dirname, 'files'), folderRoot, {
     ...moduleNames,
@@ -85,6 +81,14 @@ function generateFolderModule(tree: Tree, moduleNames: ModuleNames, withCqrs: bo
   });
 }
 
+function registerModulePermissions(
+  tree: Tree,
+  { constantName, fileName }: ModuleNames,
+  actions: readonly PermissionAction[],
+): void {
+  registerPermissions(tree, { constantName, resourceType: fileName.replace(/-/g, '_'), actions });
+}
+
 function permissionActionsFor(withCqrs: boolean): readonly PermissionAction[] {
   return withCqrs ? ['read', 'create'] : ['read'];
 }
@@ -96,6 +100,8 @@ function generateCompositionModule(tree: Tree, moduleNames: ModuleNames): void {
   const projectName = `composition-${moduleNames.fileName}`;
   const offset = offsetFromRoot(projectRoot);
   const importPath = `@nestjs-fastify-nx/${projectName}`;
+
+  registerModulePermissions(tree, moduleNames, ['read']);
 
   addProjectConfiguration(tree, projectName, {
     root: projectRoot,
