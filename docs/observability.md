@@ -132,7 +132,7 @@ only for worker/scheduler, which have no `/metrics` endpoint. Key series:
 and `outbox_parked_events` describe one shared truth in Redis/Postgres that every API replica
 observes (the QueueEvents stream is a broadcast). Recording them on every replica would inflate
 counters by the replica count and set each gauge N times to the same value. `MetricsLeaderService`
-(Redis lease, `SET NX PX` + compare-and-extend) elects one collector leader; only the leader records
+(Redis lease, compare-and-set + compare-and-extend) elects one collector leader; only the leader records
 these series. Consequence for PromQL: because there is a single writer, aggregate normally —
 `sum by (queue, status) (rate(bullmq_jobs_total[5m]))` for counters,
 `max by (queue, state) (bullmq_queue_depth)` for the depth gauge. Per-replica series (`http_*`,
