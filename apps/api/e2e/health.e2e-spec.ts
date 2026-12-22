@@ -4,7 +4,7 @@ import { createTestApp, type TestAppContext } from './test-app';
 
 // ENABLE_METRICS is set to 'true' in vite.e2e.config.ts so AppModule's
 // module-level conditional import picks up MetricsModule. The /metrics route
-// is registered OUTSIDE the api/v1 prefix (see main.ts setGlobalPrefix exclude).
+// is registered OUTSIDE the api/v1 prefix (see configure-http-app.ts setGlobalPrefix exclude).
 describe('Health & Metrics E2E', () => {
   let ctx: TestAppContext;
 

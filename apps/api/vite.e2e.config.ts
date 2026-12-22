@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { E2E_ENVIRONMENT } from './e2e/e2e-environment';
 
 export default defineConfig({
   // Test-file resolution (include, globalSetup) is anchored to this dir so it works
@@ -10,7 +11,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['e2e/**/*.e2e-spec.ts'],
-    env: { ENABLE_METRICS: 'true' },
+    env: E2E_ENVIRONMENT,
     testTimeout: 120_000,
     hookTimeout: 120_000,
     fileParallelism: false,

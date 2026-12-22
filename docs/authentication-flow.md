@@ -63,7 +63,7 @@ resolves membership. `RolesGuard` applies provider-staff roles;
 queries after these checks. WebSocket authentication has a separate adapter in
 `apps/api/src/websocket/ws-auth.adapter.ts`.
 
-The auth HTTP bridge in `main.ts` owns the rate limits, timeout, header forwarding
+The auth HTTP bridge in `bootstrap/configure-http-app.ts` owns the rate limits, timeout, header forwarding
 and error normalization needed by its hijacked responses. Nest interceptors and
 guards must not be assumed to run on that path.
 

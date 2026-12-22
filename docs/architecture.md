@@ -557,7 +557,7 @@ Controllers wire the contract through three decorators from
   — emits `application/problem+json` Swagger responses for the selected codes.
 - `@ApiPaginatedResponse(ItemDto)` — composes `ListResponseDto` over the item
   schema via OpenAPI `allOf`.
-- `ProblemDetailsValidationPipe` (global, see `apps/api/src/main.ts`) — maps
+- `ProblemDetailsValidationPipe` (global, see `apps/api/src/bootstrap/configure-http-app.ts`) — maps
   `class-validator` failures to the flat `errors[]` shape.
 
 ## Eventing
