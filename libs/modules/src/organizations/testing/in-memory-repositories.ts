@@ -30,6 +30,8 @@ import type {
   OrganizationSummary,
 } from '../domain/ports/organization-repository.port';
 
+const MS_PER_DAY = 86_400_000;
+
 export class InMemoryMemberRepository implements MemberRepositoryPort {
   private readonly members = new Map<string, MemberRecord[]>();
 
@@ -196,6 +198,15 @@ export class InMemoryInvitationRepository implements InvitationRepositoryPort {
     if (!invitation || invitation.status !== 'pending') return false;
     this.invitations.set(id, { ...invitation, status: 'canceled' });
     return true;
+  }
+
+  deleteExpired(retentionDays: number, limit: number): Promise<number> {
+    const cutoff = Date.now() - retentionDays * MS_PER_DAY;
+    const expired = [...this.invitations.values()]
+      .filter((invitation) => invitation.expiresAt.getTime() < cutoff)
+      .slice(0, limit);
+    expired.forEach(({ id }) => this.invitations.delete(id));
+    return Promise.resolve(expired.length);
   }
 }
 

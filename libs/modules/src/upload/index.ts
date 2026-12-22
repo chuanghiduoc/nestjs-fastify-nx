@@ -1,4 +1,8 @@
-export { UploadModule, UploadVerificationModule } from './upload.module';
+export { UploadMaintenanceModule, UploadModule, UploadVerificationModule } from './upload.module';
+export { PurgeDeletedUploadsCommand } from './application/commands/purge-deleted-uploads';
+export { ReclaimOrphanedUploadsCommand } from './application/commands/reclaim-orphaned-uploads';
+export { ReclaimStaleUploadsCommand } from './application/commands/reclaim-stale-uploads';
+export { RecoverUploadVerificationsCommand } from './application/commands/recover-upload-verifications';
 export {
   VerifyUploadCommand,
   type VerifyUploadOutcome,
@@ -12,5 +16,4 @@ export {
   uploadVerificationRequestSchema,
   type UploadVerificationRequest,
 } from './application/ports/upload-verification.dispatcher';
-export { enqueueUploadVerification } from './infrastructure/dispatchers/bullmq-upload-verification.dispatcher';
 export { prepareMultipartUploads } from './presentation/multipart/prepare-multipart-upload';

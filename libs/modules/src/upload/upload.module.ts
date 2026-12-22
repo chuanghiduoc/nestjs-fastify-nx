@@ -16,6 +16,14 @@ import { BullMqUploadVerificationDispatcher } from './infrastructure/dispatchers
 import { UploadPublicationService } from './application/upload-publication.service';
 import { UploadFilesHandler } from './application/commands/upload-files';
 import { GetUploadHandler } from './application/queries/get-upload';
+import { PurgeDeletedUploadsHandler } from './application/commands/purge-deleted-uploads';
+import { ReclaimOrphanedUploadsHandler } from './application/commands/reclaim-orphaned-uploads';
+import { ReclaimStaleUploadsHandler } from './application/commands/reclaim-stale-uploads';
+import { RecoverUploadVerificationsHandler } from './application/commands/recover-upload-verifications';
+import { StoredFileReclaimerService } from './application/stored-file-reclaimer.service';
+import { UPLOAD_RETENTION, readUploadRetention } from './application/upload-retention';
+import { STORED_FILE_MAINTENANCE_REPOSITORY } from './domain/ports/stored-file-maintenance-repository.port';
+import { PrismaStoredFileMaintenanceRepository } from './infrastructure/repositories/prisma-stored-file-maintenance.repository';
 
 const uploadLimitsProvider: Provider = {
   provide: UPLOAD_LIMITS,
@@ -25,6 +33,11 @@ const uploadLimitsProvider: Provider = {
 const storedFileRepositoryProvider: Provider = {
   provide: STORED_FILE_REPOSITORY,
   useClass: PrismaStoredFileRepository,
+};
+
+const uploadVerificationDispatcherProvider: Provider = {
+  provide: UPLOAD_VERIFICATION_DISPATCHER,
+  useClass: BullMqUploadVerificationDispatcher,
 };
 
 export interface UploadVerificationModuleOptions {
@@ -56,11 +69,33 @@ export class UploadVerificationModule {
     StorageModule,
     BullModule.registerQueue({ name: QUEUE_NAMES.UPLOAD_VERIFICATION }),
   ],
+  providers: [
+    { provide: UPLOAD_RETENTION, useFactory: readUploadRetention },
+    {
+      provide: STORED_FILE_MAINTENANCE_REPOSITORY,
+      useClass: PrismaStoredFileMaintenanceRepository,
+    },
+    uploadVerificationDispatcherProvider,
+    StoredFileReclaimerService,
+    ReclaimStaleUploadsHandler,
+    ReclaimOrphanedUploadsHandler,
+    PurgeDeletedUploadsHandler,
+    RecoverUploadVerificationsHandler,
+  ],
+})
+export class UploadMaintenanceModule {}
+
+@Module({
+  imports: [
+    DatabaseModule,
+    StorageModule,
+    BullModule.registerQueue({ name: QUEUE_NAMES.UPLOAD_VERIFICATION }),
+  ],
   controllers: [UploadController],
   providers: [
     uploadLimitsProvider,
     storedFileRepositoryProvider,
-    { provide: UPLOAD_VERIFICATION_DISPATCHER, useClass: BullMqUploadVerificationDispatcher },
+    uploadVerificationDispatcherProvider,
     PresignUploadHandler,
     ConfirmUploadHandler,
     DeleteUploadHandler,

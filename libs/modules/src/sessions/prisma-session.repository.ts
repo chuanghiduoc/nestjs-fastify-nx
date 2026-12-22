@@ -52,4 +52,14 @@ export class PrismaSessionRepository implements SessionRepositoryPort {
       .session.deleteMany({ where: { userId, id: { not: keepSessionId } } });
     return count;
   }
+
+  deleteExpired(graceDays: number, limit: number): Promise<number> {
+    return this.prisma.writeTarget().$executeRaw`
+      DELETE FROM "sessions"
+       WHERE id IN (
+         SELECT id FROM "sessions"
+          WHERE "expiresAt" < NOW() - (${String(graceDays)} || ' days')::interval
+          LIMIT ${limit}
+       )`;
+  }
 }

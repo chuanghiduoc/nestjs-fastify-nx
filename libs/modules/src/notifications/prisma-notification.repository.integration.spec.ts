@@ -180,4 +180,34 @@ describe('PrismaNotificationRepository (integration)', () => {
     expect(await repository.markRead(ORG_ID, USER_ID, id, new Date())).toBe(false);
     expect(await repository.exists(ORG_ID, OTHER_USER_ID, id)).toBe(true);
   });
+
+  it('deletes only read notifications that are past the retention window', async () => {
+    const retentionMs = 90 * 86_400_000;
+    const old = new Date(Date.now() - retentionMs - 60_000);
+    const recent = new Date(Date.now() - retentionMs + 60_000);
+    const row = (id: string, createdAt: Date, readAt: Date | null) => ({
+      id,
+      organizationId: ORG_ID,
+      userId: USER_ID,
+      type: 't',
+      title: 't',
+      body: 'b',
+      createdAt,
+      readAt,
+    });
+    const oldUnread = '019dd1a5-9235-70db-8d57-540200000022';
+    const recentRead = '019dd1a5-9235-70db-8d57-540200000023';
+    await prisma.db.notification.createMany({
+      data: [
+        row('019dd1a5-9235-70db-8d57-540200000021', old, old),
+        row(oldUnread, old, null),
+        row(recentRead, recent, recent),
+      ],
+    });
+
+    expect(await repository.deleteReadOlderThan(90, 10)).toBe(1);
+
+    const remaining = await prisma.db.notification.findMany({ select: { id: true } });
+    expect(remaining.map(({ id }) => id).sort()).toEqual([oldUnread, recentRead]);
+  });
 }, 90_000);

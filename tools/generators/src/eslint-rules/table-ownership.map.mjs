@@ -76,58 +76,15 @@ export const TABLE_GRANTS = [
       'OutboxLagCollector reads the oldest pending row and counts parked rows for the outbox gauges.',
   },
   {
-    accessor: 'apps/scheduler',
+    accessor: 'modules/upload',
     model: 'User',
-    access: 'write',
-    reason:
-      'CleanupTask purges inactive users; StoredFileCleanupTask anti-joins users to find orphans.',
+    access: 'read',
+    reason: 'The orphan sweep anti-joins users to find files whose uploader no longer exists.',
   },
   {
-    accessor: 'apps/scheduler',
-    model: 'StoredFile',
-    access: 'write',
-    reason: 'StoredFileCleanupTask and UploadVerificationRecoveryTask scan and purge stored files.',
-  },
-  {
-    accessor: 'apps/scheduler',
+    accessor: 'modules/upload',
     model: 'Organization',
     access: 'read',
-    reason: 'StoredFileCleanupTask anti-joins organizations to find files of deleted tenants.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'OutboxEvent',
-    access: 'write',
-    reason: 'OutboxCleanupTask purges processed rows and parked rows.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Session',
-    access: 'write',
-    reason: 'SessionCleanupTask purges expired sessions through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Verification',
-    access: 'write',
-    reason: 'VerificationCleanupTask purges expired tokens through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Invitation',
-    access: 'write',
-    reason: 'InvitationCleanupTask purges expired invitations through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Notification',
-    access: 'write',
-    reason: 'NotificationCleanupTask purges old notifications through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'AuditLog',
-    access: 'write',
-    reason: 'CleanupTask creates and drops audit_logs partitions through SQL functions.',
+    reason: 'The orphan sweep anti-joins organizations to find files of deleted tenants.',
   },
 ];

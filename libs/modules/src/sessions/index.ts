@@ -1,4 +1,5 @@
-export { SessionsModule } from './sessions.module';
+export { SessionsModule, SessionsMaintenanceModule } from './sessions.module';
+export { PurgeExpiredSessionsCommand } from './purge-expired-sessions';
 
 export {
   ListMySessionsQuery,

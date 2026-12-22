@@ -71,4 +71,14 @@ export class PrismaInvitationRepository implements InvitationRepositoryPort {
     });
     return count > 0;
   }
+
+  deleteExpired(retentionDays: number, limit: number): Promise<number> {
+    return this.prisma.writeTarget().$executeRaw`
+      DELETE FROM "invitations"
+       WHERE id IN (
+         SELECT id FROM "invitations"
+          WHERE "expiresAt" < NOW() - (${String(retentionDays)} || ' days')::interval
+          LIMIT ${limit}
+       )`;
+  }
 }

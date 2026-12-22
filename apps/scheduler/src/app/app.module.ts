@@ -1,23 +1,30 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
-import { BullModule } from '@nestjs/bullmq';
-import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
 import { LoggerModule } from 'nestjs-pino';
 import { ScheduleModule } from '@nestjs/schedule';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
 import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
+import { AuthMaintenanceModule } from '@nestjs-fastify-nx/infra/auth';
 import { OutboxRelayModule } from '@nestjs-fastify-nx/infra/messaging';
 import {
   buildPinoLoggerConfig,
   LivenessProbeService,
 } from '@nestjs-fastify-nx/infra/observability';
-import { UsersListenersModule } from '@nestjs-fastify-nx/modules/users';
-import { AuditLogListenersModule } from '@nestjs-fastify-nx/modules/audit-log';
-import { NotificationsListenersModule } from '@nestjs-fastify-nx/modules/notifications';
+import { UsersListenersModule, UsersMaintenanceModule } from '@nestjs-fastify-nx/modules/users';
+import {
+  AuditLogListenersModule,
+  AuditLogMaintenanceModule,
+} from '@nestjs-fastify-nx/modules/audit-log';
+import {
+  NotificationsListenersModule,
+  NotificationsMaintenanceModule,
+} from '@nestjs-fastify-nx/modules/notifications';
+import { OrganizationsMaintenanceModule } from '@nestjs-fastify-nx/modules/organizations';
+import { SessionsMaintenanceModule } from '@nestjs-fastify-nx/modules/sessions';
+import { UploadMaintenanceModule } from '@nestjs-fastify-nx/modules/upload';
 import { validateSchedulerConfig } from '../config/env.validation';
-import { BatchedPurgeRunner } from './tasks/batched-purge.runner';
 import { CleanupTask } from './tasks/cleanup.task';
 import { DlqMonitorTask } from './tasks/dlq-monitor.task';
 import { HeartbeatTask } from './tasks/heartbeat.task';
@@ -42,7 +49,6 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     DatabaseModule,
     StorageModule,
     SchedulerLeadershipModule,
-    BullModule.registerQueue({ name: QUEUE_NAMES.UPLOAD_VERIFICATION }),
     OutboxRelayModule,
     // Listener-only slices live here so the outbox relay's republished
     // domain events reach @OnEvent handlers in the scheduler process. We
@@ -52,9 +58,15 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     UsersListenersModule,
     AuditLogListenersModule,
     NotificationsListenersModule,
+    UsersMaintenanceModule,
+    SessionsMaintenanceModule,
+    OrganizationsMaintenanceModule,
+    NotificationsMaintenanceModule,
+    AuditLogMaintenanceModule,
+    UploadMaintenanceModule,
+    AuthMaintenanceModule,
   ],
   providers: [
-    BatchedPurgeRunner,
     CleanupTask,
     DlqMonitorTask,
     HeartbeatTask,

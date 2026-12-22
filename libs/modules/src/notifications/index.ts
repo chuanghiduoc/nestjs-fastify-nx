@@ -1,4 +1,9 @@
-export { NotificationsModule, NotificationsListenersModule } from './notifications.module';
+export {
+  NotificationsModule,
+  NotificationsListenersModule,
+  NotificationsMaintenanceModule,
+} from './notifications.module';
+export { PurgeReadNotificationsCommand } from './purge-read-notifications';
 
 export { NOTIFICATION_TYPES } from './membership-notification.listener';
 export {

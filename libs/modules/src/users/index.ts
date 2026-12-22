@@ -1,5 +1,10 @@
 export { UsersModule } from './users.module';
 export { UsersListenersModule } from './users-listeners.module';
+export { UsersMaintenanceModule } from './users-maintenance.module';
+export {
+  PurgeInactiveUsersCommand,
+  type PurgeInactiveUsersResult,
+} from './application/commands/purge-inactive-users';
 
 export { UserRole, UserStatus } from './domain/entities/user.entity';
 

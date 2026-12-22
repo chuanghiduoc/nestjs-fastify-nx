@@ -6,6 +6,8 @@ import type {
   SessionRepositoryPort,
 } from './session-repository.port';
 
+const MS_PER_DAY = 86_400_000;
+
 export class InMemorySessionRepository implements SessionRepositoryPort {
   private readonly sessions = new Map<string, SessionRecord>();
 
@@ -39,6 +41,15 @@ export class InMemorySessionRepository implements SessionRepositoryPort {
       removed += 1;
     }
     return Promise.resolve(removed);
+  }
+
+  deleteExpired(graceDays: number, limit: number): Promise<number> {
+    const cutoff = Date.now() - graceDays * MS_PER_DAY;
+    const expired = [...this.sessions.values()]
+      .filter((session) => session.expiresAt.getTime() < cutoff)
+      .slice(0, limit);
+    expired.forEach(({ id }) => this.sessions.delete(id));
+    return Promise.resolve(expired.length);
   }
 
   size(): number {

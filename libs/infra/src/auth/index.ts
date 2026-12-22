@@ -3,6 +3,8 @@ export type { AuthMailDispatcher } from './lib/auth-emails';
 export type { AuthenticatedSession } from './lib/better-auth.types';
 export { BETTER_AUTH_INSTANCE } from './lib/better-auth-instance.token';
 export { BetterAuthModule } from './lib/better-auth.module';
+export { AuthMaintenanceModule } from './lib/auth-maintenance.module';
+export { VerificationRetentionService } from './lib/verification-retention.service';
 export type {
   AuthPolicies,
   AuthSessionPolicy,
