@@ -19,6 +19,8 @@ export function databaseEnvShape(applicationName: string) {
     DATABASE_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(10_000),
     DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(0).default(5_000),
     DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
+    DATABASE_TX_MAX_WAIT_MS: z.coerce.number().int().min(1).default(10_000),
+    DATABASE_TX_TIMEOUT_MS: z.coerce.number().int().min(1).default(30_000),
     DATABASE_APPLICATION_NAME: z.string().default(applicationName),
     DB_PASSWORD_FILE: z.string().trim().min(1).optional(),
     // Prisma query events above this duration are logged as `warn` (query template + duration
