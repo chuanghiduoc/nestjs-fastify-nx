@@ -7,6 +7,7 @@ import { redisFixedWindowCharge, redisFixedWindowPeek } from './redis-fixed-wind
 const KEY = 'budget:203.0.113.7';
 const MAX = 3;
 const WINDOW_MS = 60_000;
+const REMAINING_MS = 30_000;
 const SHORT_WINDOW_MS = 300;
 const BUDGET = { windowMs: WINDOW_MS, max: MAX };
 
@@ -64,13 +65,14 @@ describe('fixed-window admission (integration)', () => {
   });
 
   it('starts the window on the first charge and never extends it', async () => {
-    const budget = { windowMs: SHORT_WINDOW_MS, max: MAX };
-    await charged(budget);
-    await sleep(SHORT_WINDOW_MS / 2);
+    const first = await charged();
+    await redis.pexpire(KEY, REMAINING_MS);
 
-    const second = await charged(budget);
+    const second = await charged();
 
-    expect(second.ttlMs).toBeLessThanOrEqual(SHORT_WINDOW_MS / 2);
+    expect(first.ttlMs).toBeGreaterThan(REMAINING_MS);
+    expect(second.ttlMs).toBeGreaterThan(0);
+    expect(second.ttlMs).toBeLessThanOrEqual(REMAINING_MS);
   });
 
   it('admits again once the window has passed', async () => {

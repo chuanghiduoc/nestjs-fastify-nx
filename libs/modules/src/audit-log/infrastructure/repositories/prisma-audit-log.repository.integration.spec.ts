@@ -6,7 +6,7 @@ import { generateId } from '@nestjs-fastify-nx/shared';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
-  rlsRoleUrl,
+  apiRoleUrl,
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -108,7 +108,7 @@ describe('PrismaAuditLogRepository (integration)', () => {
 
     beforeAll(async () => {
       const adminUrl = process.env['DATABASE_URL'];
-      process.env['DATABASE_URL'] = rlsRoleUrl(database.url);
+      process.env['DATABASE_URL'] = apiRoleUrl(database.url);
       tenantPrisma = new PrismaService();
       process.env['DATABASE_URL'] = adminUrl;
       await tenantPrisma.onModuleInit();

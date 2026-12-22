@@ -45,7 +45,6 @@ import { EvaluateFeatureFlagsQuery } from '../../application/queries/evaluate-fe
 import { CreateFeatureFlagCommand } from '../../application/commands/create-feature-flag';
 import { UpdateFeatureFlagCommand } from '../../application/commands/update-feature-flag';
 import { DeleteFeatureFlagCommand } from '../../application/commands/delete-feature-flag';
-import type { EvaluatedFlagsDto, FeatureFlagDto } from '../../application/dto/feature-flag.dto';
 import {
   CreateFeatureFlagDto,
   EvaluatedFlagsResponseDto,
@@ -81,7 +80,7 @@ export class FeatureFlagsController {
     @CurrentUser() user: AuthenticatedSession | undefined,
     @CurrentApiKey() apiKey: AuthenticatedApiKey | undefined,
     @Query() filter: CursorPaginationDto,
-  ): Promise<ListResponseDto<FeatureFlagDto>> {
+  ): Promise<ListResponseDto<FeatureFlagResponseDto>> {
     const result = await this.queryBus.execute(
       new ListFeatureFlagsQuery(
         resolveOrganizationId(user, apiKey),
@@ -112,7 +111,7 @@ export class FeatureFlagsController {
   evaluate(
     @CurrentUser() user: AuthenticatedSession | undefined,
     @CurrentApiKey() apiKey: AuthenticatedApiKey | undefined,
-  ): Promise<EvaluatedFlagsDto> {
+  ): Promise<EvaluatedFlagsResponseDto> {
     return this.queryBus.execute(
       new EvaluateFeatureFlagsQuery(
         resolveOrganizationId(user, apiKey),
@@ -129,7 +128,7 @@ export class FeatureFlagsController {
   create(
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: CreateFeatureFlagDto,
-  ): Promise<FeatureFlagDto> {
+  ): Promise<FeatureFlagResponseDto> {
     return this.commandBus.execute(
       new CreateFeatureFlagCommand({
         organizationId: requireOrganizationId(user),
@@ -156,7 +155,7 @@ export class FeatureFlagsController {
     @CurrentUser() user: AuthenticatedSession,
     @Param('id', new ParseUUIDPipe({ version: '7' })) id: string,
     @Body() dto: UpdateFeatureFlagDto,
-  ): Promise<FeatureFlagDto> {
+  ): Promise<FeatureFlagResponseDto> {
     return this.commandBus.execute(
       new UpdateFeatureFlagCommand({
         organizationId: requireOrganizationId(user),

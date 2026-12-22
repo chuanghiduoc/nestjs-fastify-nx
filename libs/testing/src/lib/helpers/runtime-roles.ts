@@ -5,6 +5,8 @@ import { resolveWorkspaceRoot } from './deploy-test-migrations';
 const SCRIPT_TARGET = '/provision-runtime-roles.sh';
 const HOST_OF_THE_SCRIPT = 'postgres';
 const TEST_PASSWORD = 'runtime-role-test';
+const API_ROLE = 'api_user';
+const WORKER_ROLE = 'worker_user';
 const SCHEDULER_ROLE = 'scheduler_user';
 
 export function withRuntimeRoleScript(container: PostgreSqlContainer): PostgreSqlContainer {
@@ -23,9 +25,9 @@ export async function provisionRuntimeRoles(
       POSTGRES_ADMIN_USER: container.getUsername(),
       POSTGRES_ADMIN_PASSWORD: container.getPassword(),
       POSTGRES_DB: database,
-      API_DB_USER: 'api_user',
+      API_DB_USER: API_ROLE,
       API_DB_PASSWORD: TEST_PASSWORD,
-      WORKER_DB_USER: 'worker_user',
+      WORKER_DB_USER: WORKER_ROLE,
       WORKER_DB_PASSWORD: TEST_PASSWORD,
       SCHEDULER_DB_USER: SCHEDULER_ROLE,
       SCHEDULER_DB_PASSWORD: TEST_PASSWORD,
@@ -34,9 +36,21 @@ export async function provisionRuntimeRoles(
   if (exitCode !== 0) throw new Error(`provision-runtime-roles.sh failed: ${output}`);
 }
 
-export function schedulerRoleUrl(adminDatabaseUrl: string): string {
+function roleUrl(adminDatabaseUrl: string, role: string): string {
   const url = new URL(adminDatabaseUrl);
-  url.username = SCHEDULER_ROLE;
+  url.username = role;
   url.password = TEST_PASSWORD;
   return url.toString();
+}
+
+export function apiRoleUrl(adminDatabaseUrl: string): string {
+  return roleUrl(adminDatabaseUrl, API_ROLE);
+}
+
+export function workerRoleUrl(adminDatabaseUrl: string): string {
+  return roleUrl(adminDatabaseUrl, WORKER_ROLE);
+}
+
+export function schedulerRoleUrl(adminDatabaseUrl: string): string {
+  return roleUrl(adminDatabaseUrl, SCHEDULER_ROLE);
 }

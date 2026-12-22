@@ -330,6 +330,7 @@ model Notification {
 
   @@index([organizationId, userId, createdAt(sort: Desc), id(sort: Desc)], map: "notifications_org_user_createdAt_id_desc_idx")
   @@index([userId, readAt])
+  @@index([createdAt], map: "notifications_read_createdAt_idx", where: raw("\"readAt\" IS NOT NULL"))
   @@map("notifications")
 }
 

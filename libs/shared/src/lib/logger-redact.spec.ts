@@ -43,6 +43,12 @@ describe('logging sanitizers', () => {
     expect(rendered).not.toContain('a@example.com');
   });
 
+  it('scrubs the password of a connection string without a user name', () => {
+    expect(sanitizeSensitiveText('connect redis://:queue-pass@redis-queue:6380 failed')).toBe(
+      'connect redis://:[REDACTED]@redis-queue:6380 failed',
+    );
+  });
+
   it('redacts JSON-shaped secrets regardless of key casing and whitespace', () => {
     const rendered = sanitizeSensitiveText(
       '{"Password" : "hunter2", "token":"abc\\"def", "apiKey": "k1", "name": "x:y"}',

@@ -171,8 +171,8 @@ LIMIT 20;
 
 **Action:**
 
-1. If outbox rows show `"processedAt" IS NOT NULL` but audit rows are absent: the audit listener threw an error silently. Check for schema mismatch or a bug in the listener — redeploy after fix.
-2. If outbox rows show `"processedAt" IS NULL`: the relay is stuck — follow the **Outbox stuck** runbook section above.
+1. If outbox rows show `"processedAt" IS NOT NULL` but audit rows are absent: the audit listener did not run. It cannot fail silently, because it subscribes with `suppressErrors: false`, and an error keeps the row unprocessed. Check that `AuditLogListenersModule` is in `apps/scheduler/src/app/app.module.ts`, redeploy the scheduler, then replay the event with step 3.
+2. If outbox rows show `"processedAt" IS NULL` and a `"lastError"`: a listener failed. Correct the cause that `"lastError"` names, then replay the event with step 3. If `"lastError"` is empty, the relay is stuck — follow the **Outbox stuck** runbook section above.
 3. To replay a specific event, reset its `attempts` and `"processedAt"`:
 
 ```sql
@@ -188,6 +188,8 @@ SELECT inhrelid::regclass FROM pg_inherits
 WHERE inhparent = 'audit_logs'::regclass
 ORDER BY 1;
 ```
+
+If the partition of the current month is missing, for example after a restore, restart the scheduler. The leader creates the missing partitions at startup.
 
 ---
 
@@ -586,7 +588,7 @@ LIMIT 14;
 
 If `ENABLE_METRICS=true`, the `outbox_lag_seconds` gauge reflects the age of the oldest event still inside its retry budget in real time — alert when it trends upward after the relay is healthy. Parked rows are reported separately by `outbox_parked_events`.
 
-**Escalation:** If processed rows accumulate despite the purge running successfully (i.e. the cron completes but `count(*)` still climbs), the event volume exceeds `OUTBOX_PURGE_MAX_BATCHES × OUTBOX_PURGE_BATCH_SIZE`. Calculate the required cap:
+**Escalation:** If processed rows accumulate despite the purge running successfully (i.e. the cron completes but `count(*)` still climbs), the event volume exceeds `OUTBOX_PURGE_MAX_BATCHES × OUTBOX_PURGE_BATCH_SIZE`. The log then shows `Outbox purge reached its batch limit; rows may remain`. Calculate the required cap:
 
 ```text
 required_max_batches = ceil(daily_event_volume / OUTBOX_PURGE_BATCH_SIZE)

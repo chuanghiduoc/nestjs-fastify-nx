@@ -45,7 +45,7 @@ export class PrismaInvitationRepository implements InvitationRepositoryPort {
     if (email) where.email = email.toLowerCase();
     if (startingAfter) where.AND = [keysetAfter(startingAfter)];
 
-    const rows = await this.prisma.readTarget().invitation.findMany({
+    const rows = await this.prisma.writeTarget().invitation.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,

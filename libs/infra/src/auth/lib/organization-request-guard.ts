@@ -18,6 +18,10 @@ function asText(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+function asId(value: unknown): string | undefined {
+  return asText(value)?.toLowerCase();
+}
+
 function asList(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [value];
 }
@@ -34,12 +38,12 @@ export async function guardOrganizationRequest(
   request: OrganizationRequest,
 ): Promise<void> {
   const body = asBody(request.body);
-  const organizationId = asText(body['organizationId']) ?? request.activeOrganizationId;
+  const organizationId = asId(body['organizationId']) ?? request.activeOrganizationId;
   if (!organizationId) return;
 
   const actor = { organizationId, userId: request.userId };
   const roles = requestedRoles(body['role']);
-  const role = { name: asText(body['roleName']), id: asText(body['roleId']) };
+  const role = { name: asText(body['roleName']), id: asId(body['roleId']) };
   switch (request.path) {
     case '/organization/invite-member':
       await policy.assertCanInvite(actor, {

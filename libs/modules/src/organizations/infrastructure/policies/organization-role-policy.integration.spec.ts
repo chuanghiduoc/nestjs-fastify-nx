@@ -3,7 +3,7 @@ import type { I18nService } from 'nestjs-i18n';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
-  rlsRoleUrl,
+  apiRoleUrl,
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -83,7 +83,7 @@ describe('Better Auth organization role policy (integration)', () => {
     await admin.onModuleInit();
     cleaner = new DatabaseCleaner(admin.db);
 
-    process.env['DATABASE_URL'] = rlsRoleUrl(database.url);
+    process.env['DATABASE_URL'] = apiRoleUrl(database.url);
     tenant = new PrismaService();
     await tenant.onModuleInit();
     auth = createBetterAuth(
@@ -303,6 +303,32 @@ describe('Better Auth organization role policy (integration)', () => {
     it('cannot be deleted', async () => {
       await expect(deleteAuditor()).rejects.toMatchObject(roleInUse);
       expect(await admin.db.organizationRole.count({ where: { organizationId } })).toBe(1);
+    });
+
+    it('cannot be deleted by an id in capital letters', async () => {
+      const { id } = await admin.db.organizationRole.findFirstOrThrow({
+        where: { organizationId, role: 'auditor' },
+      });
+
+      await expect(
+        auth.api.deleteOrgRole({
+          headers: owner.headers,
+          body: { roleId: id.toUpperCase(), organizationId },
+        }),
+      ).rejects.toMatchObject(roleInUse);
+    });
+
+    it('does not block the deletion of another role that the request names', async () => {
+      const { id } = await admin.db.organizationRole.findFirstOrThrow({
+        where: { organizationId, role: 'auditor' },
+      });
+      await defineRole('unused', [PERMISSIONS.AUDIT_LOG_READ]);
+      const body = { roleName: 'unused', roleId: id, organizationId };
+
+      await auth.api.deleteOrgRole({ headers: owner.headers, body });
+
+      const remaining = await admin.db.organizationRole.findMany({ where: { organizationId } });
+      expect(remaining.map(({ role }) => role)).toEqual(['auditor']);
     });
 
     it('cannot be renamed', async () => {

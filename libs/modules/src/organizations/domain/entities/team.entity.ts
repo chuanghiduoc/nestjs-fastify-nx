@@ -1,5 +1,5 @@
 import { DomainException } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { generateId } from '@nestjs-fastify-nx/shared';
 
 const NAME_MIN_LENGTH = 1;
@@ -24,18 +24,16 @@ export interface CreateTeamInput {
 function normalizeName(name: string): string {
   const trimmed = name.trim();
   if (trimmed.length < NAME_MIN_LENGTH || trimmed.length > NAME_MAX_LENGTH) {
-    throw new DomainException({
-      kind: 'validation',
-      code: ERROR_CODES.VALIDATION_FAILED,
-      title: I18N_KEYS.common.unprocessable_entity,
-      violations: [
-        {
-          path: 'name',
-          code: 'invalid_length',
-          message: `name must be between ${NAME_MIN_LENGTH} and ${NAME_MAX_LENGTH} characters after trimming`,
-        },
-      ],
-    });
+    throw new DomainException(
+      fieldProblem({
+        kind: 'validation',
+        code: ERROR_CODES.VALIDATION_FAILED,
+        violationCode: 'invalid_length',
+        messageKey: I18N_KEYS.errors.organizations.invalid_team_name,
+        path: 'name',
+        message: `name must be between ${NAME_MIN_LENGTH} and ${NAME_MAX_LENGTH} characters after trimming`,
+      }),
+    );
   }
   return trimmed;
 }

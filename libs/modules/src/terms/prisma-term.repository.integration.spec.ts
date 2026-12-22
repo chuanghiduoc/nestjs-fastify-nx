@@ -1,13 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { isDomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
+import { generateId } from '@nestjs-fastify-nx/shared';
 import { Term, TERM_TYPE } from './term.entity';
 import { PrismaTermRepository } from './prisma-term.repository';
 
 const USER_ID = '019dd1a5-9235-70db-8d57-540300000001';
+const LOCK_WAIT_MS = 10_000;
 
 describe('PrismaTermRepository (integration)', () => {
   let database: TestDatabase;
@@ -37,6 +39,15 @@ describe('PrismaTermRepository (integration)', () => {
       data: { id: USER_ID, email: 'terms@test.com', name: 'Terms', updatedAt: new Date() },
     });
   });
+
+  async function countWaitingForLock(): Promise<number> {
+    const [row] = await prisma.db.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting
+        FROM pg_stat_activity
+       WHERE datname = current_database()
+         AND wait_event_type = 'Lock'`;
+    return row?.waiting ?? 0;
+  }
 
   it('publishes exactly once per version (compare-and-set)', async () => {
     const term = Term.create({
@@ -118,6 +129,29 @@ describe('PrismaTermRepository (integration)', () => {
     const acceptances = await repository.findAcceptances(USER_ID);
     expect(acceptances).toHaveLength(1);
     expect(acceptances[0].acceptedAt.toISOString()).toBe('2026-05-01T00:00:00.000Z');
+  });
+
+  it('accepts a term that a request at the same time has just accepted', async () => {
+    const term = Term.create({
+      id: generateId(),
+      type: TERM_TYPE.TERMS_OF_SERVICE,
+      version: 'v1',
+      content: 'body',
+    });
+    await repository.create(term);
+    const acceptance = { termId: term.id, userId: USER_ID, ipAddress: null };
+    const first = new Date('2026-05-01T00:00:00.000Z');
+
+    const { second } = await prisma.db.$transaction(async (tx) => {
+      await tx.termAcceptance.create({ data: { ...acceptance, acceptedAt: first } });
+      const outcome = repository.recordAcceptance({ ...acceptance, acceptedAt: new Date() });
+      const settled = Promise.allSettled([outcome]);
+      await vi.waitFor(async () => expect(await countWaitingForLock()).toBe(1), LOCK_WAIT_MS);
+      return { second: settled };
+    });
+
+    expect(await second).toMatchObject([{ status: 'fulfilled' }]);
+    expect(await repository.findAcceptances(USER_ID)).toMatchObject([{ acceptedAt: first }]);
   });
 
   it('lists only published terms', async () => {

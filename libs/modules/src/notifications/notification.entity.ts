@@ -44,10 +44,6 @@ export class Notification {
     return new Notification(raw);
   }
 
-  get isRead(): boolean {
-    return this.props.readAt !== null;
-  }
-
   get id(): string {
     return this.props.id;
   }

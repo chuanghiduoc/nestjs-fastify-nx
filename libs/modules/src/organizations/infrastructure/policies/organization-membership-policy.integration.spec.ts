@@ -3,7 +3,7 @@ import type { I18nService } from 'nestjs-i18n';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
-  rlsRoleUrl,
+  apiRoleUrl,
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -92,7 +92,7 @@ describe('Better Auth member role guard (integration)', () => {
     await admin.onModuleInit();
     cleaner = new DatabaseCleaner(admin.db);
 
-    process.env['DATABASE_URL'] = rlsRoleUrl(adminUrl);
+    process.env['DATABASE_URL'] = apiRoleUrl(adminUrl);
     tenant = new PrismaService();
     await tenant.onModuleInit();
     auth = createBetterAuth(tenant.db, { send: () => Promise.resolve() }, {} as I18nService, {
@@ -207,8 +207,8 @@ describe('Better Auth member role guard (integration)', () => {
       return outcomes;
     }
 
-    const leave = ({ headers }: { headers: Headers }) =>
-      auth.api.leaveOrganization({ headers, body: { organizationId } });
+    const leave = ({ headers }: { headers: Headers }, id = organizationId) =>
+      auth.api.leaveOrganization({ headers, body: { organizationId: id } });
     const remove = ({ headers }: { headers: Headers }, memberIdOrEmail: string) =>
       auth.api.removeMember({ headers, body: { organizationId, memberIdOrEmail } });
 
@@ -216,6 +216,13 @@ describe('Better Auth member role guard (integration)', () => {
       {
         departure: 'both leave',
         start: (second: { headers: Headers }) => [leave(owner), leave(second)],
+      },
+      {
+        departure: 'both leave, one with an id in capital letters,',
+        start: (second: { headers: Headers }) => [
+          leave(owner),
+          leave(second, organizationId.toUpperCase()),
+        ],
       },
       {
         departure: 'each removes the other',

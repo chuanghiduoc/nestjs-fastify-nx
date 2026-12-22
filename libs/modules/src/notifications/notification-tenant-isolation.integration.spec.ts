@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client } from 'pg';
 import { ClsService } from 'nestjs-cls';
-import { createMigratedTestDatabase, rlsRoleUrl } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, apiRoleUrl } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
@@ -63,7 +63,7 @@ describe('notifications tenant isolation (integration)', () => {
     admin = new Client({ connectionString: dbUrl });
     await admin.connect();
 
-    const url = rlsRoleUrl(dbUrl);
+    const url = apiRoleUrl(dbUrl);
     tenant = new Client({ connectionString: url });
     await tenant.connect();
   }, 120_000);
@@ -200,7 +200,7 @@ describe('notifications tenant isolation (integration)', () => {
 
     beforeAll(async () => {
       previousDatabaseUrl = process.env['DATABASE_URL'];
-      process.env['DATABASE_URL'] = rlsRoleUrl(database.url);
+      process.env['DATABASE_URL'] = apiRoleUrl(database.url);
 
       cls = new ClsService<RequestContextStore>(new AsyncLocalStorage());
       prisma = new PrismaService(cls);

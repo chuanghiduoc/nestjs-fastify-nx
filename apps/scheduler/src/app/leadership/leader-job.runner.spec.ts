@@ -1,7 +1,8 @@
+import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
-import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { LeaderJobRunner } from './leader-job.runner';
-import type { SchedulerLeaderService } from './scheduler-leader.service';
+import { SchedulerLeaderService } from './scheduler-leader.service';
 
 function setup() {
   const isLeader = vi.fn().mockReturnValue(true);
@@ -11,6 +12,34 @@ function setup() {
     { runAsSystem } as unknown as PrismaService,
   );
   return { runner, isLeader, runAsSystem };
+}
+
+function deferred() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+async function startScheduler(order: string[]) {
+  class Leadership {
+    isLeader = () => true;
+    onModuleDestroy = () => void order.push('lease released');
+  }
+  class Database {
+    runAsSystem = (work: () => Promise<unknown>) => work();
+    onApplicationShutdown = () => void order.push('database disconnected');
+  }
+  const scheduler = await Test.createTestingModule({
+    providers: [
+      { provide: SchedulerLeaderService, useClass: Leadership },
+      { provide: PrismaService, useClass: Database },
+      LeaderJobRunner,
+    ],
+  }).compile();
+  await scheduler.init();
+  return { scheduler, runner: scheduler.get(LeaderJobRunner) };
 }
 
 describe('LeaderJobRunner', () => {
@@ -67,5 +96,45 @@ describe('LeaderJobRunner', () => {
 
     expect(error).toHaveBeenCalledExactlyOnceWith({ err: failure }, 'Test job failed');
     expect(job).toHaveBeenCalledTimes(2);
+  });
+
+  it('finishes the running jobs before the lease and the database go away on shutdown', async () => {
+    const order: string[] = [];
+    const { scheduler, runner } = await startScheduler(order);
+    const gate = deferred();
+    const lateJob = vi.fn();
+    const running = runner.run('Test job', async () => {
+      await gate.promise;
+      order.push('job finished');
+    });
+
+    const closing = scheduler.close();
+    await vi.waitFor(() => expect(runner['stopping']).toBe(true));
+    await runner.run('Late job', lateJob);
+    gate.resolve();
+    await Promise.all([closing, running]);
+
+    expect(order).toEqual(['job finished', 'lease released', 'database disconnected']);
+    expect(lateJob).not.toHaveBeenCalled();
+  });
+
+  it('names a job that outlasts the shutdown deadline instead of waiting for the kill signal', async () => {
+    vi.useFakeTimers();
+    try {
+      const { runner } = setup();
+      const warn = vi.spyOn(runner['logger'], 'warn').mockImplementation(() => undefined);
+      void runner.run('Endless job', () => new Promise(() => undefined));
+
+      const draining = runner.onModuleDestroy();
+      await vi.advanceTimersByTimeAsync(20_000);
+      await draining;
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ jobs: ['Endless job'] }),
+        'Scheduled jobs still ran at the shutdown deadline',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

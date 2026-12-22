@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   S3Client,
@@ -67,7 +67,7 @@ function encodeCopySource(bucket: string, key: string): string {
 }
 
 @Injectable()
-export class S3StorageAdapter implements StoragePort, OnModuleInit, OnModuleDestroy {
+export class S3StorageAdapter implements StoragePort, OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(S3StorageAdapter.name);
   private readonly client: S3Client;
   private readonly presignClient: S3Client;
@@ -177,7 +177,7 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnModuleDest
   // The SDK keeps a keep-alive HTTP agent with pooled sockets; without an explicit destroy they
   // survive shutdown and hold the event loop open (visible as a hung container on SIGTERM and as
   // leaked handles between test suites).
-  onModuleDestroy(): void {
+  onApplicationShutdown(): void {
     this.client.destroy();
     // presignClient aliases client when no separate public endpoint is configured — destroying the
     // same client twice is not safe to assume, so only destroy a genuinely distinct instance.
@@ -238,6 +238,7 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnModuleDest
       );
       return { key, bucket, size: options.size };
     } catch (err) {
+      options.signal?.throwIfAborted();
       throw this.failure(FAILURES.upload, { key }, err);
     } finally {
       body.destroy();

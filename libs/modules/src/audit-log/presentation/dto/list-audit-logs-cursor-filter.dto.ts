@@ -1,12 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDate, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-import { CursorPaginationDto } from '@nestjs-fastify-nx/contracts';
+import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { CursorPaginationDto, IsStorableTime } from '@nestjs-fastify-nx/contracts';
 
 export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
   @ApiPropertyOptional({
-    description: 'Exact domain event name to filter by, e.g. `users.registered`.',
-    example: 'users.registered',
+    description: 'Exact domain event name to filter by, e.g. `organizations.member_added`.',
+    example: 'organizations.member_added',
   })
   @IsOptional()
   @IsString()
@@ -14,8 +14,8 @@ export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
   action?: string;
 
   @ApiPropertyOptional({
-    description: 'Exact resource label to filter by, e.g. `user` or `organization`.',
-    example: 'user',
+    description: 'Exact resource label to filter by, e.g. `organization` or `api_key`.',
+    example: 'organization',
   })
   @IsOptional()
   @IsString()
@@ -38,7 +38,7 @@ export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
   })
   @IsOptional()
   @Type(() => Date)
-  @IsDate()
+  @IsStorableTime()
   occurredFrom?: Date;
 
   @ApiPropertyOptional({
@@ -49,6 +49,6 @@ export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
   })
   @IsOptional()
   @Type(() => Date)
-  @IsDate()
+  @IsStorableTime()
   occurredUntil?: Date;
 }

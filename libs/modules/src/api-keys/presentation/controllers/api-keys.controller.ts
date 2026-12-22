@@ -38,7 +38,6 @@ import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { ListApiKeysQuery } from '../../application/queries/list-api-keys';
 import { CreateApiKeyCommand } from '../../application/commands/create-api-key';
 import { RevokeApiKeyCommand } from '../../application/commands/revoke-api-key';
-import type { ApiKeyDto, IssuedApiKeyDto } from '../../application/dto/api-key.dto';
 import {
   ApiKeyResponseDto,
   CreateApiKeyDto,
@@ -70,7 +69,7 @@ export class ApiKeysController {
   async list(
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListApiKeysFilterDto,
-  ): Promise<ListResponseDto<ApiKeyDto>> {
+  ): Promise<ListResponseDto<ApiKeyResponseDto>> {
     const result = await this.queryBus.execute(
       new ListApiKeysQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
@@ -103,7 +102,7 @@ export class ApiKeysController {
   create(
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: CreateApiKeyDto,
-  ): Promise<IssuedApiKeyDto> {
+  ): Promise<IssuedApiKeyResponseDto> {
     return this.commandBus.execute(
       new CreateApiKeyCommand({
         organizationId: requireOrganizationId(user),

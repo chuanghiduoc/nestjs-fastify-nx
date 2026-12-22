@@ -44,11 +44,12 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
   }
 
   async lockRole(organizationId: string, { id, name }: RoleReference): Promise<string | null> {
+    const idWithoutName = name === undefined ? id : undefined;
     const [target] = await this.prisma.$queryRaw<{ role: string }[]>`
       SELECT "role"
         FROM "organization_roles"
        WHERE "organizationId" = ${organizationId}::uuid
-         AND ("role" = ${name ?? null}::text OR "id"::text = ${id ?? null}::text)
+         AND ("role" = ${name ?? null}::text OR "id" = ${idWithoutName ?? null}::uuid)
          FOR UPDATE`;
     return target?.role ?? null;
   }

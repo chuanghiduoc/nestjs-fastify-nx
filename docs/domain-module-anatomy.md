@@ -168,25 +168,24 @@ the live example.
 ```typescript
 // libs/modules/src/users/domain/value-objects/email.vo.ts
 export class Email extends ValueObject<string> {
-  private static readonly REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   private constructor(value: string) {
     super(value);
   }
 
-  static create(raw: string): Email {
-    const normalized = raw.trim().toLowerCase();
-    if (!Email.REGEX.test(normalized)) throw new Error(`Invalid email: ${raw}`);
-    return new Email(normalized);
+  static fromPersistence(raw: string): Email {
+    return new Email(raw);
   }
 
-  static fromPersistence(raw: string): Email {
-    return new Email(raw); // already validated when first written
+  override toString(): string {
+    return this.value;
   }
 }
 ```
 
-`create()` validates untrusted input; `fromPersistence()` trusts a value
-already stored in the DB.
+`fromPersistence()` trusts a value already stored in the DB. `Email` has no `create()`,
+because Better Auth validates the address and writes the row. A concept that your own
+context writes needs a `create()` that validates the untrusted input and throws a
+`DomainException`.
 
 **Rules**: `ValueObject<T>.equals()` compares by value — `isDeepStrictEqual` from
 `node:util`, after checking the constructors match — not `===`. Keep VOs
@@ -444,7 +443,7 @@ export class PrismaUserRepository implements UserRepositoryPort {
 
 `this.prisma.writeTarget()` serves `findById` and every write — the
 primary client, or the ambient transaction when `prisma.transaction(...)` is
-open. `this.prisma.readTarget()` serves the `findAllCursor` lists — the replica when
+open. `this.prisma.readTarget()` serves the `findAllCursor` lists that tolerate lag — the replica when
 `DATABASE_REPLICA_URL` is set, falling back to the primary. Lint refuses a query
 through `prisma.db` / `prisma.dbRead`: those bypass the AsyncLocalStorage
 transaction and silently lose outbox atomicity. See
@@ -507,8 +506,9 @@ export class UsersController {
   constructor(private readonly queryBus: QueryBus) {}
 
   @Get('me')
+  @AnySignedInCaller()
   @ApiOkResponse({ type: UserProfileResponseDto, description: 'The current user profile.' })
-  @ApiCommonErrors({ auth: true, validation: false })
+  @ApiCommonErrors({ validation: false, notFound: true })
   getProfile(@CurrentUser() user: AuthenticatedSession): Promise<UserProfileResponseDto> {
     return this.queryBus.execute(new GetUserProfileQuery(user.userId));
   }
@@ -607,9 +607,9 @@ publishes. Never export a handler, they're found by the CQRS bus explorer purely
 because they're in `providers`.
 
 **The `*-listeners.module.ts` split** (`users-listeners.module.ts`) is an
-optional host-slimming slice, not a tier marker: only `users` and `audit-log`
-keep one, and a small context registers its listener class inline in the main
-module (`notifications`):
+optional host-slimming slice, not a tier marker. Each context with a listener has one:
+`users` and `audit-log` keep it in its own file, and `notifications` declares
+`NotificationsListenersModule` in `notifications.module.ts`:
 
 ```typescript
 // Listeners-only slice for hosts that should not load the HTTP controller
