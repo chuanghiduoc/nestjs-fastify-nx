@@ -39,7 +39,9 @@ jobs:
         run: |
           gh pr edit "$PR_URL" --add-label "needs-review,major-upgrade"
           gh pr comment "$PR_URL" --body \
-            ":warning: **Major version bump detected** (\`${{ steps.metadata.outputs.dependency-names }}\` → \`${{ steps.metadata.outputs.new-version }}\`). Auto-merge is disabled — please review breaking changes before merging."
+            ":warning: **Major version bump detected** (\`${DEPENDENCY_NAMES}\` → \`${NEW_VERSION}\`). Auto-merge is disabled — please review breaking changes before merging."
         env:
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

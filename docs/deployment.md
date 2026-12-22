@@ -122,12 +122,48 @@ reaches all three app env files.
 ./scripts/gen-env.sh --check    # list everything still missing, in one pass; also fails when a
                                # per-app file carries a credential that runtime must not hold
 
+./scripts/gen-env.sh --prod --force   # rebuild the per-app files, for example after a new key
+
 # Then replace the placeholders it cannot know: BETTER_AUTH_URL, FRONTEND_BASE_URL,
 # CORS_ORIGINS and MAIL_* must point at your real hosts before this is exposed.
 
 # Start infrastructure + apps
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
 ```
+
+`--force` does not change a secret that `.env` already has. It takes the credentials from `.env`,
+keeps your other values in each per-app file (hosts, extra keys, and the host and database of
+`DATABASE_URL`), and removes the credentials that the runtime must not hold. It copies each file to
+`<file>.bak-<timestamp>` first.
+
+### Rotate the generated secrets
+
+`./scripts/gen-env.sh --prod --rotate-secrets` replaces every generated secret in `.env` and in the
+per-app files. It asks for confirmation; add `--yes` in a script. All sessions end, and stored OAuth
+tokens can no longer be decrypted. If you use an external S3 provider, put its keys back afterwards,
+because the command writes new Garage keys.
+
+Postgres reads `POSTGRES_ADMIN_PASSWORD` only when it creates the volume. Set the new password in
+the database before you restart the stack, or `migration` and `db-grants` cannot connect:
+
+```bash
+./scripts/gen-env.sh --prod --rotate-secrets
+
+# Enter the new POSTGRES_ADMIN_PASSWORD from .env. Use your POSTGRES_ADMIN_USER and POSTGRES_DB.
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml \
+  exec postgres psql -U postgres -d nestjs_db -c '\password'
+
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
+
+# The old storage key still works until you delete it. Its ID is in the .env backup.
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml \
+  exec garage /garage key delete --yes <old STORAGE_ACCESS_KEY>
+```
+
+`db-grants` sets the new passwords of the three runtime roles. Delete the `.bak-*` files when the
+stack is healthy: they contain the old credentials.
+
+### Compose services
 
 The base `compose.yml` defines the infrastructure services (PostgreSQL, Redis,
 Garage) and healthcheck specs for worker/scheduler. The
@@ -238,6 +274,9 @@ but budget for it: the scanner alone measured 977 MiB idle, so lite plus scannin
 machine instead of adding the overlay: set `MALWARE_SCANNER_ENABLED=true` in `.env.api` and
 `.env.worker`, and `MALWARE_SCANNER_HOST`/`MALWARE_SCANNER_PORT` in `.env.worker`.
 
+The overlay limits the scanner to 3 GiB. clamd loads a second copy of the signatures while it
+reloads them, so its memory use goes to about 2 GiB for a short time after each signature update.
+
 The overlay sets clamd's `MaxScanTime` to 25 s, below the worker's `MALWARE_SCANNER_TIMEOUT_MS`
 (30 s by default), so that clamd reports a scan that ran out of time before the worker stops
 waiting. That report is what ends in a rejection once the job's attempts are spent; a connection
@@ -252,10 +291,11 @@ Swarm, attach `malware-scanner` to `app-net` when adding the overlay.
 ## Network Exposure & Port Binding
 
 The base `compose.yml` publishes host ports for Postgres, Redis, and Garage as a
-**dev convenience**. Short-form mappings (`5432:5432`) bind `0.0.0.0` _through
-Docker's own iptables chain, which bypasses `ufw`/`firewalld`_ — on a public-IP
-host they are internet-reachable even behind a "deny" rule. The
-`compose.prod.yml` overlay closes this:
+**dev convenience**, bound to `127.0.0.1`. Keep that prefix when you add a port:
+a mapping without an address (`5432:5432`) binds `0.0.0.0` _through Docker's own
+iptables chain, which bypasses `ufw`/`firewalld`_, so it is internet-reachable on
+a public-IP host even behind a "deny" rule. The `compose.prod.yml` overlay
+publishes only the api:
 
 | Service                                       | Host port in prod overlay                                     | Reachable by                                                                    |
 | --------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -276,6 +316,25 @@ the box. This image is deploy-agnostic — pick whichever fits, nothing else cha
 > Docker port publishing **bypasses `ufw`/`firewalld`** — a `0.0.0.0` bind is
 > internet-open even behind a host "deny" rule. Gate it with a cloud security
 > group or a `DOCKER-USER` iptables rule.
+
+### Swarm
+
+Deploy the stack through `docker compose config` and `swarmify-compose.mjs`. The manager needs the
+repository checkout and Node, but no `pnpm install`:
+
+```bash
+set -o pipefail
+docker compose -p app --env-file .env \
+  -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.swarm.yml \
+  config --format json \
+  | node scripts/security/swarmify-compose.mjs \
+  | docker stack deploy --with-registry-auth -c - app
+```
+
+Do not pass the compose files to `docker stack deploy -c` directly: it rejects `mem_limit`, `cpus`
+and the `${VAR:+...}` form. Use the stack name as the value of `-p`, because it becomes the prefix of
+the network and the volumes. The output of `config` contains every secret, so do not save it. The
+header of `compose.swarm.yml` describes the cluster setup and the node labels.
 
 > **Swarm note**: `compose.swarm.yml` publishes the api through the routing mesh
 > (`ports: !override` with `mode: ingress`) and strips the data-tier ports the
@@ -383,11 +442,15 @@ hand-edit `CHANGELOG.md` or bump `package.json` manually.
    - Builds the image into the runner's local daemon — nothing is published yet.
    - Gates on **Trivy** (HIGH/CRITICAL, fixable only). A failing scan stops here,
      so a vulnerable image is never pushed and never signed.
-   - Pushes to GHCR (`ghcr.io/<owner>/<repo>`) with SBOM + max-mode SLSA
-     provenance attestations.
+   - Pushes to GHCR (`ghcr.io/<owner>/<repo>`) by digest, without a tag, with SBOM +
+     max-mode SLSA provenance attestations.
    - Signs the pushed digest with **Cosign keyless** (Sigstore Fulcio) — identity
-     is the workflow ref, recorded in the public Rekor log.
-   - Runs **Semgrep** SAST (TS/Node/OWASP rule packs) as a separate job.
+     is the workflow ref, recorded in the public Rekor log — and verifies the signature.
+
+   When both images passed, the `publish-tags` job adds the version tags and `latest` to the
+   signed digests. If one image fails, no tag moves. Semgrep does not run here: it runs on each
+   pull request (`sast` in `ci.yml`).
+
 5. After publication succeeds, the tag workflow verifies the commit again and creates the GitHub
    Release from this version's changelog section. If the response is lost it checks the existing
    release before retrying.
@@ -433,6 +496,11 @@ Worker and scheduler use file-based liveness probes (`/tmp/worker-alive`, `/tmp/
 | `WORKER_REPLICAS`           | `1`     | Number of worker containers. BullMQ distributes jobs automatically across all replicas via atomic Redis locks.                |
 | `WORKER_EMAIL_CONCURRENCY`  | `5`     | Per-queue parallelism inside each worker replica for email jobs. Effective throughput = concurrency × replicas.               |
 | `WORKER_UPLOAD_CONCURRENCY` | `5`     | Per-queue parallelism inside each worker replica for upload-verification jobs.                                                |
+
+> **`API_REPLICAS` and the host port**: `docker compose up` also uses `API_REPLICAS`. The api
+> publishes one fixed host port (`API_PORT`), so with `API_REPLICAS` above `1` the second container
+> fails with `port is already allocated`. Use Swarm, or remove the published port and put a proxy
+> container on the compose network.
 
 Place any L7 reverse proxy in front of the api service that appends the connecting peer's address to `X-Forwarded-For` (or overwrites the header) and proxies WebSocket upgrades. Set `TRUST_PROXY_CIDRS` to the addresses those proxies connect from — the proxy's own address where it is fixed (e.g. `10.0.1.5`), a CIDR range only when nothing but proxies can connect from it — so Fastify and the WebSocket connection limiter resolve the client IP consistently. An address outside the list is treated as the client, so a proxy left out of it makes `req.ip` the proxy itself. An address inside the list has its `X-Forwarded-For` believed, so a range that clients can also connect from lets each of them choose its own `req.ip` and step around every IP-keyed limit. The metrics allowlist intentionally uses the raw TCP peer address because scrapers are expected to connect from the trusted internal network.
 

@@ -17,7 +17,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: tag-release
+  group: ${{ startsWith(github.event.head_commit.message, 'chore(release):') && 'tag-release' || format('tag-release-skipped-{0}', github.sha) }}
   cancel-in-progress: false
 
 permissions:

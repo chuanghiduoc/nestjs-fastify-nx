@@ -2,11 +2,19 @@
 # updates with rollback, and ingress routing for `api`. Layer on top of the
 # base + prod overlays:
 #
-#   docker stack deploy \
-#     -c docker/compose.yml \
-#     -c docker/compose.prod.yml \
-#     -c docker/compose.swarm.yml \
-#     --with-registry-auth app
+#   docker compose -p app --env-file .env \
+#     -f docker/compose.yml \
+#     -f docker/compose.prod.yml \
+#     -f docker/compose.swarm.yml \
+#     config --format json \
+#     | node scripts/security/swarmify-compose.mjs \
+#     | docker stack deploy --with-registry-auth -c - app
+#
+# Do not pass these files to `docker stack deploy -c` directly. Its parser
+# rejects `mem_limit`, `cpus` and `${VAR:+...}`. Compose resolves the files
+# and the script removes what Swarm does not accept. Run it with
+# `set -o pipefail`, and give `-p` the stack name: it prefixes the network and
+# the volumes. The output of `config` contains every secret, so do not save it.
 #
 # ─── Bootstrap (once per cluster) ────────────────────────────────────────────
 #
@@ -27,8 +35,8 @@
 #      docker node update --label-add role.worker=true    <node>
 #      docker node update --label-add role.scheduler=true <node>
 #
-# 4. Place `.env` on the manager only (mode 0600). It is read at
-#    `stack deploy` time and the resulting service spec is stored in the
+# 4. Place `.env` and the `.env.*` files on the manager only (mode 0600).
+#    They are read at deploy time and the resulting service spec is stored in the
 #    raft log (encrypted at rest on managers).
 #
 # ─── Cross-DC / cross-cloud (no shared VPC) ──────────────────────────────────
@@ -60,8 +68,7 @@
 # a release run the one-shots to completion from a manager node first — the
 # overlay is attachable — and deploy the stack only when both succeeded. Run
 # them from the new release's checkout, so the grants script is the new one;
-# `MIGRATION_IMAGE` is the new release's image, exported in the shell the way
-# `docker stack deploy` needs it. The env files are sourced rather than passed
+# `MIGRATION_IMAGE` is the new release's image, exported in the shell. The env files are sourced rather than passed
 # with `--env-file`, which keeps quote characters that Compose strips, so a
 # quoted password would otherwise reach Postgres with its quotes:
 #

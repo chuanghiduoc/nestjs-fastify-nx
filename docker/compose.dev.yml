@@ -67,7 +67,7 @@ services:
       # Comma-separated Redis hosts: label:host:port:dbIndex:password
       REDIS_HOSTS: cache:redis-cache:6379:0:${REDIS_CACHE_PASSWORD:-},queue:redis-queue:6380:0:${REDIS_QUEUE_PASSWORD:-}
     ports:
-      - '${REDIS_COMMANDER_PORT:-8081}:8081'
+      - '127.0.0.1:${REDIS_COMMANDER_PORT:-8081}:8081'
     depends_on:
       redis-cache:
         condition: service_healthy
@@ -84,8 +84,8 @@ services:
     environment:
       TZ: ${TZ:-UTC}
     ports:
-      - '${MAIL_PORT:-1025}:1025'
-      - '${MAILPIT_UI_PORT:-8025}:8025'
+      - '127.0.0.1:${MAIL_PORT:-1025}:1025'
+      - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
 
   api:
     build:
@@ -94,8 +94,8 @@ services:
       target: app-dev
     command: ['node', 'dist/apps/api/main.js']
     ports:
-      - '${API_PORT:-3000}:${PORT:-3000}'
-      - '${API_DEBUG_PORT:-9229}:9229'
+      - '127.0.0.1:${API_PORT:-3000}:${PORT:-3000}'
+      - '127.0.0.1:${API_DEBUG_PORT:-9229}:9229'
     env_file: ../.env
     environment:
       NODE_ENV: development
