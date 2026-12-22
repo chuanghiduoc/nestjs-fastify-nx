@@ -10,7 +10,6 @@ function config(): ConfigService<SchedulerEnvConfig, true> {
 
 function redisMock() {
   return {
-    set: vi.fn(),
     eval: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
@@ -28,24 +27,24 @@ describe('SchedulerLeaderService', () => {
 
   it('claims the prefixed scheduler lease key', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const service = new SchedulerLeaderService(config(), redis);
 
     await tick(service);
 
-    expect(redis.set).toHaveBeenCalledWith(
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
       'bull:scheduler:leader',
       expect.any(String),
-      'PX',
-      expect.any(Number),
-      'NX',
+      expect.any(String),
     );
     expect(service.isLeader()).toBe(true);
   });
 
   it('reports follower state while another replica holds the lease', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce(null as never);
+    vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
     const service = new SchedulerLeaderService(config(), redis);
 
     await tick(service);
@@ -55,7 +54,7 @@ describe('SchedulerLeaderService', () => {
 
   it('releases only its own lease on shutdown', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const service = new SchedulerLeaderService(config(), redis);
     await tick(service);

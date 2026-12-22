@@ -189,6 +189,8 @@ WHERE inhparent = 'audit_logs'::regclass
 ORDER BY 1;
 ```
 
+If the partition of the current month is missing, for example after a restore, restart the scheduler. The leader creates the missing partitions at startup.
+
 ---
 
 ## 4. Redis down
@@ -586,7 +588,7 @@ LIMIT 14;
 
 If `ENABLE_METRICS=true`, the `outbox_lag_seconds` gauge reflects the age of the oldest event still inside its retry budget in real time — alert when it trends upward after the relay is healthy. Parked rows are reported separately by `outbox_parked_events`.
 
-**Escalation:** If processed rows accumulate despite the purge running successfully (i.e. the cron completes but `count(*)` still climbs), the event volume exceeds `OUTBOX_PURGE_MAX_BATCHES × OUTBOX_PURGE_BATCH_SIZE`. Calculate the required cap:
+**Escalation:** If processed rows accumulate despite the purge running successfully (i.e. the cron completes but `count(*)` still climbs), the event volume exceeds `OUTBOX_PURGE_MAX_BATCHES × OUTBOX_PURGE_BATCH_SIZE`. The log then shows `Outbox purge reached its batch limit; rows may remain`. Calculate the required cap:
 
 ```text
 required_max_batches = ceil(daily_event_volume / OUTBOX_PURGE_BATCH_SIZE)

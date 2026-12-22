@@ -3,7 +3,7 @@
 #
 # Two modes:
 #   sign        signs images with Sigstore Fulcio (keyless OIDC). CI default.
-#   verify      verifies signature + attestations against expected identity.
+#   verify      verifies the image signature against the expected identity.
 #   attest-sbom emits an in-toto SBOM attestation (Syft format) per image.
 #
 # Local dev: keyless OIDC requires interactive browser auth — usually you run
@@ -18,14 +18,14 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo ""
   echo "Actions:"
   echo "  sign        Sign images with Sigstore Fulcio keyless OIDC (default: verify)"
-  echo "  verify      Verify signature + attestations"
+  echo "  verify      Verify the image signature"
   echo "  attest-sbom Attach SBOM attestation (requires SBOM_DIR)"
   echo ""
   echo "Env flags:"
-  echo "  COSIGN_VERSION    Override Cosign version (default: v2.4.1)"
+  echo "  COSIGN_VERSION    Override Cosign version (default: v3.1.5, pinned by digest)"
   echo "  IMAGE_NAMESPACE   Required — e.g. your-org/your-repo"
-  echo "  IMAGE_TAG         Tag to sign/verify (default: latest)"
-  echo "  COSIGN_IDENTITY   Required for verify — workflow ref URL"
+  echo "  IMAGE_TAG         Tag to sign/verify, without a leading v, e.g. 1.2.3 (default: latest)"
+  echo "  COSIGN_IDENTITY   Required for verify — release.yml URL + @refs/heads/main, or @refs/tags/v1.2.3 for a tag pushed by hand"
   echo "  SBOM_DIR          Required for attest-sbom — dir with .sbom.json files"
   exit 0
 fi
@@ -33,7 +33,7 @@ fi
 sec::source_env IMAGE_REGISTRY IMAGE_NAMESPACE IMAGE_TAG
 cd "$(sec::repo_root)"
 
-COSIGN_VERSION="${COSIGN_VERSION:-v2.4.1}"
+COSIGN_VERSION="${COSIGN_VERSION:-v3.1.5@sha256:191099139868a6cd02abae63f2919e0915dcaa7bcc22bda6fbd11fd0dd5599e7}"
 COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign:${COSIGN_VERSION}"
 
 PREFIX="${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:?IMAGE_NAMESPACE required}"
@@ -71,7 +71,7 @@ case "${ACTION}" in
     done
     ;;
   verify)
-    : "${COSIGN_IDENTITY:?COSIGN_IDENTITY required (e.g. https://github.com/<org>/<repo>/.github/workflows/release.yml@refs/tags/v1.2.3)}"
+    : "${COSIGN_IDENTITY:?COSIGN_IDENTITY required (e.g. https://github.com/<org>/<repo>/.github/workflows/release.yml@refs/heads/main)}"
     : "${COSIGN_OIDC_ISSUER:=https://token.actions.githubusercontent.com}"
     sec::log "Cosign verify (identity=${COSIGN_IDENTITY})"
     for app in "${APPS[@]}"; do

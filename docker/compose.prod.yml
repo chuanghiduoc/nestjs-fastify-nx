@@ -1,7 +1,7 @@
 # Production overlay — compose with the base `compose.yml` to deploy released
 # images:
 #
-#   docker compose -f docker/compose.yml -f docker/compose.prod.yml up -d
+#   docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
 #
 # APP_IMAGE / MIGRATION_IMAGE are mandatory immutable
 # registry digests. Runtime variables come from separate service-specific env files so API,
@@ -11,12 +11,10 @@
 # can pull and run from the registry alone.
 #
 # Note: the base compose.yml publishes postgres/redis/garage host ports for dev
-# convenience (short-form mappings bind 0.0.0.0 — reachable from the internet on
-# a host with a public IP). This prod overlay strips those bindings via
+# convenience, bound to 127.0.0.1. This prod overlay strips those bindings via
 # `ports: !override []` so the data tier is reachable only over the internal
 # compose network (apps connect by service name: postgres:5432, redis-cache:6379,
-# redis-queue:6380). Only the api port is published. Host firewall rules remain a
-# sensible defense-in-depth layer, but are no longer the sole protection.
+# redis-queue:6380). Only the api port is published.
 
 # x-anchors are reused across api/worker/scheduler so policy stays in one place.
 x-app-security: &app-security
@@ -367,7 +365,7 @@ services:
     deploy:
       replicas: ${SCHEDULER_REPLICAS:-1}
       update_config:
-        order: start-first
+        order: stop-first
         parallelism: 1
       placement:
         max_replicas_per_node: 1

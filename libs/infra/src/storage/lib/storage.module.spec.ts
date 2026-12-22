@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
+import { Global, Injectable, Module, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigModule, type ConfigService } from '@nestjs/config';
 import { LocalStorageAdapter } from './local-storage.adapter';
+import { S3StorageAdapter } from './s3-storage.adapter';
 import { StorageModule, resolveStorageDriver } from './storage.module';
 import { OBJECT_EXPIRY_PORT, STORAGE_PORT, type ObjectExpiryPort } from '@nestjs-fastify-nx/core';
 
@@ -45,5 +47,35 @@ describe('StorageModule', () => {
 
     await expect(expiry.deleteObjectsOlderThan('uploads', EPOCH)).resolves.toBe(0);
     await moduleRef.close();
+  });
+
+  it('keeps the s3 connection open until the last worker has drained', async () => {
+    const order: string[] = [];
+    @Injectable()
+    class Worker implements OnModuleDestroy {
+      onModuleDestroy(): void {
+        order.push('worker drained');
+      }
+    }
+    @Global()
+    @Module({ providers: [Worker] })
+    class WorkerModule {}
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ ignoreEnvFile: true, load: [() => ({ STORAGE_DRIVER: 's3' })] }),
+        StorageModule,
+        WorkerModule,
+      ],
+    }).compile();
+    const storage = moduleRef.get<S3StorageAdapter>(STORAGE_PORT);
+    vi.spyOn(storage['client'], 'destroy').mockImplementation(() => {
+      order.push('s3 closed');
+    });
+    vi.spyOn(storage, 'onModuleInit').mockResolvedValue(undefined);
+    await moduleRef.init();
+
+    await moduleRef.close();
+
+    expect(order).toEqual(['worker drained', 's3 closed']);
   });
 });

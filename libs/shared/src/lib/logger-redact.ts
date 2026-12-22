@@ -102,7 +102,7 @@ function redactAfterFirstSeparator(match: string): string {
 /** Defense in depth for third-party telemetry SDKs that accept only rendered strings. */
 export function sanitizeSensitiveText(value: string): string {
   return value
-    .replace(/:\/\/([^:/\s]+):([^@\s]+)@/g, '://$1:[REDACTED]@')
+    .replace(/:\/\/([^:/\s]*):([^@\s]+)@/g, '://$1:[REDACTED]@')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
     .replace(
       /([?&](?:access_token|refresh_token|session_token|token|code|secret|password|api[-_]?key|email)=)[^&#\s]*/gi,

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DatabaseVacuumService } from '@nestjs-fastify-nx/infra/database';
@@ -10,12 +10,27 @@ import { PurgeInactiveUsersCommand } from '@nestjs-fastify-nx/modules/users';
 import { LeaderJobRunner } from '../leadership/leader-job.runner';
 
 @Injectable()
-export class CleanupTask {
+export class CleanupTask implements OnApplicationBootstrap {
+  private partitionsEnsuredSinceStart = false;
+
   constructor(
     private readonly jobs: LeaderJobRunner,
     private readonly commands: CommandBus,
     private readonly database: DatabaseVacuumService,
   ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.ensureAuditLogPartitionsAfterStart();
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE, { timeZone: 'UTC' })
+  async ensureAuditLogPartitionsAfterStart(): Promise<void> {
+    if (this.partitionsEnsuredSinceStart) return;
+    await this.jobs.run('Audit partition ensure after start', async () => {
+      await this.commands.execute(new EnsureAuditLogPartitionsCommand());
+      this.partitionsEnsuredSinceStart = true;
+    });
+  }
 
   @Cron(CronExpression.EVERY_DAY_AT_2AM, { timeZone: 'UTC' })
   async purgeInactiveUsers(): Promise<void> {
@@ -36,7 +51,7 @@ export class CleanupTask {
     );
   }
 
-  @Cron('30 4 1 * *', { timeZone: 'UTC' }) // 1st of month 04:30 UTC — after partition ensure at 04:00; DROP is O(1) vs streaming DELETE
+  @Cron('30 4 * * *', { timeZone: 'UTC' }) // daily 04:30 UTC — after partition ensure at 04:00; DROP is O(1) vs streaming DELETE
   async purgeAuditLogPartitions(): Promise<void> {
     await this.jobs.run('Audit partition purge', () =>
       this.commands.execute(new PurgeAuditLogPartitionsCommand()),

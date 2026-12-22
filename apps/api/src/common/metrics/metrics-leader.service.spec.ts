@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const redisMock = {
-  set: vi.fn(),
   eval: vi.fn(),
   on: vi.fn(),
   off: vi.fn(),
@@ -57,22 +56,22 @@ describe('MetricsLeaderService', () => {
   });
 
   it('claims the prefixed collector-leader key', async () => {
-    redisMock.set.mockResolvedValueOnce('OK');
+    redisMock.eval.mockResolvedValueOnce(1);
 
     await tick(svc);
 
     expect(svc.isLeader()).toBe(true);
-    expect(redisMock.set).toHaveBeenCalledWith(
+    expect(redisMock.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
       'bull:metrics:collector-leader',
       expect.any(String),
-      'PX',
-      expect.any(Number),
-      'NX',
+      expect.any(String),
     );
   });
 
   it('reports follower state while another replica holds the lease', async () => {
-    redisMock.set.mockResolvedValueOnce(null);
+    redisMock.eval.mockResolvedValueOnce(0);
 
     await tick(svc);
 
@@ -80,7 +79,7 @@ describe('MetricsLeaderService', () => {
   });
 
   it('releases its own lease and disconnects on destroy', async () => {
-    redisMock.set.mockResolvedValueOnce('OK');
+    redisMock.eval.mockResolvedValueOnce(1);
     await tick(svc);
 
     redisMock.eval.mockResolvedValueOnce(1);
@@ -103,12 +102,12 @@ describe('MetricsLeaderService', () => {
       svc.onLeadershipLost(first);
       svc.onLeadershipLost(second);
 
-      redisMock.set.mockResolvedValueOnce('OK');
+      redisMock.eval.mockResolvedValueOnce(1);
       await tick(svc);
       expect(first).not.toHaveBeenCalled();
 
       redisMock.eval.mockResolvedValueOnce(0);
-      redisMock.set.mockResolvedValueOnce(null);
+      redisMock.eval.mockResolvedValueOnce(0);
       await tick(svc);
 
       expect(first).toHaveBeenCalledOnce();
@@ -122,10 +121,10 @@ describe('MetricsLeaderService', () => {
       });
       svc.onLeadershipLost(survivor);
 
-      redisMock.set.mockResolvedValueOnce('OK');
+      redisMock.eval.mockResolvedValueOnce(1);
       await tick(svc);
       redisMock.eval.mockResolvedValueOnce(0);
-      redisMock.set.mockResolvedValueOnce(null);
+      redisMock.eval.mockResolvedValueOnce(0);
       await tick(svc);
 
       expect(survivor).toHaveBeenCalledOnce();
