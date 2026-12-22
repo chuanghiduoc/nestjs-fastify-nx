@@ -479,6 +479,10 @@ each context, such as `users.*`. If an action you expected to be audited is miss
 that the producing aggregate publishes an event, and that a stream in
 `libs/modules/src/audit-log/application/listeners/audited-event-streams.ts` matches its name.
 
+`terms.*` rows have no organization, because a legal document belongs to the platform. Row security
+hides them from `GET /api/v1/audit-logs`, which shows one organization. Read them in the database
+with an operator role.
+
 ## Inspecting slow queries
 
 Requires `pg_stat_statements` to be loaded. For self-hosted Postgres, apply the

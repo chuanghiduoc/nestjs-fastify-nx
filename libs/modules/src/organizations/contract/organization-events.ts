@@ -36,3 +36,28 @@ export const organizationRoleChangedPayloadSchema = z.object({
   action: z.enum(['INSERT', 'UPDATE', 'DELETE']),
 });
 export type OrganizationRoleChangedPayload = z.infer<typeof organizationRoleChangedPayloadSchema>;
+
+const teamPayloadSchema = z.object({
+  teamId: z.uuid(),
+  name: z.string(),
+});
+
+export const organizationTeamCreatedPayloadSchema = teamPayloadSchema;
+export type OrganizationTeamCreatedPayload = z.infer<typeof organizationTeamCreatedPayloadSchema>;
+
+export const organizationTeamRenamedPayloadSchema = teamPayloadSchema.extend({
+  oldName: z.string(),
+});
+export type OrganizationTeamRenamedPayload = z.infer<typeof organizationTeamRenamedPayloadSchema>;
+
+export const organizationTeamDeletedPayloadSchema = teamPayloadSchema;
+export type OrganizationTeamDeletedPayload = z.infer<typeof organizationTeamDeletedPayloadSchema>;
+
+export const organizationInvitationCanceledPayloadSchema = z.object({
+  invitationId: z.uuid(),
+  email: z.string(),
+  role: z.string().nullable(),
+});
+export type OrganizationInvitationCanceledPayload = z.infer<
+  typeof organizationInvitationCanceledPayloadSchema
+>;

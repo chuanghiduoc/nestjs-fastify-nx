@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
+import { MessagingModule } from '@nestjs-fastify-nx/infra/messaging';
 import { TERM_REPOSITORY } from './term-repository.port';
 import { PrismaTermRepository } from './prisma-term.repository';
 import { ListPublishedTermsHandler } from './list-published-terms';
@@ -12,7 +13,7 @@ import { AcceptTermHandler } from './accept-term';
 import { TermsController } from './terms.controller';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, MessagingModule],
   controllers: [TermsController],
   providers: [
     { provide: TERM_REPOSITORY, useClass: PrismaTermRepository },

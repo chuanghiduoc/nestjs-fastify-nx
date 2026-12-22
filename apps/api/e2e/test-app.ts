@@ -172,6 +172,7 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
   process.env['AUTH_SESSION_RATE_LIMIT_WINDOW_MS'] = '60000';
   // 64 KB body limit — small enough for the >bodyLimit 413 test to fire cheaply.
   process.env['HTTP_BODY_LIMIT_BYTES'] = String(64 * 1024);
+  process.env['EVENT_PUBLISHER_DRIVER'] = 'outbox';
   process.env['MALWARE_SCANNER_ENABLED'] = 'false';
   process.env['UPLOAD_MAX_FILE_BYTES'] = String(5 * 1024 * 1024); // 5 MB for test
 

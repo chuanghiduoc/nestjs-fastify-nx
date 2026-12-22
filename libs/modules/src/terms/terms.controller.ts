@@ -123,9 +123,13 @@ export class TermsController {
   })
   @ApiCreatedResponse({ type: TermResponseDto, description: 'Version created.' })
   @ApiCommonErrors({ validation: true, conflict: true, payloadTooLarge: true })
-  create(@Body() dto: CreateTermDto): Promise<TermResponseDto> {
+  create(
+    @CurrentUser() user: AuthenticatedSession,
+    @Body() dto: CreateTermDto,
+  ): Promise<TermResponseDto> {
     return this.commandBus.execute(
       new CreateTermCommand({
+        userId: user.userId,
         type: dto.type,
         version: dto.version,
         content: dto.content,
@@ -145,8 +149,11 @@ export class TermsController {
   @ApiParam({ name: 'id', format: 'uuid', description: 'Term id (UUID v7).' })
   @ApiOkResponse({ type: TermResponseDto, description: 'Version published.' })
   @ApiCommonErrors({ notFound: true })
-  publish(@Param('id', new ParseUUIDPipe({ version: '7' })) id: string): Promise<TermResponseDto> {
-    return this.commandBus.execute(new PublishTermCommand(id));
+  publish(
+    @CurrentUser() user: AuthenticatedSession,
+    @Param('id', new ParseUUIDPipe({ version: '7' })) id: string,
+  ): Promise<TermResponseDto> {
+    return this.commandBus.execute(new PublishTermCommand(user.userId, id));
   }
 
   @Post(':id/accept')
