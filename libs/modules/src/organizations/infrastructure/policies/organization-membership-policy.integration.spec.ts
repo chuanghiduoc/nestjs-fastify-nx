@@ -9,31 +9,26 @@ import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { SYSTEM_ROLES, serializePermissionStatements } from '@nestjs-fastify-nx/shared';
-import { createBetterAuth, type BetterAuthInstance } from './better-auth.config';
-import { MEMBER_ROLE_NOT_DEFINED_MESSAGE } from './member-role-guard';
-import {
-  OWNERSHIP_NOT_TRANSFERRED_MESSAGE,
-  assertOwnershipTransferred,
-  releaseMemberships,
-} from './organization-ownership';
+import type { OrganizationPolicy } from '@nestjs-fastify-nx/infra/auth';
+import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
+import { createOrganizationPolicy } from './create-organization-policy';
 
 const PASSWORD = 'correct-horse-battery-staple';
 const ANALYST_ROLE = 'analyst';
 const INVITEE_EMAIL = 'invitee@roles.test';
 
 const ownershipRejection = {
-  statusCode: 409,
-  body: {
-    code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
-    message: OWNERSHIP_NOT_TRANSFERRED_MESSAGE,
-  },
+  kind: 'conflict',
+  code: ERROR_CODES.ORGANIZATION_OWNER_REQUIRED,
+  message:
+    'Transfer ownership of every organization that still has other members before deleting this account',
 };
 
 const undefinedRoleRejection = {
   statusCode: 404,
   body: {
     code: ERROR_CODES.ORGANIZATION_ROLE_NOT_FOUND,
-    message: MEMBER_ROLE_NOT_DEFINED_MESSAGE,
+    message: 'A role in this membership is no longer defined in the organization',
   },
 };
 
@@ -43,6 +38,7 @@ describe('Better Auth member role guard (integration)', () => {
   let tenant: PrismaService;
   let cleaner: DatabaseCleaner;
   let auth: BetterAuthInstance;
+  let policy: OrganizationPolicy;
 
   async function signUp(email: string): Promise<{ userId: string; headers: Headers }> {
     const { headers, response } = await auth.api.signUpEmail({
@@ -100,8 +96,10 @@ describe('Better Auth member role guard (integration)', () => {
     tenant = new PrismaService();
     await tenant.onModuleInit();
     auth = createBetterAuth(tenant.db, { send: () => Promise.resolve() }, {} as I18nService, {
-      resolveOrganizationId: createPersonalOrganization,
+      session: { resolveOrganizationId: createPersonalOrganization },
+      organization: createOrganizationPolicy,
     });
+    policy = createOrganizationPolicy(tenant.db);
   }, 120_000);
 
   afterAll(async () => {
@@ -190,7 +188,7 @@ describe('Better Auth member role guard (integration)', () => {
         data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.ADMIN },
       });
 
-      await expect(assertOwnershipTransferred(tenant.db, owner.userId)).rejects.toMatchObject(
+      await expect(policy.assertCanDeleteAccount(owner.userId)).rejects.toMatchObject(
         ownershipRejection,
       );
     });
@@ -205,7 +203,7 @@ describe('Better Auth member role guard (integration)', () => {
         },
       });
 
-      await expect(assertOwnershipTransferred(tenant.db, owner.userId)).resolves.toBeUndefined();
+      await expect(policy.assertCanDeleteAccount(owner.userId)).resolves.toBeUndefined();
     });
 
     it('keeps every membership when releasing them would leave members without an owner', async () => {
@@ -215,14 +213,14 @@ describe('Better Auth member role guard (integration)', () => {
       });
       const memberships = await admin.db.member.count({ where: { userId: owner.userId } });
 
-      await expect(releaseMemberships(tenant.db, owner.userId)).rejects.toMatchObject(
+      await expect(policy.releaseMemberships(owner.userId)).rejects.toMatchObject(
         ownershipRejection,
       );
       expect(await admin.db.member.count({ where: { userId: owner.userId } })).toBe(memberships);
     });
 
     it('releases the memberships of an account that strands nobody', async () => {
-      await releaseMemberships(tenant.db, owner.userId);
+      await policy.releaseMemberships(owner.userId);
 
       expect(await admin.db.member.count({ where: { userId: owner.userId } })).toBe(0);
     });
@@ -230,10 +228,8 @@ describe('Better Auth member role guard (integration)', () => {
     it('allows it for the only member of an organization and for a member who owns nothing', async () => {
       const colleague = await signUp('colleague@roles.test');
 
-      await expect(assertOwnershipTransferred(tenant.db, owner.userId)).resolves.toBeUndefined();
-      await expect(
-        assertOwnershipTransferred(tenant.db, colleague.userId),
-      ).resolves.toBeUndefined();
+      await expect(policy.assertCanDeleteAccount(owner.userId)).resolves.toBeUndefined();
+      await expect(policy.assertCanDeleteAccount(colleague.userId)).resolves.toBeUndefined();
     });
   });
 });

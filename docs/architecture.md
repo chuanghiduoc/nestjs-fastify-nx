@@ -136,7 +136,8 @@ the examples.
 **Infra group** — `libs/infra/src/<folder>/` is the adapter counterpart: one Nx
 project (`infra`, tag `scope:infra`) and one workspace package whose `exports`
 map resolves `@nestjs-fastify-nx/infra/<folder>` to that folder's `index.ts`
-(plus `@nestjs-fastify-nx/infra/authorization/testing`). The eight folders are
+(plus `@nestjs-fastify-nx/infra/auth/testing` and
+`@nestjs-fastify-nx/infra/authorization/testing`). The eight folders are
 `auth`, `authorization`, `database`, `i18n`, `messaging`, `observability`,
 `redis`, `storage`. Sibling folders may import only along the documented DAG —
 `auth → database, i18n`, `authorization → auth, database`, `messaging →

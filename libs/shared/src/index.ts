@@ -92,6 +92,7 @@ export {
   isSystemRole,
   resourceTypeOf,
   groupPermissionsByResource,
+  parseMemberRoles,
   parsePermissionStatements,
   serializePermissionStatements,
   type ParsedPermissionStatements,

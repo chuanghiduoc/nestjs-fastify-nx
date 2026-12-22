@@ -2,7 +2,16 @@ export type { BetterAuthInstance, AuthMailDispatcher } from './lib/better-auth.c
 export type { AuthenticatedSession } from './lib/better-auth.types';
 export { BETTER_AUTH_INSTANCE } from './lib/better-auth-instance.token';
 export { BetterAuthModule } from './lib/better-auth.module';
-export type { AuthSessionPolicy } from './lib/auth-session-policy';
+export type {
+  AuthPolicies,
+  AuthSessionPolicy,
+  InvitationRequest,
+  OrganizationActor,
+  OrganizationPolicy,
+  OrganizationPolicyFactory,
+  OrganizationRoleReference,
+} from './lib/auth-policies';
+export { grantsOfCustomRole, grantsOfSystemRole } from './lib/organization-access-control';
 export { BetterAuthGuard } from './lib/better-auth.guard';
 export { RolesGuard } from './lib/roles.guard';
 export { Roles } from './lib/roles.decorator';

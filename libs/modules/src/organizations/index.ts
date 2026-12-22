@@ -1,5 +1,6 @@
 export { OrganizationsModule } from './organizations.module';
 export { EnsurePersonalOrganizationCommand } from './application/commands/ensure-personal-organization';
+export { createOrganizationPolicy } from './infrastructure/policies/create-organization-policy';
 
 export {
   INVITATION_STATUSES,

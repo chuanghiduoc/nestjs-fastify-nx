@@ -184,3 +184,11 @@ export const SYSTEM_ROLE_PERMISSIONS: Readonly<Record<SystemRole, readonly Permi
 export function isSystemRole(role: string): role is SystemRole {
   return Object.hasOwn(SYSTEM_ROLE_PERMISSIONS, role);
 }
+
+export function parseMemberRoles(rawRole: string): string[] {
+  const names = rawRole
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
+  return [...new Set(names)];
+}

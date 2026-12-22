@@ -13,6 +13,10 @@
       "types": "./src/auth/index.ts",
       "default": "./src/auth/index.ts"
     },
+    "./auth/testing": {
+      "types": "./src/auth/index.testing.ts",
+      "default": "./src/auth/index.testing.ts"
+    },
     "./authorization": {
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"

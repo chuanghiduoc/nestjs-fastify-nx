@@ -56,8 +56,8 @@ export const TABLE_GRANTS = [
   {
     accessor: 'infra/auth',
     model: 'Member',
-    access: 'write',
-    reason: 'BetterAuthGuard reads the active membership; account deletion releases memberships.',
+    access: 'read',
+    reason: 'BetterAuthGuard reads the active membership of the caller.',
   },
   {
     accessor: 'infra/auth',
@@ -70,18 +70,6 @@ export const TABLE_GRANTS = [
     model: 'TeamMember',
     access: 'read',
     reason: 'BetterAuthGuard confirms the active team of the caller.',
-  },
-  {
-    accessor: 'infra/auth',
-    model: 'OrganizationRole',
-    access: 'write',
-    reason: 'The role policy of the organization endpoints reads and locks custom roles.',
-  },
-  {
-    accessor: 'infra/auth',
-    model: 'Invitation',
-    access: 'read',
-    reason: 'The role policy refuses to change a role that a pending invitation names.',
   },
   {
     accessor: 'infra/authorization',

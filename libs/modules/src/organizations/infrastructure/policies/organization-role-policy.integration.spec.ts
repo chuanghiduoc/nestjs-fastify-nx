@@ -14,7 +14,8 @@ import {
   serializePermissionStatements,
   type Permission,
 } from '@nestjs-fastify-nx/shared';
-import { createBetterAuth, type BetterAuthInstance } from './better-auth.config';
+import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
+import { createOrganizationPolicy } from './create-organization-policy';
 
 const PASSWORD = 'correct-horse-battery-staple';
 const INVITEE_EMAIL = 'invitee@policy.test';
@@ -86,12 +87,15 @@ describe('Better Auth organization role policy (integration)', () => {
       { send },
       { translate: (key: string) => key } as unknown as I18nService,
       {
-        resolveOrganizationId: async (userId) => {
-          const personal = await admin.db.organization.create({
-            data: { name: 'Personal', slug: `personal-${userId}` },
-          });
-          return personal.id;
+        session: {
+          resolveOrganizationId: async (userId) => {
+            const personal = await admin.db.organization.create({
+              data: { name: 'Personal', slug: `personal-${userId}` },
+            });
+            return personal.id;
+          },
         },
+        organization: createOrganizationPolicy,
       },
     );
   }, 120_000);

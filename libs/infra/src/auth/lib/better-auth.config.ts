@@ -10,13 +10,12 @@ import {
 } from 'better-auth/api';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { bearer, openAPI, organization } from 'better-auth/plugins';
-import { isOwnerRetainedViolation, type PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
 import { resolveRequestLocale, translateOrFallback } from '@nestjs-fastify-nx/infra/i18n';
-import type { AuthSessionPolicy } from './auth-session-policy';
+import type { AuthPolicies } from './auth-policies';
 import { usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
-import { assertMemberRolesDefined } from './member-role-guard';
 import { guardOrganizationRequest } from './organization-request-guard';
 import { translateCustomRoles } from './organization-role-adapter';
 import {
@@ -25,12 +24,7 @@ import {
   authMutation,
   commitDeletionProtocolOutcome,
 } from './auth-mutation-transaction';
-import {
-  assertOwnershipTransferred,
-  ownershipNotTransferred,
-  ownershipNotTransferredResponse,
-  releaseMemberships,
-} from './organization-ownership';
+import { toApiError, toRefusalResponse, withApiErrors } from './policy-refusal';
 import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
   EMAIL_TEMPLATES,
@@ -111,10 +105,11 @@ export function createBetterAuth(
   rootPrisma: PrismaClient,
   mail: AuthMailDispatcher,
   i18n: I18nService,
-  sessionPolicy: AuthSessionPolicy,
+  policies: AuthPolicies,
 ) {
   const mutation = createAuthMutationTransactions(rootPrisma);
   const prisma = mutation.client;
+  const organizationPolicy = policies.organization(prisma);
   const secret = process.env['BETTER_AUTH_SECRET'];
   const baseURL = process.env['BETTER_AUTH_URL'];
   const frontendBase = resolveFrontendBase();
@@ -163,13 +158,15 @@ export function createBetterAuth(
         const session = await resolveRequestSession(ctx);
         if (!session) return;
         await assertActiveUser(session.user.id);
-        if (ctx.path === DELETE_USER_PATH)
-          await assertOwnershipTransferred(prisma, session.user.id);
-        await guardOrganizationRequest(prisma, {
-          path: ctx.path,
-          body: ctx.body,
-          userId: session.user.id,
-          activeOrganizationId: session.session.activeOrganizationId,
+        await withApiErrors(async () => {
+          if (ctx.path === DELETE_USER_PATH)
+            await organizationPolicy.assertCanDeleteAccount(session.user.id);
+          await guardOrganizationRequest(organizationPolicy, {
+            path: ctx.path,
+            body: ctx.body,
+            userId: session.user.id,
+            activeOrganizationId: session.session.activeOrganizationId,
+          });
         });
       }),
     },
@@ -244,7 +241,7 @@ export function createBetterAuth(
         create: {
           before: async (session) => {
             await assertActiveUser(session.userId);
-            const organizationId = await sessionPolicy.resolveOrganizationId(session.userId);
+            const organizationId = await policies.session.resolveOrganizationId(session.userId);
             return { data: { ...session, activeOrganizationId: organizationId } };
           },
         },
@@ -284,7 +281,7 @@ export function createBetterAuth(
       // Email confirmation required — without it a stolen cookie deletes the account in one POST.
       deleteUser: {
         enabled: true,
-        beforeDelete: (user) => releaseMemberships(prisma, user.id),
+        beforeDelete: (user) => withApiErrors(() => organizationPolicy.releaseMemberships(user.id)),
         sendDeleteAccountVerification: async ({ user, token }, request) => {
           const lang = resolveRequestLocale(request);
           const link = `${frontendBase}/delete-account?token=${encodeURIComponent(token)}`;
@@ -348,7 +345,9 @@ export function createBetterAuth(
         cancelPendingInvitationsOnReInvite: true,
         organizationHooks: {
           beforeAcceptInvitation: ({ invitation }) =>
-            assertMemberRolesDefined(prisma, invitation.organizationId, invitation.role),
+            withApiErrors(() =>
+              organizationPolicy.assertRolesDefined(invitation.organizationId, invitation.role),
+            ),
         },
         sendInvitationEmail: (data, request) =>
           mutation.afterCommit(async () => {
@@ -403,11 +402,10 @@ export function createBetterAuth(
         return mutation
           .run(work, useDeletionProtocol ? commitDeletionProtocolOutcome : undefined)
           .catch((err: unknown) => {
-            if (!isOwnerRetainedViolation(err)) throw err;
-            if (readObjectProperty(input, 'asResponse') === true) {
-              return ownershipNotTransferredResponse();
-            }
-            throw ownershipNotTransferred();
+            const refusal = organizationPolicy.refusalOf(err);
+            if (!refusal) throw err;
+            if (readObjectProperty(input, 'asResponse') === true) return toRefusalResponse(refusal);
+            throw toApiError(refusal);
           });
       },
     });
@@ -437,7 +435,8 @@ export function createBetterAuth(
           kind === 'deletion' ? commitDeletionProtocolOutcome : undefined,
         );
       } catch (err) {
-        if (isOwnerRetainedViolation(err)) return ownershipNotTransferredResponse();
+        const refusal = organizationPolicy.refusalOf(err);
+        if (refusal) return toRefusalResponse(refusal);
         throw err;
       }
     },
