@@ -47,6 +47,8 @@ export interface WsSocketData {
   failedSessionReads?: number;
 }
 
+const WS_EXCEPTION_EVENT = 'exception';
+
 export interface WsMessageRateLimitOptions {
   readonly max: number;
   readonly windowMs: number;
@@ -78,11 +80,11 @@ export function applyWsMessageRateLimit(socket: Socket, options: WsMessageRateLi
     budget.count++;
     if (budget.count > options.max) {
       const retryAfterMs = options.windowMs - (now - budget.windowStartedAt);
-      next(
-        new Error(
-          `TOO_MANY_MESSAGES: message rate limit exceeded (${options.max} per ${options.windowMs}ms); retry in ${Math.ceil(retryAfterMs / 1000)}s`,
-        ),
-      );
+      const message = `TOO_MANY_MESSAGES: message rate limit exceeded (${options.max} per ${options.windowMs}ms); retry in ${Math.ceil(retryAfterMs / 1000)}s`;
+      if (budget.count === options.max + 1) {
+        socket.emit(WS_EXCEPTION_EVENT, { status: 'error', message });
+      }
+      next(new Error(message));
       return;
     }
 

@@ -414,11 +414,11 @@ sequenceDiagram
 
 The same shape applies to the other two flows:
 
-| Flow                   | FE page (must exist)        | API endpoint POSTed back              |
-| ---------------------- | --------------------------- | ------------------------------------- |
-| Password reset         | `/reset?token=<t>`          | `POST /api/auth/reset-password`       |
-| Email verification     | `/verify-email?token=<t>`   | `POST /api/auth/verify-email`         |
-| Delete-account confirm | `/delete-account?token=<t>` | `POST /api/auth/delete-user/callback` |
+| Flow                   | FE page (must exist)        | API endpoint that the page calls    |
+| ---------------------- | --------------------------- | ----------------------------------- |
+| Password reset         | `/reset?token=<t>`          | `POST /api/auth/reset-password`     |
+| Email verification     | `/verify-email?token=<t>`   | `GET /api/auth/verify-email?token=` |
+| Delete-account confirm | `/delete-account?token=<t>` | `POST /api/auth/delete-user`        |
 
 **Configuration**:
 

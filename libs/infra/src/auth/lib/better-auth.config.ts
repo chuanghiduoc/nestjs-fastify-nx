@@ -38,7 +38,7 @@ const INVITATION_EXPIRES_IN_SECONDS = 60 * 60 * 48;
 const SESSION_OPTIONS = {
   expiresIn: 7 * 24 * 60 * 60,
   updateAge: 24 * 60 * 60,
-  cookieCache: { enabled: true, maxAge: 60 },
+  cookieCache: { enabled: false },
 };
 
 const ACCOUNT_OPTIONS = {
@@ -161,7 +161,7 @@ function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
     enforcePasswordChangeRevocation(ctx.path, ctx.body as Record<string, unknown> | undefined);
     if (ctx.path === '/sign-out') return;
     // Server-side guards need the session status to render their own transport-specific
-    // denial. HTTP get-session still enforces status here, including cached cookies.
+    // denial. HTTP get-session still enforces status here.
     if (ctx.path === '/get-session' && !ctx.request) return;
     const session = await resolveRequestSession(ctx);
     if (!session) return;

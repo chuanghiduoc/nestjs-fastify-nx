@@ -297,9 +297,10 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
 
 - A password reset revokes every session (`revokeSessionsOnPasswordReset: true`). A password change
   forces `revokeOtherSessions` on the server, so the SPA cannot forget it.
-- The signed session cookie cache lasts 60 seconds. `/api/v1/*` and the WebSocket revalidation
-  always read the session row, so revocation there is immediate. `/api/auth/organization/*` can
-  accept a cached cookie for up to 60 seconds.
+- Every request reads the session row, so a revocation is immediate on `/api/v1/*`,
+  `/api/auth/*` and the WebSocket revalidation. The Better Auth cookie cache is off. Do not turn it
+  on: the guard of the organization routes reads the row, but the endpoint would read the cookie. A
+  caller could then pass the guard as the owner of one organization and write to another one.
 - The WebSocket revalidation disconnects a socket when the session is revoked or expired, or when the
   account is not active. If the server cannot read the session, it keeps the socket and tries again in
   the next cycle. It disconnects the socket at the fifth failed read in a row, or at a failed read

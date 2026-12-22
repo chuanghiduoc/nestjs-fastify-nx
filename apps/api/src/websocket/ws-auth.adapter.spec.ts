@@ -480,10 +480,12 @@ describe('revalidateWsSession', () => {
 describe('applyWsMessageRateLimit', () => {
   type PacketMiddleware = (packet: unknown[], next: (err?: Error) => void) => void;
 
-  function makeRateLimitedSocket(): { socket: Socket; send: () => Error | undefined } {
+  function makeRateLimitedSocket() {
     let middleware: PacketMiddleware | undefined;
+    const emit = vi.fn();
     const socket = {
       data: {},
+      emit,
       use: (fn: PacketMiddleware) => {
         middleware = fn;
       },
@@ -491,6 +493,7 @@ describe('applyWsMessageRateLimit', () => {
 
     return {
       socket,
+      emit,
       send: () => {
         let captured: Error | undefined;
         middleware?.(['ping'], (err) => {
@@ -518,6 +521,21 @@ describe('applyWsMessageRateLimit', () => {
     send();
 
     expect(send()?.message).toMatch(/^TOO_MANY_MESSAGES:/);
+  });
+
+  it('tells the client one time per window that its frames are refused', () => {
+    const { socket, send, emit } = makeRateLimitedSocket();
+    applyWsMessageRateLimit(socket, { max: 1, windowMs: 10_000 });
+
+    send();
+    expect(emit).not.toHaveBeenCalled();
+    send();
+    send();
+
+    expect(emit).toHaveBeenCalledExactlyOnceWith('exception', {
+      status: 'error',
+      message: expect.stringMatching(/^TOO_MANY_MESSAGES:/),
+    });
   });
 
   it('does not disconnect the socket — a burst is usually a client retry loop', () => {

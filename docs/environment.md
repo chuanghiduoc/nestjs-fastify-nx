@@ -196,8 +196,8 @@ Optional. Each provider activates only when **both** its `*_CLIENT_ID` and `*_CL
 
 Two-tier auth rate limit (Auth0/Cognito pattern). STRICT bucket guards
 credential endpoints (`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`)
-keyed by IP + email. `change-password` and `change-email` use the STRICT per-IP
-limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
+keyed by IP + email. `change-password`, `change-email`, `verify-password` and
+`delete-user` use the STRICT per-IP limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
 `revoke-session`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
 because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 

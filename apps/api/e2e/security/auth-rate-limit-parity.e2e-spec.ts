@@ -239,14 +239,16 @@ describe('Auth rate-limit parity', () => {
     expect(status).toBe(401);
   });
 
-  it.each(['/api/auth/change-password', '/api/auth/change-email'])(
-    'applies the strict per-address limit to %s',
-    async (path) => {
-      const res = await request(ctx.app.getHttpServer()).post(path).send({});
+  it.each([
+    '/api/auth/change-password',
+    '/api/auth/change-email',
+    '/api/auth/verify-password',
+    '/api/auth/delete-user',
+  ])('applies the strict per-address limit to %s', async (path) => {
+    const res = await request(ctx.app.getHttpServer()).post(path).send({});
 
-      expect(res.headers['x-ratelimit-limit']).toBe(process.env['AUTH_IP_RATE_LIMIT_MAX']);
-    },
-  );
+    expect(res.headers['x-ratelimit-limit']).toBe(process.env['AUTH_IP_RATE_LIMIT_MAX']);
+  });
 
   it('still serves a canonical path that carries a query string', async () => {
     const res = await request(ctx.app.getHttpServer())
