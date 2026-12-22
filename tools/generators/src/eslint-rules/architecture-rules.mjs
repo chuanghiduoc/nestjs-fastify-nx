@@ -68,6 +68,16 @@ const DIRECT_DELIVERY = [
     message: 'The in-memory EventBus loses events. Publish through EVENT_PUBLISHER_PORT.',
   },
 ];
+const DATABASE_DRIVERS = {
+  regex: String.raw`^(?:pg|@prisma)(?:[-/].+)?$`,
+  message:
+    'A connection of your own bypasses the table owner, row-level security and the active transaction. Use PrismaService in a repository.',
+};
+const REDIS_CLIENT = {
+  regex: String.raw`^ioredis(?:/.+)?$`,
+  message: 'Only an adapter in infrastructure/ uses Redis. Inject a port.',
+};
+const DATA_CLIENTS = [DATABASE_DRIVERS, REDIS_CLIENT];
 const DATABASE = [
   {
     name: '@nestjs-fastify-nx/infra/database',
@@ -111,11 +121,24 @@ const HTTP_CLIENTS = {
   ...SLOW_CLIENTS,
   message: 'Only an adapter in infrastructure/ calls an external service. Inject a port.',
 };
+const HTTP_CLIENTS_IN_COMPOSITION = {
+  ...SLOW_CLIENTS,
+  message:
+    'A composition lib does not call an external service. Dispatch to the context that does.',
+};
 const STORAGE_TOKENS = {
   name: '@nestjs-fastify-nx/core',
   importNames: ['STORAGE_PORT', 'OBJECT_EXPIRY_PORT'],
 };
 const STORAGE_IN_LISTENER = { ...STORAGE_TOKENS, message: SLOW_CLIENTS.message };
+
+const SCHEDULER_MESSAGE =
+  'The scheduler holds no rule. Dispatch a command of the context that owns the data.';
+const STORAGE_IN_SCHEDULER = { ...STORAGE_TOKENS, message: SCHEDULER_MESSAGE };
+const CLIENTS_IN_SCHEDULER = {
+  regex: String.raw`^(?:@nestjs/bullmq|bullmq|pg|nodemailer|@prisma/.+|@aws-sdk/.+|@nestjs-fastify-nx/infra/(?:storage|mail))$`,
+  message: SCHEDULER_MESSAGE,
+};
 
 const TASK_MESSAGE =
   'A scheduled task keeps the schedule. Dispatch a command of the context that owns the data.';
@@ -128,7 +151,7 @@ const DATA_CLIENTS_IN_TASK = [
   },
 ];
 const INFRA_CLIENTS_IN_TASK = {
-  regex: String.raw`^(?:@nestjs/bullmq|bullmq|pg|ioredis|nodemailer|@aws-sdk/.+|@nestjs-fastify-nx/infra/(?:storage|mail))$`,
+  regex: String.raw`^(?:@nestjs/bullmq|bullmq|pg|ioredis|nodemailer|@prisma/.+|@aws-sdk/.+|@nestjs-fastify-nx/infra/(?:storage|mail))$`,
   message: TASK_MESSAGE,
 };
 const FRAMEWORKS = {
@@ -143,7 +166,7 @@ const DEFAULTED_BOOLEAN_FLAG = `${PARAMETER_OWNERS} > AssignmentPattern.params[r
 const ACCESS_DECLARATION =
   ':has(> Decorator[expression.callee.name=/^(Public|Roles|RequirePermission|AnySignedInCaller)$/])';
 const ROUTE =
-  ':has(> Decorator[expression.callee.name=/^(Get|Post|Put|Patch|Delete|Head|Options|All|Query|Mutation|Subscription)$/])';
+  ':has(> Decorator[expression.callee.name=/^(Get|Post|Put|Patch|Delete|Head|Options|All|Query|Mutation|Subscription|Sse)$/])';
 const CONVENTIONS = [
   {
     selector: `ClassDeclaration:not(${ACCESS_DECLARATION}) > ClassBody > MethodDefinition${ROUTE}:not(${ACCESS_DECLARATION})`,
@@ -338,6 +361,10 @@ export const architectureRules = defineConfig([
   }),
   restrict('api', ['apps/api/src/**/*.ts'], { paths: [CLASS_VALIDATOR], syntax: API_CONVENTIONS }),
   restrict('api-dto', ['apps/api/src/**/dto/**/*.ts', 'apps/api/src/**/*.dto.ts'], { paths: [] }),
+  restrict('scheduler-app', ['apps/scheduler/src/**/*.ts'], {
+    paths: [...DECORATORS, ...HTTP, STORAGE_IN_SCHEDULER],
+    patterns: [CLIENTS_IN_SCHEDULER],
+  }),
   restrict('scheduled-task', ['apps/scheduler/src/app/tasks/**/*.ts'], {
     paths: [...DECORATORS, ...HTTP, ...DATA_CLIENTS_IN_TASK, STORAGE_IN_TASK],
     patterns: [INFRA_CLIENTS_IN_TASK],
@@ -348,7 +375,7 @@ export const architectureRules = defineConfig([
   restrict('core', ['libs/core/src/**/*.ts'], { paths: [...DECORATORS, ...HTTP] }),
   restrict('operation', [`${MODULES}/**/*.ts`], {
     paths: [...DECORATORS, ...HTTP, ...DIRECT_DELIVERY],
-    patterns: [OUTER_LAYERS, HTTP_CLIENTS],
+    patterns: [OUTER_LAYERS, HTTP_CLIENTS, ...DATA_CLIENTS],
     syntax: [...DEFAULT_CONVENTIONS, HTTP_CALL],
   }),
   restrict('domain', [`${MODULES}/*/domain/**/*.ts`], {
@@ -364,39 +391,52 @@ export const architectureRules = defineConfig([
     ],
     {
       paths: [...DECORATORS, ...HTTP],
-      patterns: [PRESENTATION],
+      patterns: [PRESENTATION, DATABASE_DRIVERS],
       syntax: DEFAULT_CONVENTIONS,
     },
   ),
   restrict(
     'presentation',
     [`${MODULES}/*/presentation/**/*.ts`, `${MODULES}/*/*.controller.ts`, `${MODULES}/*/*.dto.ts`],
-    { paths: [...DATABASE, ...DIRECT_DELIVERY], patterns: [ADAPTERS, HTTP_CLIENTS] },
+    {
+      paths: [...DATABASE, ...DIRECT_DELIVERY],
+      patterns: [ADAPTERS, HTTP_CLIENTS, ...DATA_CLIENTS],
+    },
   ),
   restrict(
     'controller',
     [`${MODULES}/*/presentation/controllers/**/*.ts`, `${MODULES}/*/*.controller.ts`],
     {
       paths: [...DATABASE, ...DIRECT_DELIVERY, CLASS_VALIDATOR],
-      patterns: [ADAPTERS, HTTP_CLIENTS],
+      patterns: [ADAPTERS, HTTP_CLIENTS, ...DATA_CLIENTS],
     },
   ),
   restrict('listener', [`${MODULES}/**/*.listener.ts`], {
     paths: [...DECORATORS, ...HTTP, STORAGE_IN_LISTENER],
-    patterns: [OUTER_LAYERS, SLOW_CLIENTS],
+    patterns: [OUTER_LAYERS, SLOW_CLIENTS, ...DATA_CLIENTS],
     syntax: [...DEFAULT_CONVENTIONS, { ...HTTP_CALL, message: SLOW_CLIENTS.message }],
   }),
   restrict('module', [`${MODULES}/**/*.module.ts`], {
     paths: DECORATORS,
+    patterns: DATA_CLIENTS,
     syntax: [...DEFAULT_CONVENTIONS, ...PRIVATE_EXPORTS],
   }),
   restrict('barrel', [`${MODULES}/*/index.ts`], {
     paths: DECORATORS,
+    patterns: DATA_CLIENTS,
     syntax: [...DEFAULT_CONVENTIONS, ...PRIVATE_BARREL_EXPORTS],
   }),
-  restrict('composition', ['libs/composition/*/src/**/*.ts'], { paths: DATABASE_IN_COMPOSITION }),
+  restrict('composition', ['libs/composition/*/src/**/*.ts'], {
+    paths: [...DATABASE_IN_COMPOSITION, ...DIRECT_DELIVERY],
+    patterns: [HTTP_CLIENTS_IN_COMPOSITION, ...DATA_CLIENTS],
+    syntax: [
+      ...DEFAULT_CONVENTIONS,
+      { ...HTTP_CALL, message: HTTP_CLIENTS_IN_COMPOSITION.message },
+    ],
+  }),
   restrict('composition-controller', ['libs/composition/*/src/**/*.controller.ts'], {
-    paths: [...DATABASE_IN_COMPOSITION, CLASS_VALIDATOR],
+    paths: [...DATABASE_IN_COMPOSITION, ...DIRECT_DELIVERY, CLASS_VALIDATOR],
+    patterns: [HTTP_CLIENTS_IN_COMPOSITION, ...DATA_CLIENTS],
   }),
   restrict('composition-layers', ['libs/composition/*/src/{domain,application}/**/*.ts'], {
     syntax: [NO_LAYER_HERE],

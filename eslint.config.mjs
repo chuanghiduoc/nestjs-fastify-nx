@@ -4,6 +4,7 @@ import tseslint from 'typescript-eslint';
 import { defineConfig } from 'eslint/config';
 import { architectureRules } from './tools/generators/src/eslint-rules/architecture-rules.mjs';
 import noCrossContextImports from './tools/generators/src/eslint-rules/no-cross-context-imports.mjs';
+import noRequestUser from './tools/generators/src/eslint-rules/no-request-user.mjs';
 import outboxPublishInTransaction from './tools/generators/src/eslint-rules/outbox-publish-in-transaction.mjs';
 import prismaClientAccess from './tools/generators/src/eslint-rules/prisma-client-access.mjs';
 import prismaTableOwnership from './tools/generators/src/eslint-rules/prisma-table-ownership.mjs';
@@ -11,6 +12,7 @@ import prismaTableOwnership from './tools/generators/src/eslint-rules/prisma-tab
 const libsGroupsPlugin = {
   rules: {
     'no-cross-context-imports': noCrossContextImports,
+    'no-request-user': noRequestUser,
     'outbox-publish-in-transaction': outboxPublishInTransaction,
     'prisma-client-access': prismaClientAccess,
     'prisma-table-ownership': prismaTableOwnership,
@@ -300,6 +302,7 @@ export default defineConfig(
     },
     rules: {
       'libs-groups/no-cross-context-imports': 'error',
+      'libs-groups/no-request-user': 'error',
     },
   },
 

@@ -260,7 +260,169 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
   ],
 });
 
+function queriesCode(names: string, body: string): string {
+  return `import { ${names} } from '../../../../queries';\n${moduleCode(body)}`;
+}
+
+ruleTester.run(
+  'libs-groups/prisma-table-ownership (values kept elsewhere)',
+  ruleWith(BASE_GRANTS),
+  {
+    valid: [
+      {
+        name: 'imported constants and a helper without a relation',
+        code: queriesCode(
+          'SUMMARY, WITHOUT_MEMBERSHIPS, byEmail',
+          "return [db.user.findMany({ select: SUMMARY, where: byEmail('a@b.c') }), db.user.findMany({ include: WITHOUT_MEMBERSHIPS })];",
+        ),
+        filename: USERS_FILE,
+      },
+      {
+        name: 'variables of scalar data',
+        code: moduleCode(
+          "const row: { id: string; email?: string; createdAt: Date } = JSON.parse('{}'); const ids: string[] = []; const { email = 'a@b.c' } = row; return [db.user.findMany({ where: { ...row, email, OR: ids.map((id) => ({ id })) }, take: ids.length }), db.user.create({ data: { email } })];",
+        ),
+        filename: USERS_FILE,
+      },
+    ],
+    invalid: [
+      ...[
+        ['an imported constant', 'WITH_MEMBERSHIPS', '{ include: WITH_MEMBERSHIPS }'],
+        ['an imported constant under a namespace', 'QUERIES', '{ include: QUERIES.include }'],
+        ['an imported constant that is spread', 'QUERIES', '{ ...QUERIES }'],
+        ['an imported function', 'byRole', "{ where: { AND: [byRole('owner')] } }"],
+      ].map(([name, imported, query]) => ({
+        name,
+        code: queriesCode(imported, `return db.user.findMany(${query});`),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'foreignRelation' }],
+      })),
+      {
+        name: 'a function of the same file without a return type',
+        code: moduleCode(
+          'const withMemberships = () => ({ memberships: true }); return db.user.findMany({ include: withMemberships() });',
+        ),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'foreignRelation' }],
+      },
+      {
+        name: 'a list spread into a filter',
+        code: moduleCode(
+          "const filters = [{ memberships: { some: { role: 'owner' } } }]; return db.user.findMany({ where: { AND: [...filters] } });",
+        ),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'foreignRelation' }],
+      },
+      {
+        name: 'a computed relation key',
+        code: moduleCode("return db.user.findMany({ include: { ['memberships']: true } });"),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'foreignRelation' }],
+      },
+      ...[
+        ['a function without a body', 'savedFilter', '{ where: savedFilter() }'],
+        ['an awaited value', 'savedInclude', '{ include: await savedInclude() }'],
+      ].map(([name, imported, query]) => ({
+        name,
+        code: queriesCode(imported, `return db.user.findMany(${query});`),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'unresolvedQuery' }],
+      })),
+      {
+        name: 'a parameter that can hold a relation',
+        code: moduleCode(
+          'const find = (where: UserWhereInput) => db.user.findMany({ where }); return find({});',
+        ),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'unresolvedQuery' }],
+      },
+      {
+        name: 'a mapped list of nested writes',
+        code: moduleCode(
+          "const emails: string[] = []; const [data] = emails.map((email) => ({ email, memberships: { create: [{ organizationId: 'o' }] } })); return db.user.create({ data });",
+        ),
+        filename: USERS_FILE,
+        errors: [{ messageId: 'unresolvedQuery' }],
+      },
+    ],
+  },
+);
+
+ruleTester.run('libs-groups/prisma-table-ownership (raw SQL out of sight)', ruleWith(BASE_GRANTS), {
+  valid: [
+    {
+      name: 'a method that has the name of an SQL fragment',
+      code: moduleCode("const { join } = { join: () => 'x' }; return [join(), ['a'].join('/')];"),
+      filename: USERS_FILE,
+    },
+  ],
+  invalid: [
+    ...[
+      ['destructured', 'const { $queryRaw } = db; return $queryRaw`SELECT 1`;'],
+      ['renamed', 'const { $executeRaw: run } = tx; return run`DELETE FROM members`;'],
+      [
+        'taken in a parameter',
+        'return db.$transaction(async ({ $queryRaw }) => $queryRaw`SELECT 1`);',
+      ],
+      ['kept in a variable', 'const query = db.$queryRaw; return query`SELECT 1`;'],
+      ['bound', 'return db.$queryRaw.bind(db)`SELECT 1`;'],
+    ].map(([name, body]) => ({
+      name: `a raw method ${name}`,
+      code: moduleCode(body),
+      filename: USERS_FILE,
+      errors: [{ messageId: 'detachedRawMethod' }],
+    })),
+    {
+      name: 'a delegate taken in the parameter of a transaction',
+      code: moduleCode('return db.$transaction(async ({ member }) => member.findMany());'),
+      filename: USERS_FILE,
+      errors: [{ messageId: 'foreignWrite' }],
+    },
+    ...[
+      ['a renamed import', 'import { Prisma as P2 }', 'P2.sql`SELECT 1`'],
+      ['a variable', 'import { Prisma }', '(() => { const P = Prisma; return P.join([]); })()'],
+      [
+        'destructuring',
+        'import { Prisma }',
+        '(() => { const { sql } = Prisma; return sql`SELECT 1`; })()',
+      ],
+      ['the module namespace', 'import * as db', 'db.Prisma.sql`SELECT 1`'],
+    ].map(([name, imported, expression]) => ({
+      name: `an SQL fragment through ${name}`,
+      code: `${imported} from '${MODULE_CLIENT}';\nexport const fragment = ${expression};\n`,
+      filename: USERS_FILE,
+      errors: [{ messageId: 'sqlFragment' }],
+    })),
+  ],
+});
+
 describe('rawSqlTables', () => {
+  it.each([
+    ['after a block comment', 'SELECT 1 FROM /* x */ members'],
+    ['after a nested block comment', 'SELECT 1 FROM /* a /* b */ c */ members'],
+    ['after a line comment', 'SELECT 1 FROM -- c\n members'],
+    ['inside a keyword pair', 'DELETE/**/FROM members'],
+    ['after a subquery', 'SELECT 1 FROM (SELECT 1) g, members m'],
+    ['after a lateral subquery', 'SELECT 1 FROM LATERAL (SELECT 1, 2) AS g(a, b), members m'],
+    ['after a function', 'SELECT 1 FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS g(a, b), members'],
+    ['after a join condition', 'SELECT 1 FROM a JOIN b ON a.id = b.id, members'],
+    ['in parentheses', 'SELECT 1 FROM (members m CROSS JOIN a)'],
+    ['after a literal with a comment marker', "SELECT '/*', '--' FROM members WHERE x = '*/'"],
+    ['after an escaped quote', "SELECT 'it''s --', E'it\\'s --' FROM members"],
+    ['in a dollar-quoted block', 'DO $$ BEGIN PERFORM 1 FROM members; END $$'],
+  ])('finds a table %s', (_name, sql) => {
+    expect([...rawSqlTables(sql, 'read').keys()]).toContain('members');
+  });
+
+  it.each([
+    ['a comment', 'SELECT 1 /* FROM members */ -- FROM members'],
+    ['the columns after the source list', 'SELECT 1 FROM a WHERE x = 1 ORDER BY b, members'],
+    ['the selected columns of an insert', 'INSERT INTO a SELECT b, members FROM c'],
+    ['the assignments of an update', 'UPDATE a SET b = 1, members = 2'],
+  ])('does not read %s as a table', (_name, sql) => {
+    expect([...rawSqlTables(sql, 'read').keys()]).not.toContain('members');
+  });
+
   it('collects the names in table positions, quoted or not', () => {
     expect(
       rawSqlTables(

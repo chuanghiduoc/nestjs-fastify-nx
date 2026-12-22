@@ -1,7 +1,9 @@
 import {
   RAW_METHODS,
+  SQL_FRAGMENTS,
   accessorOf,
   delegateNameOf,
+  isCalledInPlace,
   memberName,
   propertyKeyName,
   rawSqlTables,
@@ -49,6 +51,12 @@ const messages = {
     '"{{accessor}}" reads table "{{table}}" in raw SQL, which "{{owner}}" owns. Add a named grant to TABLE_GRANTS in tools/generators/src/eslint-rules/table-ownership.map.mjs, or ask the owner through its context.',
   foreignWrite:
     '"{{accessor}}" writes table "{{model}}" or passes its delegate on. Only the owner "{{owner}}" writes this table, and no grant can permit it. Send a command to the owner, or publish a domain event that the owner handles.',
+  unresolvedQuery:
+    'Lint cannot read this value, and its type can reach table "{{model}}", which "{{owner}}" owns. Write the object in the query, or give the value a type that holds only its own fields.',
+  detachedRawMethod:
+    'Lint reads the tables of a statement from one template. Call "{{method}}" as a template tag on the client.',
+  sqlFragment:
+    'Lint reads the tables of a statement from one template. Write the full SQL in $queryRaw or $executeRaw, and use = ANY(${ids}) for a list.',
 };
 
 export function createTableOwnershipRule({ models, owners, grants }) {
@@ -72,7 +80,7 @@ export function createTableOwnershipRule({ models, owners, grants }) {
       const accessor = accessorOf(context.filename ?? context.physicalFilename);
       if (!accessor) return {};
       const types = typesOf(context, 'prisma-table-ownership');
-      const { isPrismaClient } = types;
+      const { isPrismaClient, isPrismaNamespace } = types;
       const { relationsOfCall, relationOfProperty } = createRelationFinder({
         models,
         sourceCode: context.sourceCode,
@@ -92,11 +100,24 @@ export function createTableOwnershipRule({ models, owners, grants }) {
 
       const reportedRelations = new Set();
 
-      function reportRelation({ property, field, target, mode }) {
-        const relation = `${property.range[0]}:${field}`;
+      function reportRelation({ node, field, target, mode }) {
+        const relation = `${node.range[0]}:${field}`;
         if (reportedRelations.has(relation)) return;
         reportedRelations.add(relation);
-        report(property.key, target, mode, { messageId: 'foreignRelation', data: { field } });
+        report(node, target, mode, { messageId: 'foreignRelation', data: { field } });
+      }
+
+      function reportUnresolved({ node, reachable }) {
+        for (const { target, mode } of reachable) {
+          const violation = violationOf(accessor, target, mode);
+          if (!violation) continue;
+          context.report({
+            node,
+            messageId: 'unresolvedQuery',
+            data: { model: target, owner: violation.owner },
+          });
+          return;
+        }
       }
 
       function checkDelegate(node, model) {
@@ -105,21 +126,39 @@ export function createTableOwnershipRule({ models, owners, grants }) {
           messageId: 'foreignDelegate',
           data: {},
         });
-        relationsOfCall(node).forEach(reportRelation);
+        const { relations, unresolved } = relationsOfCall(node);
+        relations.forEach(reportRelation);
+        unresolved.forEach(reportUnresolved);
       }
 
-      function checkDestructuredDelegates(declarator) {
-        if (!isPrismaClient(declarator.init)) return;
-        for (const property of declarator.id.properties) {
-          if (property.type !== 'Property') continue;
-          const model = modelByDelegate.get(propertyKeyName(property));
-          if (!model) continue;
+      function reportDetachedRawMethod(node, method) {
+        context.report({ node, messageId: 'detachedRawMethod', data: { method } });
+      }
+
+      function checkSqlFragment({ node, name, namespace }) {
+        if (!SQL_FRAGMENTS.has(name) || !isPrismaNamespace(namespace)) return;
+        context.report({ node, messageId: 'sqlFragment' });
+      }
+
+      function checkDestructuredProperty(property) {
+        const name = propertyKeyName(property);
+        checkSqlFragment({ node: property.key, name, namespace: property.parent });
+        const model = modelByDelegate.get(name);
+        if (!model && !RAW_METHODS.has(name)) return;
+        if (!isPrismaClient(property.parent)) return;
+        if (model) {
           report(property.key, model, 'write', { messageId: 'foreignDelegate', data: {} });
+          return;
         }
+        reportDetachedRawMethod(property.key, name);
       }
 
       function checkRawSql(node, methodMode) {
         if (!isPrismaClient(node.object)) return;
+        if (!isCalledInPlace(node)) {
+          reportDetachedRawMethod(node.property, memberName(node));
+          return;
+        }
         for (const [table, mode] of rawSqlTables(rawSqlText(node), methodMode)) {
           const model = modelByTable.get(table);
           if (!model) continue;
@@ -131,6 +170,7 @@ export function createTableOwnershipRule({ models, owners, grants }) {
         MemberExpression(node) {
           const name = memberName(node);
           if (!name) return;
+          checkSqlFragment({ node: node.property, name, namespace: node.object });
           const model = modelByDelegate.get(name);
           if (model) {
             checkDelegate(node, model);
@@ -139,9 +179,7 @@ export function createTableOwnershipRule({ models, owners, grants }) {
           const rawMode = RAW_METHODS.get(name);
           if (rawMode) checkRawSql(node, rawMode);
         },
-        VariableDeclarator(node) {
-          if (node.id.type === 'ObjectPattern' && node.init) checkDestructuredDelegates(node);
-        },
+        'ObjectPattern > Property': checkDestructuredProperty,
         Property(node) {
           if (node.parent?.type !== 'ObjectExpression') return;
           const relation = relationOfProperty(node);

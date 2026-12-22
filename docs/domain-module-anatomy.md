@@ -716,6 +716,8 @@ table name when the context, infra folder or app does not own the table. Only th
 owner writes a table. `TABLE_GRANTS` in the same file declares each read of a table
 of another owner, with a reason and a spec. The rule is type-aware: it fires only when the receiver is the Prisma
 client or a transaction client, so `session.user` or `dto.team` never match.
+It follows a constant or a function to its file. It reports a value that it cannot
+follow when the type of the value can reach a table that the accessor cannot read.
 A new model without an owner fails the map spec. See
 [`scaling-to-services.md`](./scaling-to-services.md#table-ownership) for the
 declared reads.

@@ -593,6 +593,67 @@ const REJECTED: [string, string, string, string][] = [
   ],
 ];
 
+const COMPOSITION = 'libs/composition/admin/src';
+
+REJECTED.push(
+  ...[
+    `${CTX}/create-order.ts`,
+    `${CTX}/orders.controller.ts`,
+    `${CTX}/presentation/multipart/read.ts`,
+    `${CTX}/order-created.listener.ts`,
+    `${CTX}/orders.module.ts`,
+    `${CTX}/index.ts`,
+    `${COMPOSITION}/orders.module.ts`,
+    `${COMPOSITION}/presentation/controllers/orders.controller.ts`,
+  ].flatMap((filePath) =>
+    ['pg', '@prisma/client', 'ioredis'].map((source): [string, string, string, string] => [
+      `${source} in ${filePath}`,
+      filePath,
+      `import client from '${source}';`,
+      IMPORTS,
+    ]),
+  ),
+  ...['pg', 'pg-pool', '@prisma/adapter-pg'].map((source): [string, string, string, string] => [
+    `${source} in an adapter`,
+    `${CTX}/prisma-order.repository.ts`,
+    `import client from '${source}';`,
+    IMPORTS,
+  ]),
+  ...[
+    "import axios from 'axios';",
+    "import { InjectQueue } from '@nestjs/bullmq';",
+    "import type { Queue } from 'bullmq';",
+    "import { EventBus } from '@nestjs/cqrs';",
+    "import { S3Service } from '@nestjs-fastify-nx/infra/storage';",
+  ].map((code): [string, string, string, string] => [
+    `in a composition lib: ${code}`,
+    `${COMPOSITION}/presentation/controllers/orders.controller.ts`,
+    code,
+    IMPORTS,
+  ]),
+  [
+    'an HTTP call in a composition lib',
+    `${COMPOSITION}/orders.service.ts`,
+    "export const track = () => fetch('https://carrier.example');",
+    SYNTAX,
+  ],
+  ...[
+    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
+    "import { InjectQueue } from '@nestjs/bullmq';",
+  ].map((code): [string, string, string, string] => [
+    `in the scheduler outside a task: ${code}`,
+    'apps/scheduler/src/app/orders/orders.service.ts',
+    code,
+    IMPORTS,
+  ]),
+  [
+    'a server-sent events route that does not declare its access',
+    `${CTX}/orders.controller.ts`,
+    "@Controller('orders') class C { @Sse('stream') stream() {} }",
+    SYNTAX,
+  ],
+);
+
 const ACCEPTED: [string, string, string][] = [
   [
     'shared packages in a domain file',
@@ -653,6 +714,26 @@ const ACCEPTED: [string, string, string][] = [
     'an HTTP client in an infrastructure adapter',
     `${CTX}/infrastructure/carriers/http-carrier.adapter.ts`,
     "import axios from 'axios';\nexport const ping = () => fetch('https://carrier.example');",
+  ],
+  [
+    'a Redis client in an infrastructure adapter',
+    `${CTX}/infrastructure/redis-order-cache.adapter.ts`,
+    "import type Redis from 'ioredis';",
+  ],
+  [
+    'the lease and the transaction client of the scheduler leadership',
+    'apps/scheduler/src/app/leadership/orders.service.ts',
+    "import type Redis from 'ioredis';\nimport { PrismaService } from '@nestjs-fastify-nx/infra/database';",
+  ],
+  [
+    'a composition controller that dispatches',
+    `${COMPOSITION}/presentation/controllers/orders.controller.ts`,
+    "import { QueryBus } from '@nestjs/cqrs';\nimport { ApiOkResponse } from '@nestjs/swagger';",
+  ],
+  [
+    'a gateway message, which the handshake authenticates',
+    'apps/api/src/websocket/orders.gateway.ts',
+    "@WebSocketGateway() class G { @SubscribeMessage('ping') ping() {} }",
   ],
   [
     'the repository adapter in the module that binds it',
