@@ -1,5 +1,7 @@
 export const CONTRACT_EDGES = {
+  'api-keys': ['organizations'],
   notifications: ['organizations'],
+  organizations: ['users'],
 };
 
 export const INFRA_EDGES = {

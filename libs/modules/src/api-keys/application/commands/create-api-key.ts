@@ -9,6 +9,10 @@ import {
 } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS, fieldProblem } from '@nestjs-fastify-nx/contracts';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  ORGANIZATION_MEMBERSHIP_PORT,
+  type OrganizationMembershipPort,
+} from '@nestjs-fastify-nx/modules/organizations/contract';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import {
   API_KEY_REPOSITORY,
@@ -62,6 +66,7 @@ export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand,
     @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
     private readonly prisma: PrismaService,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
+    @Inject(ORGANIZATION_MEMBERSHIP_PORT) private readonly memberships: OrganizationMembershipPort,
   ) {}
 
   async execute(command: CreateApiKeyCommand): Promise<IssuedApiKeyDto> {
@@ -88,7 +93,7 @@ export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand,
     };
 
     await this.prisma.transaction(async () => {
-      const held = await this.apiKeys.holdIssuerMembership(command.organizationId, command.userId);
+      const held = await this.memberships.holdMembership(command.organizationId, command.userId);
       if (!held) throw issuerLeftOrganization();
       await this.apiKeys.create(entity);
       await this.events.publish({

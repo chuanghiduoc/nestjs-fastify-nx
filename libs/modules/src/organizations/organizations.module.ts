@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
 import { ORGANIZATION_REPOSITORY } from './domain/ports/organization-repository.port';
 import { ORGANIZATION_ROLE_REPOSITORY } from './domain/ports/organization-role-repository.port';
@@ -26,7 +26,10 @@ import { InvitationsController } from './presentation/controllers/invitations.co
 import { PERSONAL_ORGANIZATION_REPOSITORY } from './domain/ports/personal-organization-repository.port';
 import { PrismaPersonalOrganizationRepository } from './infrastructure/repositories/prisma-personal-organization.repository';
 import { EnsurePersonalOrganizationHandler } from './application/commands/ensure-personal-organization';
+import { ORGANIZATION_MEMBERSHIP_PORT } from './contract';
+import { PrismaOrganizationMembershipRepository } from './infrastructure/repositories/prisma-organization-membership.repository';
 
+@Global()
 @Module({
   imports: [DatabaseModule],
   controllers: [
@@ -38,6 +41,7 @@ import { EnsurePersonalOrganizationHandler } from './application/commands/ensure
   providers: [
     { provide: PERSONAL_ORGANIZATION_REPOSITORY, useClass: PrismaPersonalOrganizationRepository },
     EnsurePersonalOrganizationHandler,
+    { provide: ORGANIZATION_MEMBERSHIP_PORT, useClass: PrismaOrganizationMembershipRepository },
     { provide: ORGANIZATION_REPOSITORY, useClass: PrismaOrganizationRepository },
     { provide: ORGANIZATION_ROLE_REPOSITORY, useClass: PrismaOrganizationRoleRepository },
     { provide: TEAM_REPOSITORY, useClass: PrismaTeamRepository },
@@ -54,5 +58,6 @@ import { EnsurePersonalOrganizationHandler } from './application/commands/ensure
     DeleteTeamHandler,
     CancelInvitationHandler,
   ],
+  exports: [ORGANIZATION_MEMBERSHIP_PORT],
 })
 export class OrganizationsModule {}

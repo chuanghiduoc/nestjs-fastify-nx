@@ -18,7 +18,6 @@ export interface FindApiKeysCursorResult {
 export interface ApiKeyRepositoryPort {
   findAllCursor(options: FindApiKeysCursorOptions): Promise<FindApiKeysCursorResult>;
   create(apiKey: ApiKey): Promise<void>;
-  holdIssuerMembership(organizationId: string, userId: string): Promise<boolean>;
   /** Compare-and-set from live to revoked; false when the key was missing or already revoked. */
   revoke(organizationId: string, id: string, revokedAt: Date): Promise<boolean>;
   exists(organizationId: string, id: string): Promise<boolean>;

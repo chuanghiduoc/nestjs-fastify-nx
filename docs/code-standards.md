@@ -52,11 +52,9 @@ If lint rejects an import or a table access, change the design. Never relax the 
 
 Do not copy these locations. Remove the row when you correct the code.
 
-| Location                                                              | Rule | Correction                                        |
-| --------------------------------------------------------------------- | ---- | ------------------------------------------------- |
-| `holdIssuerMembership` in `modules/api-keys` locks a row of `members` | 3    | Call a port in the `contract/` of `organizations` |
-| `findUserIdentity` in `modules/organizations` reads `users`           | 3    | Call a port in the `contract/` of `users`         |
-| `findAllCursor` in `modules/users` filters by `members`               | 3    | Decide which context owns the list of members     |
+| Location                                                | Rule | Correction                                    |
+| ------------------------------------------------------- | ---- | --------------------------------------------- |
+| `findAllCursor` in `modules/users` filters by `members` | 3    | Decide which context owns the list of members |
 
 ## Logging
 

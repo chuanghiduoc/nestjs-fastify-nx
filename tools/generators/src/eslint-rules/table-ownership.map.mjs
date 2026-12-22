@@ -21,25 +21,11 @@ export const TABLE_OWNERS = {
 
 export const TABLE_GRANTS = [
   {
-    accessor: 'modules/organizations',
-    model: 'User',
-    access: 'read',
-    reason:
-      'EnsurePersonalOrganization reads the name and email of the user to name the workspace.',
-  },
-  {
     accessor: 'modules/users',
     model: 'Member',
     access: 'read',
     reason:
       'ListUsersCursor scopes the member list to one organization and reads the membership role.',
-  },
-  {
-    accessor: 'modules/api-keys',
-    model: 'Member',
-    access: 'read',
-    reason:
-      'CreateApiKey locks the membership of the issuer, so a departure cannot miss the new key.',
   },
   {
     accessor: 'infra/auth',

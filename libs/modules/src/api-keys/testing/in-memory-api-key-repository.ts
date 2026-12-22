@@ -32,10 +32,6 @@ export class InMemoryApiKeyRepository implements ApiKeyRepositoryPort {
     return Promise.resolve();
   }
 
-  holdIssuerMembership(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
   revoke(organizationId: string, id: string): Promise<boolean> {
     const key = this.keys.get(id);
     if (!key || key.organizationId !== organizationId || this.revoked.has(id)) {

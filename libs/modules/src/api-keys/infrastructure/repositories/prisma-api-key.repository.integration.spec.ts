@@ -10,6 +10,7 @@ import {
   CreateApiKeyHandler,
 } from '../../application/commands/create-api-key';
 import { ApiKey, type ApiKeyProps } from '../../domain/entities/api-key.entity';
+import { PrismaOrganizationMembershipRepository } from '../../../organizations/infrastructure/repositories/prisma-organization-membership.repository';
 import { PrismaApiKeyRepository } from './prisma-api-key.repository';
 
 const ORG_A = '019dd1a5-9235-70db-8d57-540700000001';
@@ -101,6 +102,7 @@ describe('PrismaApiKeyRepository (integration)', () => {
         } as unknown as AuthorizationPort,
         prisma,
         { publish } as unknown as EventPublisherPort,
+        new PrismaOrganizationMembershipRepository(prisma),
       );
       return handler.execute(
         new CreateApiKeyCommand({

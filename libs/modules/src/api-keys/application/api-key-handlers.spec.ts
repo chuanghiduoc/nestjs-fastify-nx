@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import type { OrganizationMembershipPort } from '@nestjs-fastify-nx/modules/organizations/contract';
 import { DOMAIN_EVENTS, PERMISSIONS, type Permission } from '@nestjs-fastify-nx/shared';
 import { ApiKey } from '../domain/entities/api-key.entity';
 import { InMemoryApiKeyRepository } from '../testing/in-memory-api-key-repository';
@@ -19,6 +20,10 @@ const USER_ID = '019dd1a5-9235-70db-8d57-54ef90900003';
 const prismaDouble = {
   transaction: (fn: () => Promise<unknown>) => fn(),
 } as unknown as PrismaService;
+
+const issuerIsMember: OrganizationMembershipPort = {
+  holdMembership: () => Promise.resolve(true),
+};
 
 function eventsDouble(): EventPublisherPort & { publish: ReturnType<typeof vi.fn> } {
   return {
@@ -63,6 +68,7 @@ describe('CreateApiKeyHandler', () => {
       authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
+      issuerIsMember,
     );
 
     const issued = await handler.execute(
@@ -91,6 +97,7 @@ describe('CreateApiKeyHandler', () => {
       authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       events,
+      issuerIsMember,
     );
 
     await handler.execute(
@@ -118,6 +125,7 @@ describe('CreateApiKeyHandler', () => {
       authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
+      issuerIsMember,
     );
 
     const execute = handler.execute(
@@ -139,6 +147,7 @@ describe('CreateApiKeyHandler', () => {
       authorization,
       prismaDouble,
       eventsDouble(),
+      issuerIsMember,
     );
 
     await handler.execute(
