@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { GRAPHQL_PATH } from '../src/common/http/global-prefix';
 import {
   createTestApp,
@@ -49,7 +48,7 @@ describe('Auth E2E (Better Auth)', () => {
 
       const userId = signup.body.user.id as string;
 
-      const prisma = ctx.app.get(PrismaService).db;
+      const prisma = ctx.prisma.db;
       const rows = await prisma.outboxEvent.findMany({
         where: { eventType: 'users.registered', aggregateId: userId },
       });
@@ -96,7 +95,7 @@ describe('Auth E2E (Better Auth)', () => {
         .expect(200);
 
       const userId = signup.body.user.id as string;
-      const prisma = ctx.app.get(PrismaService).db;
+      const prisma = ctx.prisma.db;
       const rows = await prisma.outboxEvent.findMany({
         where: { eventType: 'users.logged_in', aggregateId: userId },
       });
@@ -329,7 +328,7 @@ describe('Auth E2E (Better Auth)', () => {
         .set('Cookie', cookie)
         .expect(200);
 
-      const prisma = ctx.app.get(PrismaService).db;
+      const prisma = ctx.prisma.db;
       const rows = await prisma.outboxEvent.findMany({
         where: { eventType: 'users.logged_out', aggregateId: userId },
       });

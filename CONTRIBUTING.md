@@ -210,7 +210,8 @@ Releases are cut through the Nx Release workflows, not by pushing to `main` by h
 2. Merge the PR from your own account; the **tag-release** workflow tags the squashed commit and
    calls **release**.
 3. `release` builds each image for `linux/amd64`, gates on a Trivy scan **before** pushing, then
-   pushes to GHCR with SBOM + SLSA provenance and signs the digest with Cosign.
+   pushes to GHCR with SBOM + SLSA provenance and signs the digest with Cosign. It adds the tags
+   only when both images passed.
 
 The release **stops at a signed image on GHCR — it does not deploy.** Rollout is
 deployment-specific and intentionally left out of CI; pull the published tag, run the migration

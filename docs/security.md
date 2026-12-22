@@ -98,24 +98,37 @@ manually when you want a pre-push check.
 
 The scan is a **pre-push gate**: `build-and-push` builds each image into the
 runner's local daemon, scans it, and only pushes to GHCR (then cosign-signs it)
-once Trivy is clean. A failing scan therefore publishes nothing — there is no
-window in which a vulnerable, signed `latest` is pullable, and nothing needs
-retracting. The push step is a cache hit on the layers the scan build produced.
+once Trivy is clean. The push has no tag: the `publish-tags` job adds the version
+tags and `latest` only after both images passed the scan and were signed. If one
+image fails, no tag moves, so a failed scan cannot leave `app` and `migration`
+at different releases. The push step is a cache hit on the layers the scan build produced.
 
 ### Cosign — supply-chain signatures
 
 Production images are signed with **keyless OIDC** via Sigstore Fulcio in
-`release.yml`. No long-lived signing keys; identity is the workflow ref +
-GitHub actor, recorded in the public Rekor transparency log.
+`release.yml`. No long-lived signing keys; identity is the workflow file and its
+Git ref, recorded in the public Rekor transparency log.
 
-Verify a published tag locally:
+The release verifies each signature before it publishes a tag. Verify a published tag locally:
 
 ```bash
-COSIGN_IDENTITY="https://github.com/<org>/<repo>/.github/workflows/release.yml@refs/tags/v1.2.3" \
+COSIGN_IDENTITY="https://github.com/<org>/<repo>/.github/workflows/release.yml@refs/heads/main" \
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com" \
-IMAGE_NAMESPACE="<org>/<repo>" IMAGE_TAG="v1.2.3" \
+IMAGE_NAMESPACE="<org>/<repo>" IMAGE_TAG="1.2.3" \
 ./scripts/security/sign-images.sh verify
 ```
+
+The certificate identity contains the Git ref that started the workflow, not always the tag:
+
+| How the release started                                                        | End of `COSIGN_IDENTITY`           |
+| ------------------------------------------------------------------------------ | ---------------------------------- |
+| Merge of a release PR (`tag-release.yml` calls `release.yml`), the normal path | `release.yml@refs/heads/main`      |
+| A `v*.*.*` tag that a person pushed                                            | `release.yml@refs/tags/v<version>` |
+
+The image tag has no leading `v`: the Git tag `v1.2.3` publishes the image tag `1.2.3`.
+
+The script and `release.yml` use the same Cosign version. Cosign v2.4 cannot find signatures that
+v3 makes, so update both together.
 
 Combined with the SBOM + max-mode provenance attestations the build emits,
 this produces a SLSA-3-compatible chain: every deployed digest can be traced
@@ -162,13 +175,14 @@ nightly (full-check.yml)
   ├── database-tests     (integration + e2e of all projects)
   └── production-smoke   (build the production images, boot them, check health)
 
-tag v*.*.*
+release (tag v*.*.*, or the merge of a release PR)
   ├── prime-build-cache  (shared build-prod stage → gha cache)
-  ├── build-and-push     (per app: build local → Trivy gate → push → cosign sign)
+  ├── build-and-push     (per app: build local → Trivy gate → push by digest → cosign sign)
   │     ├── build (load, no push)   buildx into the runner's daemon
   │     ├── trivy                   SARIF → GitHub Security; fails the job on CRITICAL/HIGH
-  │     ├── push                    only if Trivy passed; SBOM + provenance attestations
-  │     └── cosign sign             keyless via Fulcio OIDC
+  │     ├── push (no tag)           only if Trivy passed; SBOM + provenance attestations
+  │     └── cosign sign + verify    keyless via Fulcio OIDC
+  └── publish-tags       (tags both signed digests; runs only if both images passed)
 ```
 
 Release stops at signed, scanned images on GHCR. Database migration and rollout
@@ -186,8 +200,8 @@ are deployment-specific and intentionally not wired into this workflow — see
 | `GITLEAKS_VERSION` | Pin Gitleaks image                     | `v8.21.2`        |
 | `GITLEAKS_CONFIG`  | Custom rules file (path inside repo)   | (built-in)       |
 | `SEMGREP_VERSION`  | Pin Semgrep image                      | `1.99.0`         |
-| `OSV_VERSION`      | Pin OSV-Scanner image                  | `v2.0.2`         |
-| `COSIGN_VERSION`   | Pin Cosign image                       | `v2.4.1`         |
+| `OSV_VERSION`      | Pin OSV-Scanner image                  | `v2.7.1`         |
+| `COSIGN_VERSION`   | Pin Cosign image                       | `v3.1.5`         |
 | `COSIGN_IDENTITY`  | Expected signing identity for `verify` | (required)       |
 
 ## Application credentials
@@ -247,7 +261,7 @@ that matter, all enforced in code and pinned by tests:
   membership, so a departure at the same time cannot leave a live key.
 - **A new key holds only usable scopes.** `API_KEY_SCOPES` (`libs/modules/src/api-keys/domain/api-key-scopes.ts`)
   lists the permissions of the routes that carry `@AllowApiKey()`. When you open a route to keys,
-  add its permission to this list. `apps/api/src/app/api-key-scopes.spec.ts` fails if they differ.
+  add its permission to this list. `apps/api/src/app/route-access.spec.ts` fails if they differ.
 - **Keys are for servers only.** The CORS policy does not allow the `X-Api-Key` header, so a
   browser on another origin cannot send a key.
 - **Routes opt in explicitly** with `@AllowApiKey()`. A key presented to any other route is

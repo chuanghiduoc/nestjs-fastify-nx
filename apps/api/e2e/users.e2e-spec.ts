@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { SYSTEM_ROLES, USER_STATUS } from '@nestjs-fastify-nx/shared';
 import { createTestApp, cookieHeaderFromSetCookies, type TestAppContext } from './test-app';
+import { join, signUp as signUpActor } from './security/security-helpers';
 
 describe('Users E2E', () => {
   let ctx: TestAppContext;
@@ -71,7 +72,7 @@ describe('Users E2E', () => {
     // The listing is organization-scoped now, so an ordinary member is allowed to see their own
     // organization's members. What is refused is a role that does not carry member:read.
     it('returns 403 with Problem Details when the role lacks member:read', async () => {
-      const prisma = ctx.app.get(PrismaService).db;
+      const prisma = ctx.prisma.db;
       const membership = await prisma.member.findFirstOrThrow();
       await prisma.organizationRole.create({
         data: {
@@ -93,7 +94,7 @@ describe('Users E2E', () => {
     });
 
     it('lists only members of the caller organization', async () => {
-      const prisma = ctx.app.get(PrismaService).db;
+      const prisma = ctx.prisma.db;
       const outsider = await prisma.user.create({
         data: { email: 'outsider@example.com', name: 'Outsider', updatedAt: new Date() },
       });
@@ -138,6 +139,40 @@ describe('Users E2E', () => {
       expect(res.body).not.toHaveProperty('page');
       expect(res.body).not.toHaveProperty('pageSize');
       expect(res.body).not.toHaveProperty('totalCount');
+    });
+
+    it('applies each filter and continues after the cursor', async () => {
+      const owner = await signUpActor(ctx, 'filter-owner');
+      const viewer = await signUpActor(ctx, 'filter-viewer');
+      await join(ctx, owner, viewer, SYSTEM_ROLES.VIEWER);
+      await ctx.prisma.db.user.update({
+        where: { id: viewer.userId },
+        data: { status: USER_STATUS.INACTIVE },
+      });
+      const list = async (query: object) => {
+        const res = await request(ctx.app.getHttpServer())
+          .get('/api/v1/admin/users')
+          .query(query)
+          .set('Cookie', owner.cookie)
+          .expect(200);
+        return {
+          emails: res.body.data.map((user: { email: string }) => user.email),
+          hasMore: res.body.hasMore,
+          lastCursor: res.body.lastCursor,
+        };
+      };
+
+      const onlyViewer = { emails: [viewer.email], hasMore: false };
+      expect(await list({ role: SYSTEM_ROLES.VIEWER })).toMatchObject(onlyViewer);
+      expect(await list({ status: USER_STATUS.INACTIVE })).toMatchObject(onlyViewer);
+      expect(await list({ search: 'FILTER-VIEWER' })).toMatchObject(onlyViewer);
+
+      const firstPage = await list({ limit: 1 });
+      expect(firstPage).toMatchObject({ emails: [viewer.email], hasMore: true });
+      expect(await list({ limit: 1, startingAfter: firstPage.lastCursor })).toMatchObject({
+        emails: [owner.email],
+        hasMore: false,
+      });
     });
 
     it('rejects limit > 100 with 422 validation_failed', async () => {

@@ -1,7 +1,8 @@
 import {
+  apiRoleUrl,
   createTestContainers,
   deployTestMigrations,
-  provisionRlsRole,
+  provisionRuntimeRoles,
 } from '@nestjs-fastify-nx/testing';
 import type { TestContainers } from '@nestjs-fastify-nx/testing';
 
@@ -19,26 +20,31 @@ function assertDisposableDatabase(databaseUrl: string): void {
   const name = decodeURIComponent(new URL(databaseUrl).pathname.slice(1));
   if (DISPOSABLE_DATABASE_NAME.test(name)) return;
   throw new Error(
-    `E2E_DATABASE_URL points to the database "${name}". The suite deletes all rows. Use a database with "test" or "e2e" in its name.`,
+    `E2E_ADMIN_DATABASE_URL points to the database "${name}". The suite deletes all rows. Use a database with "test" or "e2e" in its name.`,
   );
 }
 
 export async function setup(): Promise<void> {
   const externalDbUrl = process.env['E2E_DATABASE_URL'];
+  const externalAdminDbUrl = process.env['E2E_ADMIN_DATABASE_URL'];
   const externalRedisHost = process.env['E2E_REDIS_HOST'];
   const externalRedisPort = process.env['E2E_REDIS_PORT'];
-  const externalValues = [externalDbUrl, externalRedisHost, externalRedisPort];
+  const externalValues = [externalDbUrl, externalAdminDbUrl, externalRedisHost, externalRedisPort];
   if (externalValues.some(Boolean) && !externalValues.every(Boolean)) {
     throw new Error(
-      'E2E_DATABASE_URL, E2E_REDIS_HOST and E2E_REDIS_PORT must be provided together',
+      'E2E_DATABASE_URL (api_user of provision-runtime-roles.sh), E2E_ADMIN_DATABASE_URL (owner), E2E_REDIS_HOST and E2E_REDIS_PORT must be provided together',
     );
   }
 
-  if (externalDbUrl && externalRedisHost && externalRedisPort) {
-    assertDisposableDatabase(externalDbUrl);
-    deployTestMigrations(externalDbUrl);
-    const rlsUrl = await provisionRlsRole(externalDbUrl);
-    configureTestEnvironment(rlsUrl, externalRedisHost, externalRedisPort, externalDbUrl);
+  if (externalDbUrl && externalAdminDbUrl && externalRedisHost && externalRedisPort) {
+    assertDisposableDatabase(externalAdminDbUrl);
+    deployTestMigrations(externalAdminDbUrl);
+    configureTestEnvironment(
+      externalDbUrl,
+      externalRedisHost,
+      externalRedisPort,
+      externalAdminDbUrl,
+    );
     return;
   }
 
@@ -68,17 +74,16 @@ export async function setup(): Promise<void> {
   // The app connects as a NOBYPASSRLS role, not the container superuser, so every
   // e2e request exercises row-level security exactly as production does. Migrations
   // above still run as the owner.
-  let appDbUrl: string;
   try {
-    appDbUrl = await provisionRlsRole(dbUrl);
+    await provisionRuntimeRoles(containers.postgres, containers.postgres.getDatabase());
   } catch (err) {
-    console.error('failed to provision the RLS role — aborting e2e run', err);
+    console.error('failed to provision the runtime roles — aborting e2e run', err);
     await stopContainers();
     process.exit(1);
   }
 
   configureTestEnvironment(
-    appDbUrl,
+    apiRoleUrl(dbUrl),
     containers.redis.getHost(),
     String(containers.redis.getFirstMappedPort()),
     dbUrl,
@@ -89,7 +94,7 @@ function configureTestEnvironment(
   dbUrl: string,
   redisHost: string,
   redisPort: string,
-  adminDbUrl: string = dbUrl,
+  adminDbUrl: string,
 ): void {
   // Forked workers inherit env from global setup, so every module-init read sees test endpoints.
   process.env['DATABASE_URL'] = dbUrl;

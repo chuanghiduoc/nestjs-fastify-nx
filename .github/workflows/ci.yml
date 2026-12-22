@@ -29,7 +29,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --name-only "$BASE_SHA" HEAD | grep -qvE '(\.md$|^docs/|^\.github/(skills|prompts)/)'; then
+          changed_files=$(git diff --name-only "$BASE_SHA" HEAD)
+          if grep -qvE '(\.md$|^docs/|^\.github/(skills|prompts)/)' <<< "$changed_files"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
@@ -72,6 +73,8 @@ jobs:
         run: ./scripts/security/scan-sast.sh
 
   main:
+    needs: changes
+    if: ${{ !cancelled() || (github.event_name == 'pull_request' && needs.changes.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -79,6 +82,12 @@ jobs:
       NX_CACHE_DIRECTORY: .nx/cache
       NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
     steps:
+      - name: Require the change detection to succeed
+        if: github.event_name == 'pull_request' && needs.changes.result != 'success'
+        run: |
+          echo "::error::The changes job did not succeed, so the jobs that depend on it did not run."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -141,7 +150,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Validate production compose overlay
+      - name: Validate the production, lite, malware-scan and Swarm overlays
         env:
           APP_IMAGE: example.invalid/app:ci
           MIGRATION_IMAGE: example.invalid/migration:ci
@@ -149,10 +158,26 @@ jobs:
           POSTGRES_ADMIN_PASSWORD: ${{ github.run_id }}
           GARAGE_ADMIN_TOKEN: ${{ github.run_id }}
           GARAGE_RPC_SECRET: ${{ github.run_id }}
+          STORAGE_PUBLIC_ENDPOINT: https://storage.example.invalid
         run: |
+          set -o pipefail
           cp .env.example .env
           touch .env.api .env.worker .env.scheduler .env.migration
-          docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml config -q
+          production=(docker compose -p app --env-file .env -f docker/compose.yml -f docker/compose.prod.yml)
+          lite=(-f docker/compose.lite.yml)
+          malware_scan=(-f docker/compose.malware-scan.yml)
+          swarm=(-f docker/compose.swarm.yml)
+
+          "${production[@]}" config -q
+          "${production[@]}" "${lite[@]}" config -q
+          "${production[@]}" "${malware_scan[@]}" config -q
+          "${production[@]}" "${lite[@]}" "${malware_scan[@]}" config -q
+          "${production[@]}" "${swarm[@]}" config --format json \
+            | node scripts/security/swarmify-compose.mjs \
+            | docker stack config -c - > /dev/null
+          "${production[@]}" "${swarm[@]}" "${malware_scan[@]}" config --format json \
+            | node scripts/security/swarmify-compose.mjs \
+            | docker stack config -c - > /dev/null
 
   docker-images:
     if: github.event_name == 'push'

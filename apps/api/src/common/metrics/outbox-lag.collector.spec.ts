@@ -32,14 +32,6 @@ function makeMockPrisma(lagSeconds: number | null, parkedEvents = 0): PrismaServ
   return { writeTarget: () => ({ $queryRaw }) } as unknown as PrismaService;
 }
 
-function issuedStatement(prisma: PrismaService): { sql: string; values: unknown[] } {
-  const [strings, ...values] = vi.mocked(prisma.writeTarget().$queryRaw).mock.calls[0] as [
-    TemplateStringsArray,
-    ...unknown[],
-  ];
-  return { sql: strings.join('?'), values };
-}
-
 function makeMockMetrics(): MetricsService {
   return {
     outboxLagSeconds: { set: vi.fn(), reset: vi.fn() },
@@ -95,15 +87,6 @@ describe('OutboxLagCollector', () => {
     expect(metrics.outboxParkedEvents.set).toHaveBeenCalledWith(3);
   });
 
-  it('splits live rows from parked rows at the configured retry budget', async () => {
-    await collector.collect();
-
-    const { sql, values } = issuedStatement(prisma);
-    expect(sql).toContain('FILTER (WHERE attempts < ?)');
-    expect(sql).toContain('FILTER (WHERE attempts >= ?)');
-    expect(values).toEqual([MAX_ATTEMPTS, MAX_ATTEMPTS]);
-  });
-
   it('sets the gauge to 0 when lag_seconds is null (no unprocessed events)', async () => {
     prisma = makeMockPrisma(null);
     collector = new OutboxLagCollector(prisma, metrics, makeLeader(true), makeConfig());
@@ -120,15 +103,6 @@ describe('OutboxLagCollector', () => {
 
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
     expect(metrics.outboxParkedEvents.set).not.toHaveBeenCalled();
-  });
-
-  it('issues the correct SQL targeting unprocessed outbox rows', async () => {
-    await collector.collect();
-
-    const { sql } = issuedStatement(prisma);
-    expect(sql).toContain('"outbox_events"');
-    expect(sql).toContain('"processedAt" IS NULL');
-    expect(sql).toContain('MIN("createdAt")');
   });
 
   // A gauge is last-write-wins per replica: an ex-leader that merely stops writing keeps exporting

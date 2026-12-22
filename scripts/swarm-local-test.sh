@@ -64,12 +64,12 @@ export WORKER_REPLICAS="${WORKER_REPLICAS:-2}"
 # Docker 29.x's stack deploy parser doesn't resolve the `!override`/`!reset` tags
 # our compose.swarm.yml relies on — produces `depends_on must be a list` on worker/scheduler.
 # Workaround: let `docker compose config` resolve the merge first, then pipe the
-# canonical YAML into stack deploy. `--resolve-image=never` keeps the local image store.
+# canonical model into stack deploy. `--resolve-image=never` keeps the local image store.
 # Compose → Swarm canonicalisation pipeline:
 #   1. `docker compose config` resolves overlays + interpolation
 #   2. swarmify-compose.mjs flattens depends_on map → list (Swarm only takes short-form;
 #      compose drops the `!override` tag during merge so we re-canonicalise here)
-#   3. docker stack deploy consumes the canonical YAML from stdin
+#   3. docker stack deploy consumes the canonical model from stdin
 docker compose \
   --env-file .env \
   -f docker/compose.yml \
@@ -78,6 +78,6 @@ docker compose \
   -f docker/compose.swarm-local-test.yml \
   -f docker/compose.swarm-local-test-overrides.yml \
   -f docker/compose.prod-smoke-db.yml \
-  config \
+  config --format json \
   | node "${SCRIPT_DIR}/security/swarmify-compose.mjs" \
   | docker stack deploy --resolve-image=never -c - "$STACK"

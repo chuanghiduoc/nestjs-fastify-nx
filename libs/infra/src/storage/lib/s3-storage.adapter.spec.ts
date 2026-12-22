@@ -89,7 +89,7 @@ describe('S3StorageAdapter', () => {
     stream.close();
     stream.close();
     expect(body.destroyed).toBe(true);
-    storage.onModuleDestroy();
+    storage.onApplicationShutdown();
   });
 
   it('streams the original object bytes and supports closing after consumption', async () => {
@@ -102,7 +102,7 @@ describe('S3StorageAdapter', () => {
     stream.close();
     expect(Buffer.concat(chunks).toString()).toBe('firstsecond');
     expect(body.destroyed).toBe(true);
-    storage.onModuleDestroy();
+    storage.onApplicationShutdown();
   });
 
   it('gives up on a storage connection that stays silent instead of waiting forever', async () => {
@@ -116,7 +116,7 @@ describe('S3StorageAdapter', () => {
     ).client.config;
 
     expect((await requestHandler.configProvider).socketTimeout).toBe(120_000);
-    storage.onModuleDestroy();
+    storage.onApplicationShutdown();
   });
 
   let adapter: S3StorageAdapter;

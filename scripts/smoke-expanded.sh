@@ -141,10 +141,10 @@ GQL_USERS=$(curl -s -o "$TMP_DIR/gql-users.json" --max-time 10 -w '%{http_code}'
   -H "Content-Type: application/json" -H "Cookie: $COOKIE" \
   -d '{"query":"query { users(limit:5) { data { id email } hasMore lastCursor } }"}')
 check "POST /graphql query users (USER cookie)" "200" "$GQL_USERS"
-# `users` is organization-scoped (member:read), not platform-scoped: a signed-in member reads their
-# own organization's members and must NOT get an authorization error. What the query must never do
-# is return members of another organization — the e2e suite covers that, since this smoke stack has
-# only one tenant.
+# `users` is organization-scoped (member:read), not platform-scoped: this caller owns a personal
+# organization, so the query must NOT get an authorization error. This check does not prove that
+# the members of another organization stay hidden. apps/api/e2e/graphql.e2e-spec.ts proves it with
+# two organizations.
 if node -e "const r=require(process.argv[1]); process.exit(Array.isArray(r.errors)&&r.errors.length>0?0:1)" "$TMP_DIR/gql-users.json"; then
   check "GraphQL users allows an organization member" "allowed" "unexpected-error"
 else
