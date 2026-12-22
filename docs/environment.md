@@ -196,15 +196,15 @@ Optional. Each provider activates only when **both** its `*_CLIENT_ID` and `*_CL
 
 Two-tier auth rate limit (Auth0/Cognito pattern). STRICT bucket guards
 credential endpoints (`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`)
-keyed by IP + email. `change-password` and `change-email` use the STRICT per-IP
-limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
+keyed by IP + email. `change-password`, `change-email`, `verify-password` and
+`delete-user` use the STRICT per-IP limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
 `revoke-session`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
 because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 
 | Variable                            | Default    | Required | Description                                                                                                       |
 | ----------------------------------- | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
 | `AUTH_RATE_LIMIT_MAX`               | `5`        | No       | STRICT: max requests per window, per route, for one normalized email account; successful sign-in resets the count |
-| `AUTH_IP_RATE_LIMIT_MAX`            | `50`       | No       | STRICT: total credential requests per client network (IPv4 address or IPv6 /64) per window                        |
+| `AUTH_IP_RATE_LIMIT_MAX`            | `50`       | No       | STRICT: max requests per window, per credential route, for one client network (IPv4 address or IPv6 /64)          |
 | `AUTH_RATE_LIMIT_WINDOW_MS`         | `900000`   | No       | STRICT window in milliseconds (15 min default)                                                                    |
 | `AUTH_SESSION_RATE_LIMIT_MAX`       | `60`       | No       | LOOSE: max requests per window on other `/api/auth/*` paths (per client network)                                  |
 | `AUTH_SESSION_RATE_LIMIT_WINDOW_MS` | `60000`    | No       | LOOSE window in milliseconds (60 sec default)                                                                     |

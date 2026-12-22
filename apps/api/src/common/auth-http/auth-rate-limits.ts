@@ -28,6 +28,8 @@ export const STRICT_RATE_LIMITED_AUTH_PATHS = new Set([
   ...STRICT_AUTH_PATHS,
   '/api/auth/change-password',
   '/api/auth/change-email',
+  '/api/auth/verify-password',
+  '/api/auth/delete-user',
 ]);
 
 export const RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS = 5;

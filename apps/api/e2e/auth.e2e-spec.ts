@@ -303,13 +303,9 @@ describe('Auth E2E (Better Auth)', () => {
         .set('Cookie', cookie)
         .expect(200);
 
-      // Sign-out responds with Set-Cookie headers that expire session_token and
-      // session_data (Max-Age=0). A real browser replaces its stored cookies
-      // with these cleared ones, so subsequent requests carry no valid session.
-      // Note: cookieCache is enabled (60s in better-auth.config.ts) — the
-      // original sign-up cookie keeps verifying for the cache window because
-      // session_data is self-contained and signed; the realistic post-signout
-      // state is the cleared cookies the server just sent back.
+      // Sign-out responds with Set-Cookie headers that expire session_token
+      // (Max-Age=0). A real browser replaces its stored cookies with these
+      // cleared ones, so subsequent requests carry no valid session.
       const clearedCookie = cookieHeaderFromSetCookies(signOut.headers['set-cookie']);
       expect(clearedCookie).toMatch(/better-auth\.session_token=/);
 
