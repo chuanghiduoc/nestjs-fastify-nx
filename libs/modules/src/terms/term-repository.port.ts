@@ -1,3 +1,4 @@
+import type { CursorPageSlice, DecodedCursor } from '@nestjs-fastify-nx/shared';
 import type { Term, TermType } from './term.entity';
 
 export const TERM_REPOSITORY = Symbol('TERM_REPOSITORY');
@@ -9,9 +10,14 @@ export interface TermAcceptanceRecord {
   readonly acceptedAt: Date;
 }
 
+export interface TermPage {
+  readonly startingAfter?: DecodedCursor;
+  readonly limit: number;
+}
+
 export interface TermRepositoryPort {
-  findPublished(): Promise<Term[]>;
-  findDrafts(): Promise<Term[]>;
+  findPublished(page: TermPage): Promise<CursorPageSlice<Term>>;
+  findDrafts(page: TermPage): Promise<CursorPageSlice<Term>>;
   findLatestPublished(type: TermType): Promise<Term | null>;
   findById(id: string): Promise<Term | null>;
   create(term: Term): Promise<void>;

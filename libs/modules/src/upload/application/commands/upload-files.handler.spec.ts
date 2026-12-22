@@ -26,7 +26,7 @@ function build(options: { scan?: boolean } = {}) {
     deleteIfStatus: vi.fn().mockResolvedValue(undefined),
   };
   const publication = {
-    result: vi.fn(async (file: StoredFile) => ({ id: file.id, status: file.status })),
+    accepted: vi.fn(async (file: StoredFile) => ({ id: file.id, status: file.status })),
   };
   const handler = new UploadFilesHandler(
     storage as unknown as StoragePort,
@@ -84,7 +84,7 @@ describe('UploadFilesHandler', () => {
         files.publishBatch.mock.invocationCallOrder[0] ?? 0,
       );
       expect(files.publishBatch.mock.invocationCallOrder[0]).toBeLessThan(
-        publication.result.mock.invocationCallOrder[0] ?? 0,
+        publication.accepted.mock.invocationCallOrder[0] ?? 0,
       );
       expect(results.every((file) => file.status === status)).toBe(true);
       expect(storage.delete).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ describe('UploadFilesHandler', () => {
 
   it('does not delete published files when generating the result fails', async () => {
     const { handler, command, publication, storage, files } = build();
-    publication.result.mockRejectedValue(new Error('signing failed'));
+    publication.accepted.mockRejectedValue(new Error('signing failed'));
     await expect(handler.execute(command)).rejects.toThrow('signing failed');
     expect(files.publishBatch).toHaveBeenCalledOnce();
     expect(storage.delete).not.toHaveBeenCalled();

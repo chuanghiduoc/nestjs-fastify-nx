@@ -1,8 +1,39 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString, Matches, ValidateBy } from 'class-validator';
+import { CursorPaginationDto } from '@nestjs-fastify-nx/contracts';
+import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  Min,
+  ValidateBy,
+} from 'class-validator';
 import { TERM_TYPES, VERSION_PATTERN } from './term.entity';
 
 const MAX_TERM_CONTENT_JSON_BYTES = 1_000_000;
+const DEFAULT_TERMS_PER_PAGE = 10;
+const MAX_TERMS_PER_PAGE = 20;
+
+export class ListTermsFilterDto extends CursorPaginationDto {
+  @ApiPropertyOptional({
+    type: Number,
+    description:
+      'Items per page (1–20). The maximum is lower than on other lists because each item carries the full document.',
+    minimum: 1,
+    maximum: MAX_TERMS_PER_PAGE,
+    default: DEFAULT_TERMS_PER_PAGE,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_TERMS_PER_PAGE)
+  override limit = DEFAULT_TERMS_PER_PAGE;
+}
 
 export class CreateTermDto {
   @ApiProperty({ enum: TERM_TYPES, description: 'Which legal document this is.' })

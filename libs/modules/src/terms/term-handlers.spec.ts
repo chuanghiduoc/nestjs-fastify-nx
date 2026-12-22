@@ -29,8 +29,8 @@ function eventsDouble() {
 
 function bindAll(repository: InMemoryTermRepository): TermRepositoryPort {
   return {
-    findPublished: () => repository.findPublished(),
-    findDrafts: () => repository.findPublished(),
+    findPublished: (page) => repository.findPublished(page),
+    findDrafts: (page) => repository.findDrafts(page),
     findLatestPublished: (type) => repository.findLatestPublished(type),
     findById: (id) => repository.findById(id),
     create: (term) => repository.create(term),

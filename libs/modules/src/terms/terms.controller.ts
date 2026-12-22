@@ -8,6 +8,7 @@ import {
   ParseEnumPipe,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
@@ -23,8 +24,10 @@ import {
 } from '@nestjs/swagger';
 import {
   ApiCommonErrors,
+  ApiPaginatedResponse,
   ApiUnpaginatedListResponse,
   ListResponseDto,
+  toCursorListResponse,
   toUnpaginatedListResponse,
 } from '@nestjs-fastify-nx/contracts';
 import { CurrentUser, Roles, type AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
@@ -38,7 +41,12 @@ import { CreateTermCommand } from './create-term';
 import { PublishTermCommand } from './publish-term';
 import { AcceptTermCommand } from './accept-term';
 import { TERM_TYPE, TERM_TYPES, type TermType } from './term.entity';
-import { CreateTermDto, TermAcceptanceResponseDto, TermResponseDto } from './terms.dto';
+import {
+  CreateTermDto,
+  ListTermsFilterDto,
+  TermAcceptanceResponseDto,
+  TermResponseDto,
+} from './terms.dto';
 
 const TERMS_PATH = '/api/v1/terms';
 const DRAFTS_PATH = '/api/v1/terms/drafts';
@@ -58,16 +66,18 @@ export class TermsController {
   @ApiOperation({
     summary: 'List published legal documents',
     description:
-      'Returns every published version, newest first per type. Unpublished drafts are never exposed here. The set is small and bounded, so it is not paginated.',
+      'Cursor-paginated, newest publication first. Unpublished drafts are never exposed here. To read the current version of one document, use `GET /terms/{type}/latest`.',
   })
-  @ApiUnpaginatedListResponse(TermResponseDto, {
-    description: 'Published terms. Not paginated.',
+  @ApiPaginatedResponse(TermResponseDto, {
+    description: 'Cursor-paginated list of published terms.',
   })
   @ApiCommonErrors()
-  async list(): Promise<ListResponseDto<TermResponseDto>> {
-    const result = await this.queryBus.execute(new ListPublishedTermsQuery());
+  async list(@Query() filter: ListTermsFilterDto): Promise<ListResponseDto<TermResponseDto>> {
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
+      new ListPublishedTermsQuery(filter.limit, filter.startingAfter),
+    );
 
-    return toUnpaginatedListResponse(TERMS_PATH, result.data);
+    return toCursorListResponse({ url: TERMS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Get('acceptances')
@@ -94,14 +104,16 @@ export class TermsController {
   @ApiOperation({
     summary: 'List the draft versions',
     description:
-      'Returns every version that is not published, newest first. Use it to find the id of a draft before you publish it.',
+      'Cursor-paginated, newest first. Use it to find the id of a draft before you publish it.',
   })
-  @ApiUnpaginatedListResponse(TermResponseDto, { description: 'Draft terms. Not paginated.' })
+  @ApiPaginatedResponse(TermResponseDto, { description: 'Cursor-paginated list of draft terms.' })
   @ApiCommonErrors()
-  async drafts(): Promise<ListResponseDto<TermResponseDto>> {
-    const result = await this.queryBus.execute(new ListDraftTermsQuery());
+  async drafts(@Query() filter: ListTermsFilterDto): Promise<ListResponseDto<TermResponseDto>> {
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
+      new ListDraftTermsQuery(filter.limit, filter.startingAfter),
+    );
 
-    return toUnpaginatedListResponse(DRAFTS_PATH, result.data);
+    return toCursorListResponse({ url: DRAFTS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Get(':type/latest')

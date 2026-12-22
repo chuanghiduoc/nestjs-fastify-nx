@@ -71,6 +71,41 @@ describe('Terms E2E', () => {
     }
   });
 
+  it.each(['', '/drafts'])('pages through the list at GET /terms%s', async (path) => {
+    const publish = path === '';
+    for (const version of ['v1', 'v2', 'v3']) {
+      await post('', staff, { ...DRAFT, version, publish }).expect(201);
+    }
+    const page = async (query: object) =>
+      (
+        await request(ctx.app.getHttpServer())
+          .get(`${TERMS}${path}`)
+          .query(query)
+          .set('Cookie', staff.cookie)
+          .expect(200)
+      ).body;
+
+    const first = await page({ limit: 2 });
+    const second = await page({ limit: 2, startingAfter: first.lastCursor });
+
+    expect([first.hasMore, second.hasMore]).toEqual([true, false]);
+    const versions = [...first.data, ...second.data].map(({ version }) => version);
+    expect(versions).toEqual(['v3', 'v2', 'v1']);
+  });
+
+  it.each([{ limit: 21 }, { startingAfter: 'not-a-cursor' }])(
+    'refuses the page %o',
+    async (query) => {
+      const res = await request(ctx.app.getHttpServer())
+        .get(TERMS)
+        .query(query)
+        .set('Cookie', customer.cookie);
+
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+    },
+  );
+
   it('refuses an organization owner who is not platform staff', async () => {
     const { id } = (await post('', staff, DRAFT).expect(201)).body;
 

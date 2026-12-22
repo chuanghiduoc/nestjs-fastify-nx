@@ -6,7 +6,11 @@ import type {
   StoredFileRepositoryPort,
   StoredFileTransitionFields,
 } from '../../domain/ports/stored-file-repository.port';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
+import {
+  STORED_FILE_STATUS,
+  type NextStoredFileStatus,
+  type StoredFileStatus,
+} from '../../domain/stored-file-status';
 import type { MalwareScanOutcome } from '../../domain/malware-scan-outcome';
 
 interface StoredFileRow {
@@ -127,19 +131,19 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
     return result.count > 0;
   }
 
-  transition(
+  transition<From extends StoredFileStatus>(
     id: string,
-    from: StoredFileStatus,
-    to: StoredFileStatus,
+    from: From,
+    to: NextStoredFileStatus<From>,
     fields?: StoredFileTransitionFields,
   ): Promise<boolean> {
     return this.setStatus({ id }, from, to, fields);
   }
 
-  transitionByKey(
+  transitionByKey<From extends StoredFileStatus>(
     key: string,
-    from: StoredFileStatus,
-    to: StoredFileStatus,
+    from: From,
+    to: NextStoredFileStatus<From>,
     fields?: StoredFileTransitionFields,
   ): Promise<boolean> {
     return this.setStatus({ key }, from, to, fields);

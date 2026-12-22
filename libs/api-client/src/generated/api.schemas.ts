@@ -861,7 +861,7 @@ export interface StoredFileDto {
   status: StoredFileDtoStatus;
   /** Storage key under which the file was persisted. */
   key: string;
-  /** Signed download URL, present when the file is READY. */
+  /** Signed download URL that expires. Present when the file is READY, except in the response of `POST /upload` and `POST /upload/batch`: read it from `GET /upload/{id}`. */
   url?: string;
   /** Storage bucket the file landed in. */
   bucket: string;
@@ -1149,9 +1149,19 @@ export type FeatureFlagsList200 = ListResponseDto & {
   data?: FeatureFlagResponseDto[];
 };
 
+export type TermsListParams = {
+  /**
+   * Items per page (1–20). The maximum is lower than on other lists because each item carries the full document.
+   * @minimum 1
+   * @maximum 20
+   */
+  limit?: number;
+  /** Opaque cursor for the next page — pass the previous response's `lastCursor` value verbatim. The encoded format is `base64url(sortField.toISOString():id)` and clients MUST NOT construct it manually. */
+  startingAfter?: string;
+};
+
 export type TermsList200 = ListResponseDto & {
   data?: TermResponseDto[];
-  hasMore?: false;
 };
 
 export type TermsAcceptances200 = ListResponseDto & {
@@ -1159,9 +1169,19 @@ export type TermsAcceptances200 = ListResponseDto & {
   hasMore?: false;
 };
 
+export type TermsDraftsParams = {
+  /**
+   * Items per page (1–20). The maximum is lower than on other lists because each item carries the full document.
+   * @minimum 1
+   * @maximum 20
+   */
+  limit?: number;
+  /** Opaque cursor for the next page — pass the previous response's `lastCursor` value verbatim. The encoded format is `base64url(sortField.toISOString():id)` and clients MUST NOT construct it manually. */
+  startingAfter?: string;
+};
+
 export type TermsDrafts200 = ListResponseDto & {
   data?: TermResponseDto[];
-  hasMore?: false;
 };
 
 export type SessionsListParams = {

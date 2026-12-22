@@ -32,6 +32,7 @@ import { customAxiosInstance } from '../lib/axios-instance';
 
 export const getUpload = () => {
   /**
+   * The response has no download URL, because an `Idempotency-Key` can replay it after a signed URL expires. Read the URL from `GET /upload/{id}`.
    * @summary Upload one file through the backend.
    */
   const uploadUpload = (uploadUploadBody: UploadUploadBody) => {
@@ -46,6 +47,7 @@ export const getUpload = () => {
     });
   };
   /**
+   * The response has no download URL, because an `Idempotency-Key` can replay it after a signed URL expires. Read the URL from `GET /upload/{id}`.
    * @summary Upload multiple files through the backend as one batch.
    */
   const uploadUploadBatch = (uploadUploadBatchBody: UploadUploadBatchBody) => {

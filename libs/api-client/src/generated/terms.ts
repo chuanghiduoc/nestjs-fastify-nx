@@ -23,18 +23,20 @@ import type {
   TermResponseDto,
   TermsAcceptances200,
   TermsDrafts200,
+  TermsDraftsParams,
   TermsList200,
+  TermsListParams,
 } from './api.schemas';
 
 import { customAxiosInstance } from '../lib/axios-instance';
 
 export const getTerms = () => {
   /**
-   * Returns every published version, newest first per type. Unpublished drafts are never exposed here. The set is small and bounded, so it is not paginated.
+   * Cursor-paginated, newest publication first. Unpublished drafts are never exposed here. To read the current version of one document, use `GET /terms/{type}/latest`.
    * @summary List published legal documents
    */
-  const termsList = () => {
-    return customAxiosInstance<TermsList200>({ url: `/api/v1/terms`, method: 'GET' });
+  const termsList = (params?: TermsListParams) => {
+    return customAxiosInstance<TermsList200>({ url: `/api/v1/terms`, method: 'GET', params });
   };
   /**
    * Versions are immutable once created — publish a new version rather than editing a published one.
@@ -59,11 +61,15 @@ export const getTerms = () => {
     });
   };
   /**
-   * Returns every version that is not published, newest first. Use it to find the id of a draft before you publish it.
+   * Cursor-paginated, newest first. Use it to find the id of a draft before you publish it.
    * @summary List the draft versions
    */
-  const termsDrafts = () => {
-    return customAxiosInstance<TermsDrafts200>({ url: `/api/v1/terms/drafts`, method: 'GET' });
+  const termsDrafts = (params?: TermsDraftsParams) => {
+    return customAxiosInstance<TermsDrafts200>({
+      url: `/api/v1/terms/drafts`,
+      method: 'GET',
+      params,
+    });
   };
   /**
    * @summary Read the newest published version of one document
