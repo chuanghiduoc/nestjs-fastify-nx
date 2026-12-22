@@ -1,11 +1,6 @@
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { I18N_KEYS, ERROR_CODES, fieldProblem } from '@nestjs-fastify-nx/contracts';
-import { generateId } from '@nestjs-fastify-nx/shared';
-
-// Deliberately NOT `uuid`'s `validate()`: that enforces an RFC version/variant, while this must
-// mirror what the `audit_logs.id` Postgres UUID column accepts — any 8-4-4-4-12 hex. The goal is to
-// turn caller bugs into a legible domain error, not to reject ids the database would have stored.
-const POSTGRES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { generateId, isPostgresUuid } from '@nestjs-fastify-nx/shared';
 
 export interface AuditLogProps {
   id: string;
@@ -48,7 +43,7 @@ export class AuditLog {
           }),
         );
       }
-      if (!POSTGRES_UUID.test(input.id)) {
+      if (!isPostgresUuid(input.id)) {
         throw new DomainException(
           fieldProblem({
             kind: 'validation',

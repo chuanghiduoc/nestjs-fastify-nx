@@ -32,7 +32,7 @@ function uploadConcurrencyEnv(fallback: number) {
   return z
     .string()
     .trim()
-    .regex(/^\d+$/)
+    .regex(z.regexes.integer)
     .transform(Number)
     .pipe(z.number().int().min(1).max(UPLOAD_CONCURRENCY_MAX))
     .default(fallback);

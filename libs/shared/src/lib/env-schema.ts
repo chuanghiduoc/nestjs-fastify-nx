@@ -170,8 +170,10 @@ interface DatabaseUrlEnv {
   DATABASE_URL: string;
 }
 
+const POSTGRES_SCHEMES = ['postgres://', 'postgresql://'];
+
 export function refineDatabaseUrlProd(data: DatabaseUrlEnv, ctx: z.RefinementCtx): void {
-  if (!/^postgres(ql)?:\/\//.test(data.DATABASE_URL)) {
+  if (!POSTGRES_SCHEMES.some((scheme) => data.DATABASE_URL.startsWith(scheme))) {
     ctx.addIssue({
       code: 'custom',
       path: ['DATABASE_URL'],

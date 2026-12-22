@@ -1,9 +1,11 @@
+import { z } from 'zod';
+
 // For code paths that run before ConfigService is available (Sentry init, Fastify adapter, cron literals).
 export function intEnv(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const normalized = raw.trim();
-  if (!/^-?\d+$/.test(normalized)) return fallback;
+  if (!z.regexes.integer.test(normalized)) return fallback;
   const parsed = Number(normalized);
   return Number.isSafeInteger(parsed) ? parsed : fallback;
 }

@@ -78,6 +78,13 @@ describe('refineDatabaseUrlProd', () => {
     expect(() => schema.parse({ DATABASE_URL: 'postgres://localhost/db' })).not.toThrow();
     expect(() => schema.parse({ DATABASE_URL: 'postgresql://localhost/db' })).not.toThrow();
   });
+
+  it('accepts a connection through a Unix socket, which has no host in the URL', () => {
+    const schema = z.object({ DATABASE_URL: z.string() }).superRefine(refineDatabaseUrlProd);
+    expect(() =>
+      schema.parse({ DATABASE_URL: 'postgresql://app:secret@/db?host=/var/run/postgresql' }),
+    ).not.toThrow();
+  });
 });
 
 describe('refineStorageProd', () => {

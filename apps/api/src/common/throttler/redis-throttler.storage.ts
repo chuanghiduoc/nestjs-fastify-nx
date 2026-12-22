@@ -1,5 +1,6 @@
 import type { ThrottlerStorage } from '@nestjs/throttler';
 import type Redis from 'ioredis';
+import { z } from 'zod';
 
 export const THROTTLER_INCREMENT_SCRIPT = `
 local blockTtl = redis.call('pttl', KEYS[2])
@@ -31,7 +32,6 @@ type ThrottlerStorageRecord = Awaited<ReturnType<ThrottlerStorage['increment']>>
 const MILLISECONDS_PER_SECOND = 1000;
 const BLOCKED_FLAG = 1;
 const INCREMENT_REPLY_LENGTH = 4;
-const INTEGER_REPLY = /^-?\d+$/;
 
 type IncrementReply = readonly [
   totalHits: number,
@@ -42,7 +42,7 @@ type IncrementReply = readonly [
 
 function toInteger(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isInteger(value)) return value;
-  if (typeof value === 'string' && INTEGER_REPLY.test(value)) return Number(value);
+  if (typeof value === 'string' && z.regexes.integer.test(value)) return Number(value);
   return undefined;
 }
 
