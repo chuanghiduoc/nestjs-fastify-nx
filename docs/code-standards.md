@@ -1,6 +1,63 @@
 # Code Standards
 
-Standards and conventions enforced across the codebase to maintain production quality and developer productivity.
+This document is the authority for the code in this repository.
+
+**If existing code and this document disagree, this document is correct.** Do not copy the code. If the correction is small, make it in the same change. If it is not small, add the location to [Known violations](#known-violations).
+
+## Architecture Rules
+
+A context is a folder in `libs/modules/src/`. The rules come from external sources, not from the existing code.
+
+| #   | Rule                                                                                                                                     | Source                                                                                                                                        | Check                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 1   | A context publishes a small API: its barrel and its `contract/`. All other files are private. A repository is always private.            | [NestJS](https://docs.nestjs.com/modules), [Spring Modulith](https://docs.spring.io/spring-modulith/reference/fundamentals.html)              | `libs-groups/no-cross-context-imports`, `no-restricted-syntax`         |
+| 2   | A dependency between two contexts is declared. The dependencies contain no cycle.                                                        | [Spring Modulith](https://docs.spring.io/spring-modulith/reference/fundamentals.html)                                                         | `CONTRACT_EDGES` and its spec                                          |
+| 3   | A context does not read or write a table that another context owns.                                                                      | [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)                                                            | `libs-groups/prisma-table-ownership`                                   |
+| 4   | Contexts communicate through domain events. If the caller needs the result immediately, it calls a port in the `contract/` of the owner. | Decision of this project. The source of rule 3 permits events only. That is too strict while the contexts share one process and one database. | `CONTRACT_EDGES`                                                       |
+| 5   | An event goes to the outbox in the same transaction as the state change. Each listener is idempotent.                                    | [Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)                                                      | Integration specs and review                                           |
+| 6   | A business rule stays in the context that owns its data. `libs/infra` holds adapters only.                                               | Hexagonal Architecture                                                                                                                        | Review. A grant for `infra/*` shows where to look                      |
+| 7   | An exception has a name, a reason and a test.                                                                                            | Decision of this project                                                                                                                      | `TABLE_GRANTS` holds the name and the reason. Review confirms the test |
+
+### How two contexts communicate
+
+| Need                                                  | Use                                                      |
+| ----------------------------------------------------- | -------------------------------------------------------- |
+| B reacts after A completes its work                   | A domain event                                           |
+| A needs data or a decision from B during its own work | A port in the `contract/` of B, with a declared edge     |
+| One endpoint shows data from A and B                  | `libs/composition`                                       |
+| A and B need each other                               | A port in one direction, a domain event in the other     |
+| Better Auth needs a business decision                 | An interface in `infra/auth` that the context implements |
+| Every context needs a technical capability            | A port in `libs/core` with an adapter in `libs/infra`    |
+
+```typescript
+// DO: a composition controller imports context barrels and dispatches through the buses
+import { ListUsersCursorQuery } from '@nestjs-fastify-nx/modules/users';
+
+// DO: a context imports the contract of another context along a declared edge
+import { organizationMemberAddedPayloadSchema } from '@nestjs-fastify-nx/modules/organizations/contract';
+
+// DON'T: a context imports the barrel or a file of another context
+// libs/modules/src/users/… → @nestjs-fastify-nx/modules/audit-log
+```
+
+If lint rejects an import or a table access, change the design. Never relax the rule. For the full dependency matrix, read [architecture.md → Module Boundary Rules](./architecture.md#module-boundary-rules).
+
+### Accepted exceptions
+
+- **Identity adapters read context tables.** `BetterAuthGuard`, `ApiKeyGuard` and `PostgresPbacAdapter` run on each request and resolve the caller. They hold no business rule. Each access has a grant.
+- **A trigger on `members` revokes API keys.** When the last member leaves, `members_owner_retained` cancels the pending invitations and revokes the API keys in the same transaction. With an event, a key stays valid until the relay delivers the event.
+- **`apps/scheduler` purges tables of many contexts.** Retention is an operations task. Each table has a grant.
+
+### Known violations
+
+Do not copy these locations. Remove the row when you correct the code.
+
+| Location                                                                                                                                          | Rule | Correction                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------ |
+| `organization-role-policy.ts`, `organization-request-guard.ts`, `member-role-guard.ts`, `organization-ownership.ts` in `libs/infra/src/auth/lib/` | 6    | Move the policy to `modules/organizations` behind an interface of `infra/auth` |
+| `holdIssuerMembership` in `modules/api-keys` locks a row of `members`                                                                             | 3    | Call a port in the `contract/` of `organizations`                              |
+| `findUserIdentity` in `modules/organizations` reads `users`                                                                                       | 3    | Call a port in the `contract/` of `users`                                      |
+| `findAllCursor` in `modules/users` filters by `members`                                                                                           | 3    | Decide which context owns the list of members                                  |
 
 ## Logging
 
@@ -101,20 +158,6 @@ export {
 // Don't export: User (entity), UserRepository, GetUserProfileHandler (handlers are
 // found by the CqrsModule explorer, so they never need to leave the module).
 ```
-
-## Module Boundaries
-
-**Enforce strict DDD boundaries** via `@nx/enforce-module-boundaries` plus the custom `libs-groups/no-cross-context-imports` rule in `eslint.config.mjs`. The rule forbids every sibling-folder import between contexts in `libs/modules/src/`. Inside `libs/infra/src/` it allows only the documented adapter DAG: `auth → database, i18n`, `authorization → auth, database`, `messaging → database`. If lint rejects an import in the modules group, move the orchestration to a composition lib. Never relax the rule.
-
-```typescript
-// DO: a composition controller imports context barrels and dispatches through the buses
-import { ListUsersCursorQuery } from '@nestjs-fastify-nx/modules/users';
-
-// DON'T: one context imports another
-// libs/modules/src/users/… → @nestjs-fastify-nx/modules/audit-log
-```
-
-For the full dependency matrix, read [architecture.md → Module Boundary Rules](./architecture.md#module-boundary-rules).
 
 ## Testing
 

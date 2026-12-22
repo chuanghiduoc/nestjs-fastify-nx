@@ -601,10 +601,10 @@ export class UsersModule {}
 
 Importing `UsersListenersModule` (rather than re-declaring `MessagingModule`
 / `RedisQueueModule` / the Bull queue registration here too) pulls in
-`UserRegisteredListener` without registering it twice. A module exports a
-port token only when another context genuinely needs to inject that
-repository directly — nothing does for `users` today, so it exports nothing;
-never export a handler, they're found by the CQRS bus explorer purely
+`UserRegisteredListener` without registering it twice. Never export a
+repository token: a repository is private to its context, and lint rejects the
+export. A module exports only the token of a port that its `contract/`
+publishes. Never export a handler, they're found by the CQRS bus explorer purely
 because they're in `providers`.
 
 **The `*-listeners.module.ts` split** (`users-listeners.module.ts`) is an
@@ -720,7 +720,7 @@ or an infra folder for tables that no context owns (`outbox_events`,
 `accounts`, `verifications`). `libs-groups/prisma-table-ownership` reports a
 delegate call (`client.featureFlag.findMany`), a relation key inside a query
 (`memberships: { some: ... }`, `include: { memberships: ... }`) or a raw-SQL
-table name when the context or app does not own the table. A named grant in
+table name when the context, infra folder or app does not own the table. A named grant in
 the same file permits a known exception; a `read` grant does not permit
 writes. The rule is type-aware: it fires only when the receiver is the Prisma
 client or a transaction client, so `session.user` or `dto.team` never match.

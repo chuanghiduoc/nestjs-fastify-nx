@@ -46,6 +46,8 @@ Three things that are **not** what you would guess:
 
 ## Architecture & boundaries
 
+**`docs/code-standards.md` is the authority, not the existing code.** If the two disagree, follow the standard. Do not copy a location that its "Known violations" table names, and do not use existing code as proof that a pattern is correct.
+
 DDD layering enforced by Nx tags + `@nx/enforce-module-boundaries` (`eslint.config.mjs`); folder-to-folder edges inside the `modules` and `infra` groups are enforced by the custom `libs-groups/no-cross-context-imports` rule:
 
 The tag matrix is in `docs/architecture.md` (Module Boundary Rules).
@@ -54,7 +56,7 @@ The tag matrix is in `docs/architecture.md` (Module Boundary Rules).
 
 Inside `libs/modules/src/<ctxA>/`, importing `@nestjs-fastify-nx/modules/<ctxB>` (`ctxB !== ctxA`) is an error, and every consumer (apps, composition) must import through a context barrel — `@nestjs-fastify-nx/modules/<ctx>/<internal-path>` is an error everywhere. The one allowed subpath is `@nestjs-fastify-nx/modules/<ctx>/contract`: the per-event payload schemas a context publishes, and the ports that other contexts call (interface, injection token, input and result types). A port that other contexts call lives in the `contract/` of the context that owns it, never in `libs/core`. Apps and composition may import it freely; another context may import it only along an edge declared in `CONTRACT_EDGES` (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the edges must stay acyclic. A contract file may import only `zod`, `@nestjs-fastify-nx/shared` and files inside its own `contract/` folder.
 
-Table ownership is enforced too. `libs-groups/prisma-table-ownership` (type-aware, `libs/modules/src/**` and `apps/*/src/**`) gives every Prisma model one owner in `tools/generators/src/eslint-rules/table-ownership.map.mjs` and reports a delegate call, a relation key or a raw-SQL table that the accessor neither owns nor holds a named grant for. A `read` grant does not permit writes. A new model needs an owner, or the map spec fails. Add a grant only for a real, reviewed exception — never to silence the rule.
+Table ownership is enforced too. `libs-groups/prisma-table-ownership` (type-aware, `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`) gives every Prisma model one owner in `tools/generators/src/eslint-rules/table-ownership.map.mjs` and reports a delegate call, a relation key or a raw-SQL table that the accessor neither owns nor holds a named grant for. A `read` grant does not permit writes. A new model needs an owner, or the map spec fails. Add a grant only for a real, reviewed exception — never to silence the rule.
 
 The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `database`, `i18n`, `messaging`, `observability`, `redis`, `storage` — one Nx project (`infra`, tag `scope:infra`) and one workspace package. `libs/infra/package.json` maps `./<folder>` → `./src/<folder>/index.ts` (plus `./authorization/testing`); consumers import `@nestjs-fastify-nx/infra/<folder>` and deep subpaths are an error. Sibling folders may import only along the documented DAG — `auth → database, i18n`, `authorization → auth, database`, `messaging → database`; every other cross-folder import is an error. Cross-group imports (`modules → infra`, `apps → infra`) are allowed and stay with `@nx/enforce-module-boundaries`.
 

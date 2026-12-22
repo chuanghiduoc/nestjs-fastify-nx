@@ -32,20 +32,31 @@ Prisma model has one owner: a context folder (`modules/<ctx>`) or an infra folde
 context owns (`infra/messaging` for `outbox_events`, `infra/auth` for `accounts` and
 `verifications`). A spec fails when a model in `prisma/schema.prisma` has no owner.
 
-The lint rule runs in `libs/modules/src/**` and `apps/*/src/**`. It reports a Prisma delegate call,
-a relation key inside a query, or a raw-SQL table name when the accessor does not own the table and
-holds no grant. A `read` grant does not permit writes. Today the map declares these grants:
+The lint rule runs in `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`. It reports a
+Prisma delegate call, a relation key inside a query, or a raw-SQL table name when the accessor does
+not own the table and holds no grant. A `read` grant does not permit writes. Today the map declares these grants:
 
-| Accessor                | Table                                                                     | Access | Reason                                               |
-| ----------------------- | ------------------------------------------------------------------------- | ------ | ---------------------------------------------------- |
-| `modules/organizations` | `users`                                                                   | read   | Names the personal workspace after the user          |
-| `modules/users`         | `members`                                                                 | read   | Scopes the member list to one organization           |
-| `apps/api`              | `outbox_events`                                                           | read   | Outbox lag metric                                    |
-| `apps/scheduler`        | `users`, `stored_files`, `outbox_events`                                  | write  | Retention purges and the orphan-file sweep           |
-| `apps/scheduler`        | `sessions`, `verifications`, `invitations`, `notifications`, `audit_logs` | write  | Retention purges and audit partition maintenance     |
-| `apps/scheduler`        | `organizations`                                                           | read   | The orphan-file sweep finds files of deleted tenants |
+| Accessor                | Table                                                                     | Access | Reason                                                 |
+| ----------------------- | ------------------------------------------------------------------------- | ------ | ------------------------------------------------------ |
+| `modules/organizations` | `users`                                                                   | read   | Names the personal workspace after the user            |
+| `modules/users`         | `members`                                                                 | read   | Scopes the member list to one organization             |
+| `modules/api-keys`      | `members`                                                                 | read   | Locks the membership of the issuer of a key            |
+| `infra/auth`            | `api_keys`                                                                | write  | Resolves a presented key and stamps its last use       |
+| `infra/auth`            | `members`, `organization_roles`                                           | write  | Resolves the active membership and guards role changes |
+| `infra/auth`            | `users`, `teams`, `team_members`, `invitations`                           | read   | Checks the account, the active team and invited roles  |
+| `infra/authorization`   | `members`, `organization_roles`                                           | read   | Resolves the permissions of a principal                |
+| `apps/api`              | `outbox_events`                                                           | read   | Outbox lag metric                                      |
+| `apps/scheduler`        | `users`, `stored_files`, `outbox_events`                                  | write  | Retention purges and the orphan-file sweep             |
+| `apps/scheduler`        | `sessions`, `verifications`, `invitations`, `notifications`, `audit_logs` | write  | Retention purges and audit partition maintenance       |
+| `apps/scheduler`        | `organizations`                                                           | read   | The orphan-file sweep finds files of deleted tenants   |
 
-These grants are the exact list of places that a split must replace with an event or an API call.
+A split must replace each grant with an event or an API call. Lint cannot see two more kinds of access,
+and a split must replace them too:
+
+- SQL triggers in `prisma/migrations`. For example, `members_owner_retained` revokes rows of `api_keys`.
+- The writes of Better Auth, which reach `users`, `sessions` and the organization tables through its own
+  Prisma adapter.
+
 The rule cannot see a table name that is built at run time. `BatchedPurgeRunner` takes its table
 from a config object, and the audit partition functions name `audit_logs` inside SQL. The grants for
 those tables are declared from the code inventory, not found by lint.
