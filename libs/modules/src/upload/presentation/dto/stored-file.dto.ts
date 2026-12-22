@@ -1,13 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { StoredFile } from '@nestjs-fastify-nx/infra/storage';
-import {
-  MALWARE_SCAN_OUTCOME,
-  STORED_FILE_STATUS,
-  type MalwareScanOutcome,
-  type StoredFileStatus,
-} from '@nestjs-fastify-nx/shared';
+import { MALWARE_SCAN_OUTCOME, type MalwareScanOutcome } from '../../domain/malware-scan-outcome';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
+import type { StoredFileResult } from '../../application/dto/stored-file-result';
 
-export class StoredFileDto implements StoredFile {
+export class StoredFileDto implements StoredFileResult {
   @ApiProperty({ description: 'Stored-file identifier used by delete operations.' })
   id!: string;
 

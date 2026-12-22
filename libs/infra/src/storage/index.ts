@@ -4,17 +4,6 @@ export {
   resolveStorageDriver,
   type StorageDriver,
 } from './lib/storage.module';
-export type {
-  ObjectMetadata,
-  PresignedUpload,
-  PresignUploadOptions,
-  StoragePort,
-  StorageReadStream,
-  StoredFile,
-  UploadOptions,
-  StreamUploadOptions,
-} from './lib/storage.port';
-export { STORAGE_PORT } from './lib/storage.port';
 export {
   LocalStorageAdapter,
   LOCAL_STORAGE_CONTROLLER_PATH,

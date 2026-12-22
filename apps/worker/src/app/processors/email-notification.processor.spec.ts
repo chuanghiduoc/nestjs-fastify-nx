@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailNotificationProcessor } from './email-notification.processor';
 import type { EmailNotificationPayload } from '@nestjs-fastify-nx/shared';
 import type { Job } from 'bullmq';
-import type { MailAdapter } from '../mail/mail.adapter';
+import type { MailAdapter } from '@nestjs-fastify-nx/infra/mail';
 import type Redis from 'ioredis';
 import type { ConfigService } from '@nestjs/config';
 import type { WorkerEnvConfig } from '../../config/env.validation';

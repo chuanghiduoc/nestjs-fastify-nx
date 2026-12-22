@@ -1,12 +1,10 @@
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import {
-  ALLOWED_MIME_TYPES,
-  detectFileType,
-  MIME_EXTENSIONS,
-  type MalwareScanOutcome,
-  type StoredFileStatus,
-} from '@nestjs-fastify-nx/shared';
+import { ALLOWED_MIME_TYPES, detectFileType, MIME_EXTENSIONS } from '../file-signature';
+import type { MalwareScanOutcome } from '../malware-scan-outcome';
+import type { StoredFileStatus } from '../stored-file-status';
+
+export const STAGING_PREFIX = 'uploads';
 
 export interface StoredFileProps {
   id: string;
@@ -154,7 +152,7 @@ export interface SourceKeyOwner {
 
 export function assertOwnsSourceKey(sourceKey: string, owner: SourceKeyOwner): void {
   const [prefix, userId, ...rest] = sourceKey.split('/');
-  if (prefix !== 'uploads' || userId !== owner.userId) throw objectNotFound();
+  if (prefix !== STAGING_PREFIX || userId !== owner.userId) throw objectNotFound();
   const issuedBeforeOrganizationScope = rest.length === 1;
   if (issuedBeforeOrganizationScope) return;
   if (rest.length !== 2 || rest[0] !== owner.organizationId) throw objectNotFound();

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import type { WorkerEnvConfig } from '../../config/env.validation';
-import { MailAdapter } from './mail.adapter';
+import { MailAdapter, type MailEnv } from './mail.adapter';
 
 const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
@@ -13,7 +12,7 @@ vi.mock('nodemailer', () => ({
   createTransport: vi.fn(() => ({ verify: mocks.verify, sendMail: mocks.sendMail })),
 }));
 
-function config(overrides: Record<string, unknown> = {}): ConfigService<WorkerEnvConfig, true> {
+function config(overrides: Record<string, unknown> = {}): ConfigService<MailEnv, true> {
   const values: Record<string, unknown> = {
     MAIL_HOST: 'smtp.example.test',
     MAIL_PORT: 1025,
@@ -25,7 +24,7 @@ function config(overrides: Record<string, unknown> = {}): ConfigService<WorkerEn
     NODE_ENV: 'production',
     ...overrides,
   };
-  return { get: (key: string) => values[key] } as unknown as ConfigService<WorkerEnvConfig, true>;
+  return { get: (key: string) => values[key] } as unknown as ConfigService<MailEnv, true>;
 }
 
 describe('MailAdapter', () => {

@@ -1,12 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/core';
 import {
   STORED_FILE_MAINTENANCE_REPOSITORY,
   type FileVisibility,
   type ReclaimableFile,
   type StoredFileMaintenanceRepositoryPort,
 } from '../domain/ports/stored-file-maintenance-repository.port';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../domain/stored-file-status';
 
 export interface ReclaimScan {
   readonly label: string;

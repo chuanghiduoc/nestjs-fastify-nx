@@ -67,8 +67,6 @@ export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(PERMISSIONS);
 
-export const API_KEY_SCOPES: readonly Permission[] = [PERMISSIONS.FEATURE_FLAG_READ];
-
 export function resourceTypeOf(permission: Permission): ResourceType {
   return permission.split(':')[0] as ResourceType;
 }

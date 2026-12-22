@@ -10,7 +10,6 @@ import type { FastifyRequest } from 'fastify';
 import { ClsService } from 'nestjs-cls';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import { looksLikeApiKey } from '@nestjs-fastify-nx/shared';
 import { ALLOW_API_KEY_KEY } from './allow-api-key.decorator';
 import { isPublic, requestOf } from './request-context';
 import type { AuthenticatedApiKey } from './api-key.types';
@@ -68,12 +67,12 @@ export class ApiKeyGuard implements CanActivate {
   private extractKey(request: FastifyRequest): string | null {
     const header = request.headers['x-api-key'];
     const fromHeader = Array.isArray(header) ? header[0] : header;
-    if (fromHeader && looksLikeApiKey(fromHeader)) return fromHeader;
+    if (fromHeader && this.policies.apiKeys.recognizes(fromHeader)) return fromHeader;
 
     const authorization = request.headers.authorization;
     if (!authorization?.startsWith(BEARER_PREFIX)) return null;
 
     const candidate = authorization.slice(BEARER_PREFIX.length).trim();
-    return looksLikeApiKey(candidate) ? candidate : null;
+    return this.policies.apiKeys.recognizes(candidate) ? candidate : null;
   }
 }

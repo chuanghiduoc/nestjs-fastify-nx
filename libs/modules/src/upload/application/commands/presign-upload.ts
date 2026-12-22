@@ -1,12 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { generateId } from '@nestjs-fastify-nx/shared';
-import {
-  STORAGE_PORT,
-  type PresignedUpload,
-  type StoragePort,
-} from '@nestjs-fastify-nx/infra/storage';
-import { extensionForMimeType } from '../../domain/entities/stored-file.entity';
+import { STORAGE_PORT, type PresignedUpload, type StoragePort } from '@nestjs-fastify-nx/core';
+import { STAGING_PREFIX, extensionForMimeType } from '../../domain/entities/stored-file.entity';
 import { UPLOAD_LIMITS, type UploadLimits } from '../upload-limits';
 
 export class PresignUploadCommand extends Command<PresignedUpload> {
@@ -34,7 +30,7 @@ export class PresignUploadHandler implements ICommandHandler<
   async execute(command: PresignUploadCommand): Promise<PresignedUpload> {
     const extension = extensionForMimeType(command.contentType);
     // The user id in the prefix makes the otherwise bearer-like storage key tenant-scoped.
-    const key = `uploads/${command.userId}/${command.organizationId}/${generateId()}.${extension}`;
+    const key = `${STAGING_PREFIX}/${command.userId}/${command.organizationId}/${generateId()}.${extension}`;
 
     return this.storage.presignUpload(key, {
       contentType: command.contentType,

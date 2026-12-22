@@ -4,10 +4,10 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { LoggerModule } from 'nestjs-pino';
 import { ScheduleModule } from '@nestjs/schedule';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
-import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
-import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
+import { DatabaseMaintenanceModule, DatabaseModule } from '@nestjs-fastify-nx/infra/database';
 import { AuthMaintenanceModule } from '@nestjs-fastify-nx/infra/auth';
 import { OutboxRelayModule } from '@nestjs-fastify-nx/infra/messaging';
+import { DeadLetterMonitorModule } from '@nestjs-fastify-nx/infra/redis';
 import {
   buildPinoLoggerConfig,
   LivenessProbeService,
@@ -29,7 +29,6 @@ import { CleanupTask } from './tasks/cleanup.task';
 import { DlqMonitorTask } from './tasks/dlq-monitor.task';
 import { HeartbeatTask } from './tasks/heartbeat.task';
 import { InvitationCleanupTask } from './tasks/invitation-cleanup.task';
-import { LocalStagingExpiryTask } from './tasks/local-staging-expiry.task';
 import { NotificationCleanupTask } from './tasks/notification-cleanup.task';
 import { OutboxCleanupTask } from './tasks/outbox-cleanup.task';
 import { SchedulerLeadershipModule } from './leadership/scheduler-leadership.module';
@@ -47,7 +46,6 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     // on this CommandBus. forRoot() registers the command handler across loaded modules.
     CqrsModule.forRoot(),
     DatabaseModule,
-    StorageModule,
     SchedulerLeadershipModule,
     OutboxRelayModule,
     // Listener-only slices live here so the outbox relay's republished
@@ -65,12 +63,13 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     AuditLogMaintenanceModule,
     UploadMaintenanceModule,
     AuthMaintenanceModule,
+    DatabaseMaintenanceModule,
+    DeadLetterMonitorModule,
   ],
   providers: [
     CleanupTask,
     DlqMonitorTask,
     HeartbeatTask,
-    LocalStagingExpiryTask,
     NotificationCleanupTask,
     InvitationCleanupTask,
     OutboxCleanupTask,

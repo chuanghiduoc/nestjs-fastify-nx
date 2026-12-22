@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import {
-  API_KEY_PREFIX,
-  PERMISSIONS,
-  hashApiKey,
-  type Permission,
-} from '@nestjs-fastify-nx/shared';
+import { PERMISSIONS, type Permission } from '@nestjs-fastify-nx/shared';
+import { API_KEY_PREFIX, hashApiKey } from '../api-key-secret';
 import { ApiKey } from './api-key.entity';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90800001';

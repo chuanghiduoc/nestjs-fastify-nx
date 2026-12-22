@@ -32,12 +32,6 @@ export {
   serializeErrorSafely,
   type SafeSerializedError,
 } from './lib/logger-redact';
-export {
-  ALLOWED_MIME_TYPES,
-  MIME_EXTENSIONS,
-  detectFileType,
-  type DetectedFileType,
-} from './lib/file-signature';
 export { intEnv, positiveIntEnv, boolEnv, stripEmptyEnvStrings } from './lib/env-readers';
 export {
   envFlag,
@@ -75,17 +69,14 @@ export {
 export { injectDatabasePassword } from './lib/db-password-file';
 export { withTimeout } from './lib/with-timeout';
 export { runBatchedPurge, type BatchedPurge, type PurgeLogger } from './lib/batched-purge';
-export { STORED_FILE_STATUS, type StoredFileStatus } from './lib/stored-file-status';
 export {
   PLATFORM_ROLES,
   USER_STATUS,
   type PlatformRole,
   type UserStatusValue,
 } from './lib/user-status';
-export { MALWARE_SCAN_OUTCOME, type MalwareScanOutcome } from './lib/malware-scan-outcome';
 export {
   ALL_PERMISSIONS,
-  API_KEY_SCOPES,
   PERMISSIONS,
   RESOURCE_TYPES,
   SYSTEM_ROLES,
@@ -101,10 +92,3 @@ export {
   type ResourceType,
   type SystemRole,
 } from './lib/permissions';
-export {
-  API_KEY_PREFIX,
-  generateApiKey,
-  hashApiKey,
-  looksLikeApiKey,
-  type GeneratedApiKey,
-} from './lib/api-key';

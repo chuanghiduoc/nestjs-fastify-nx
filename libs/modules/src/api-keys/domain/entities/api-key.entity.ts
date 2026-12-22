@@ -1,13 +1,8 @@
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS, fieldProblem } from '@nestjs-fastify-nx/contracts';
-import {
-  ALL_PERMISSIONS,
-  API_KEY_SCOPES,
-  generateApiKey,
-  generateId,
-  type GeneratedApiKey,
-  type Permission,
-} from '@nestjs-fastify-nx/shared';
+import { ALL_PERMISSIONS, generateId, type Permission } from '@nestjs-fastify-nx/shared';
+import { API_KEY_SCOPES } from '../api-key-scopes';
+import { generateApiKey, type GeneratedApiKey } from '../api-key-secret';
 
 export interface ApiKeyProps {
   id: string;

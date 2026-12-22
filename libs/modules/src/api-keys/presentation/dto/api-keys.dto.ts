@@ -12,7 +12,8 @@ import {
   MinLength,
 } from 'class-validator';
 import { CursorPaginationDto, QueryBoolean } from '@nestjs-fastify-nx/contracts';
-import { ALL_PERMISSIONS, API_KEY_SCOPES } from '@nestjs-fastify-nx/shared';
+import { ALL_PERMISSIONS } from '@nestjs-fastify-nx/shared';
+import { API_KEY_SCOPES } from '../../domain/api-key-scopes';
 
 export class CreateApiKeyDto {
   @ApiProperty({ description: 'Human-readable label for the key.', example: 'CI deploy bot' })

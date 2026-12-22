@@ -2,7 +2,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it } from 'vitest';
 import { ALLOW_API_KEY_KEY } from '@nestjs-fastify-nx/infra/auth';
 import { REQUIRED_PERMISSIONS_KEY } from '@nestjs-fastify-nx/infra/authorization';
-import { API_KEY_SCOPES } from '@nestjs-fastify-nx/shared';
+import { API_KEY_SCOPES } from '@nestjs-fastify-nx/modules/api-keys';
 import { AppModule } from './app.module';
 
 type ClassRef = abstract new (...args: never[]) => unknown;

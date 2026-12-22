@@ -4,14 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ConfigService } from '@nestjs/config';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { DomainException, type StoragePort } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import {
   LocalStorageAdapter,
   LOCAL_UPLOAD_FIELDS,
   requireLocalStorage,
 } from './local-storage.adapter';
-import type { StoragePort } from './storage.port';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const PUBLIC_ENDPOINT = 'https://api.example.test';

@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { PERMISSIONS, STORED_FILE_STATUS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
+import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { isDomainException, type AuthorizationPort } from '@nestjs-fastify-nx/core';
 import { InMemoryAuthorizationAdapter } from '@nestjs-fastify-nx/infra/authorization/testing';
 import { StoredFile } from '../../domain/entities/stored-file.entity';
 import type { StoredFileRepositoryPort } from '../../domain/ports/stored-file-repository.port';
 import { DeleteUploadCommand } from './delete-upload';
 import { DeleteUploadHandler } from './delete-upload';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-54ef901d8100';
 const OTHER_ORG_ID = '019dd1a5-9235-70db-8d57-54ef901d8200';

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import type { StoragePort } from '@nestjs-fastify-nx/infra/storage';
-import { generateId, STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import { generateId } from '@nestjs-fastify-nx/shared';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
   systemScoped,
   type TestDatabase,
 } from '@nestjs-fastify-nx/testing';
+import type { StoragePort } from '@nestjs-fastify-nx/core';
 import { PurgeDeletedUploadsHandler } from '../../application/commands/purge-deleted-uploads';
 import { ReclaimOrphanedUploadsHandler } from '../../application/commands/reclaim-orphaned-uploads';
 import { ReclaimStaleUploadsHandler } from '../../application/commands/reclaim-stale-uploads';
@@ -16,6 +16,7 @@ import type { UploadVerificationRequest } from '../../application/ports/upload-v
 import { StoredFileReclaimerService } from '../../application/stored-file-reclaimer.service';
 import { readUploadRetention } from '../../application/upload-retention';
 import { PrismaStoredFileMaintenanceRepository } from './prisma-stored-file-maintenance.repository';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
 
 const { FINALIZING, VERIFYING, READY, REJECTED } = STORED_FILE_STATUS;
 const USER_ID = '019dd1a5-9235-70db-8d57-540800000102';

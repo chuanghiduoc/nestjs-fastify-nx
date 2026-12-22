@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { CommandBus } from '@nestjs/cqrs';
-import type { LeaderJobRunner } from '../leadership/leader-job.runner';
-import { CleanupTask } from './cleanup.task';
+import { DatabaseVacuumService } from './database-vacuum.service';
 
 const mockPgClient = {
   connect: vi.fn(),
@@ -9,8 +7,8 @@ const mockPgClient = {
   end: vi.fn(),
 };
 
-// Hoisted by vitest above the `CleanupTask` import above, so the mock is in place before
-// cleanup.task.ts's own `import { Client } from 'pg'` resolves. Must be a real constructor
+// Hoisted by vitest above the `DatabaseVacuumService` import above, so the mock is in place before
+// database-vacuum.service.ts's own `import { Client } from 'pg'` resolves. Must be a real constructor
 // (not an arrow function) since the production code calls `new Client(...)`.
 vi.mock('pg', () => ({
   Client: vi.fn().mockImplementation(function PgClientMock() {
@@ -18,9 +16,8 @@ vi.mock('pg', () => ({
   }),
 }));
 
-describe('CleanupTask.vacuumDatabase', () => {
-  const jobs = { run: (_label: string, job: () => Promise<unknown>) => job() };
-  const task = new CleanupTask(jobs as unknown as LeaderJobRunner, {} as CommandBus);
+describe('DatabaseVacuumService', () => {
+  const database = new DatabaseVacuumService();
 
   beforeEach(() => {
     mockPgClient.connect.mockReset().mockResolvedValue(undefined);
@@ -29,7 +26,7 @@ describe('CleanupTask.vacuumDatabase', () => {
   });
 
   it('opens a dedicated connection, disables the statement timeout, then runs VACUUM ANALYZE', async () => {
-    await task.vacuumDatabase();
+    await database.vacuum();
 
     expect(mockPgClient.connect).toHaveBeenCalledOnce();
     expect(mockPgClient.query).toHaveBeenNthCalledWith(1, 'SET statement_timeout = 0');
@@ -42,7 +39,7 @@ describe('CleanupTask.vacuumDatabase', () => {
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('VACUUM failed'));
 
-    await expect(task.vacuumDatabase()).rejects.toThrow('VACUUM failed');
+    await expect(database.vacuum()).rejects.toThrow('VACUUM failed');
 
     expect(mockPgClient.end).toHaveBeenCalledOnce();
   });
@@ -50,6 +47,6 @@ describe('CleanupTask.vacuumDatabase', () => {
   it('completes when only the close of the connection fails', async () => {
     mockPgClient.end.mockRejectedValue(new Error('close failed'));
 
-    await expect(task.vacuumDatabase()).resolves.toBeUndefined();
+    await expect(database.vacuum()).resolves.toBeUndefined();
   });
 });

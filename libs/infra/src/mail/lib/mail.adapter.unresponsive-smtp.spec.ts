@@ -8,14 +8,13 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import type { WorkerEnvConfig } from '../../config/env.validation';
-import { MailAdapter } from './mail.adapter';
+import { MailAdapter, type MailEnv } from './mail.adapter';
 
 const SETUP_TIMEOUT_MS = 10_000;
 const RETRY_DELAY_MS = 1_000;
 const IDLE_TIMEOUT_MS = 30_000;
 
-function config(port: number): ConfigService<WorkerEnvConfig, true> {
+function config(port: number): ConfigService<MailEnv, true> {
   const values: Record<string, unknown> = {
     MAIL_HOST: '127.0.0.1',
     MAIL_PORT: port,
@@ -25,7 +24,7 @@ function config(port: number): ConfigService<WorkerEnvConfig, true> {
     MAIL_SECURE: false,
     MAIL_REQUIRE_TLS: false,
   };
-  return { get: (key: string) => values[key] } as unknown as ConfigService<WorkerEnvConfig, true>;
+  return { get: (key: string) => values[key] } as unknown as ConfigService<MailEnv, true>;
 }
 
 interface Connections {

@@ -1,5 +1,6 @@
-import type { MalwareScanOutcome, StoredFileStatus } from '@nestjs-fastify-nx/shared';
 import type { StoredFile, StoredFileProps } from '../entities/stored-file.entity';
+import type { MalwareScanOutcome } from '../malware-scan-outcome';
+import type { StoredFileStatus } from '../stored-file-status';
 
 export const STORED_FILE_REPOSITORY = Symbol('STORED_FILE_REPOSITORY');
 

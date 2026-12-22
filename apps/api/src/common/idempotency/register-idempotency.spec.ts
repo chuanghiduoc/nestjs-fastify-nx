@@ -4,6 +4,7 @@ import fastifyCookie from '@fastify/cookie';
 import type Redis from 'ioredis';
 import type { ExecutionContext, NestInterceptor } from '@nestjs/common';
 import { lastValueFrom, of } from 'rxjs';
+import { IDEMPOTENT_REPLAY, IdempotentReplay } from '@nestjs-fastify-nx/contracts';
 import { registerIdempotency, serializeReplayBody } from './register-idempotency';
 
 // Minimal in-memory stand-in for the two ioredis commands the store uses. This is NOT a database
@@ -52,6 +53,27 @@ class FakeRedis {
 
 const KEY_HEADER = { 'idempotency-key': 'key-1', 'content-type': 'application/json' };
 
+class RouteHandlers {
+  replayed(): string {
+    return 'replayed';
+  }
+
+  @IdempotentReplay(IDEMPOTENT_REPLAY.WITHHELD)
+  issuesSecret(): string {
+    return 'secret';
+  }
+
+  @IdempotentReplay(IDEMPOTENT_REPLAY.DISABLED)
+  issuesGrant(): string {
+    return 'grant';
+  }
+}
+
+const HANDLERS: Readonly<Record<string, () => string>> = {
+  '/api/v1/one-time-secrets': RouteHandlers.prototype.issuesSecret,
+  '/api/v1/expiring-grants': RouteHandlers.prototype.issuesGrant,
+};
+
 interface AppSetup {
   app: FastifyInstance;
   callCount: () => number;
@@ -74,6 +96,7 @@ function installTestInterceptor(app: FastifyInstance, interceptor: NestIntercept
     }
     const context = {
       getType: () => 'http',
+      getHandler: () => HANDLERS[req.routeOptions.url ?? ''] ?? RouteHandlers.prototype.replayed,
       switchToHttp: () => ({ getRequest: () => req, getResponse: () => reply }),
     } as unknown as ExecutionContext;
     await lastValueFrom(await interceptor.intercept(context, { handle: () => of(undefined) }));
@@ -90,11 +113,11 @@ async function buildApp(redis: Redis): Promise<AppSetup> {
     calls += 1;
     return { calls, echoed: req.body };
   });
-  app.post('/api/v1/api-keys', async () => {
+  app.post('/api/v1/one-time-secrets', async () => {
     calls += 1;
     return { calls, secret: `plaintext-${calls}` };
   });
-  app.post('/api/v1/upload/presign', async () => {
+  app.post('/api/v1/expiring-grants', async () => {
     calls += 1;
     return { calls };
   });
@@ -333,11 +356,11 @@ describe('registerIdempotency', () => {
       headers: KEY_HEADER,
       body: { a: 1 },
       raw: {},
-      routeOptions: { url: '/api/v1/echo' },
       user: { sessionId: 'session-1', userId: 'user-1', organizationId: 'org-1' },
     };
     const context = {
       getType: () => 'http',
+      getHandler: () => RouteHandlers.prototype.replayed,
       switchToHttp: () => ({ getRequest: () => request, getResponse: () => ({ sent: true }) }),
     } as unknown as ExecutionContext;
     const handle = vi.fn(() => of('ran'));
@@ -453,12 +476,12 @@ describe('registerIdempotency', () => {
     expect(callCount()).toBe(1);
   });
 
-  it('issues a fresh presigned policy instead of replaying one that can be expired', async () => {
+  it('runs a route again when its response can expire before the record does', async () => {
     const { app } = await buildApp(redis);
     const send = () =>
       app.inject({
         method: 'POST',
-        url: '/api/v1/upload/presign',
+        url: '/api/v1/expiring-grants',
         headers: KEY_HEADER,
         payload: { contentType: 'image/png' },
       });
@@ -469,23 +492,24 @@ describe('registerIdempotency', () => {
     expect(second.headers['idempotent-replayed']).toBeUndefined();
   });
 
-  it.each(['/api/v1/api-keys', '/api/v1/api-keys/', '/api/v1/api-keys?x=1'])(
-    'never stores or replays the one-shot credential returned by POST %s',
-    async (url) => {
-      const { app, callCount, errors } = await buildApp(redis);
+  it.each([
+    '/api/v1/one-time-secrets',
+    '/api/v1/one-time-secrets/',
+    '/api/v1/one-time-secrets?x=1',
+  ])('never stores or replays the one-shot credential returned by POST %s', async (url) => {
+    const { app, callCount, errors } = await buildApp(redis);
 
-      const first = await app.inject({ method: 'POST', url, headers: KEY_HEADER, payload: {} });
-      const second = await app.inject({ method: 'POST', url, headers: KEY_HEADER, payload: {} });
+    const first = await app.inject({ method: 'POST', url, headers: KEY_HEADER, payload: {} });
+    const second = await app.inject({ method: 'POST', url, headers: KEY_HEADER, payload: {} });
 
-      expect(first.statusCode).toBe(200);
-      expect(second.statusCode).toBe(409);
-      expect(second.json().code).toBe('idempotency_key_consumed');
-      expect(second.headers['idempotent-replayed']).toBeUndefined();
-      expect(second.body).not.toContain('plaintext-');
-      expect(callCount()).toBe(1);
-      expect(errors).toEqual([]);
-    },
-  );
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(409);
+    expect(second.json().code).toBe('idempotency_key_consumed');
+    expect(second.headers['idempotent-replayed']).toBeUndefined();
+    expect(second.body).not.toContain('plaintext-');
+    expect(callCount()).toBe(1);
+    expect(errors).toEqual([]);
+  });
 
   it('refuses a repeated credential request after the in-flight lock expired', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -493,7 +517,7 @@ describe('registerIdempotency', () => {
       const { app, callCount } = await buildApp(redis);
       const request = {
         method: 'POST',
-        url: '/api/v1/api-keys',
+        url: '/api/v1/one-time-secrets',
         headers: KEY_HEADER,
         payload: {},
       } as const;

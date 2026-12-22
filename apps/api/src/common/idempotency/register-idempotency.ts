@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto';
 import { HttpStatus, type NestInterceptor } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { of } from 'rxjs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type Redis from 'ioredis';
 import { prepareMultipartUploads } from '@nestjs-fastify-nx/modules/upload';
 import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
-import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
+import {
+  ERROR_CODES,
+  IDEMPOTENT_REPLAY,
+  IDEMPOTENT_REPLAY_KEY,
+  type IdempotentReplayPolicy,
+} from '@nestjs-fastify-nx/contracts';
 import type { AuthenticatedSession, AuthenticatedApiKey } from '@nestjs-fastify-nx/infra/auth';
 import { sendProblem, type SendProblemArgs } from '../filters/problem-details.helper';
 import { ensureRequestIds } from '../logging/request-id';
@@ -53,13 +59,6 @@ function sha256(input: string): string {
 }
 
 const WITHHELD_RESPONSE = { withheld: true } as const;
-const SECRET_BEARING_REQUESTS = new Set(['POST /api/v1/api-keys']);
-
-const EXPIRING_GRANT_REQUESTS = new Set(['POST /api/v1/upload/presign']);
-
-function isSecretBearing(req: FastifyRequest): boolean {
-  return SECRET_BEARING_REQUESTS.has(`${req.method} ${req.routeOptions.url}`);
-}
 
 function compareByKey([left]: [string, unknown], [right]: [string, unknown]): number {
   if (left === right) return 0;
@@ -114,8 +113,7 @@ function shouldHandle(req: FastifyRequest): boolean {
   return (
     MUTATING_METHODS.has(req.method) &&
     req.url.startsWith(SCOPED_PATH_PREFIX) &&
-    typeof req.headers[IDEMPOTENCY_HEADER] === 'string' &&
-    !EXPIRING_GRANT_REQUESTS.has(`${req.method} ${req.routeOptions.url}`)
+    typeof req.headers[IDEMPOTENCY_HEADER] === 'string'
   );
 }
 
@@ -180,8 +178,12 @@ class IdempotencyGate {
     this.reportError = options.onError ?? ((): void => undefined);
   }
 
-  async acquire(req: RequestWithIdempotency, reply: FastifyReply): Promise<void> {
-    if (!shouldHandle(req)) return;
+  async acquire(
+    req: RequestWithIdempotency,
+    reply: FastifyReply,
+    policy: IdempotentReplayPolicy | undefined,
+  ): Promise<void> {
+    if (policy === IDEMPOTENT_REPLAY.DISABLED || !shouldHandle(req)) return;
     const principal = extractPrincipal(req);
     if (!principal) return;
 
@@ -201,7 +203,13 @@ class IdempotencyGate {
     if (!result) return;
     if (result.acquired) {
       const { ownerToken } = result;
-      req.idempotency = this.createContext(req, { storeKey, fingerprint, ownerToken });
+      const secretBearing = policy === IDEMPOTENT_REPLAY.WITHHELD;
+      req.idempotency = this.createContext(req, {
+        storeKey,
+        fingerprint,
+        ownerToken,
+        secretBearing,
+      });
       return;
     }
 
@@ -260,13 +268,11 @@ class IdempotencyGate {
 
   private createContext(
     req: FastifyRequest,
-    lock: Pick<IdempotencyContext, 'storeKey' | 'fingerprint' | 'ownerToken'>,
+    lock: Omit<IdempotencyContext, 'completeLate'>,
   ): IdempotencyContext {
     const store = this.storeFor(req);
-    const secretBearing = isSecretBearing(req);
     return {
       ...lock,
-      secretBearing,
       completeLate: async (status, value, contentType) => {
         if (status < 200 || status >= 300) return;
         // Same capture contract as the onSend hook (replayableBody): undefined => non-capturable
@@ -277,7 +283,7 @@ class IdempotencyGate {
         try {
           await store.complete(lock.storeKey, lock.ownerToken, {
             fingerprint: lock.fingerprint,
-            ...(secretBearing ? WITHHELD_RESPONSE : response),
+            ...(lock.secretBearing ? WITHHELD_RESPONSE : response),
           });
         } catch (err) {
           this.reportLateFailure(err);
@@ -330,6 +336,7 @@ export function registerIdempotency(
   options: IdempotencyOptions,
 ): NestInterceptor {
   const gate = new IdempotencyGate(options);
+  const reflector = new Reflector();
 
   fastify.addHook('onSend', async (req, reply, payload) => {
     await gate.finalize(req, reply, payload);
@@ -342,7 +349,11 @@ export function registerIdempotency(
       const http = context.switchToHttp();
       const reply = http.getResponse<FastifyReply>();
       const request = http.getRequest<RequestWithIdempotency>();
-      await gate.acquire(request, reply);
+      const policy = reflector.get<IdempotentReplayPolicy | undefined>(
+        IDEMPOTENT_REPLAY_KEY,
+        context.getHandler(),
+      );
+      await gate.acquire(request, reply, policy);
       if (!reply.sent) return next.handle();
       await gate.abandonUndispatched(request);
       return of(undefined);

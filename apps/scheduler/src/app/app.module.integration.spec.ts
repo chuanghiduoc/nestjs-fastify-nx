@@ -1,14 +1,14 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { STORAGE_PORT } from '@nestjs-fastify-nx/infra/storage';
+import { DeadLetterMonitorService } from '@nestjs-fastify-nx/infra/redis';
 import { LivenessProbeService } from '@nestjs-fastify-nx/infra/observability';
-import { generateId, STORED_FILE_STATUS, USER_STATUS } from '@nestjs-fastify-nx/shared';
+import { generateId, USER_STATUS } from '@nestjs-fastify-nx/shared';
 import { createMigratedTestDatabase, type TestDatabase } from '@nestjs-fastify-nx/testing';
+import { STORAGE_PORT } from '@nestjs-fastify-nx/core';
 import { LeaderJobRunner } from './leadership/leader-job.runner';
 import { SchedulerLeaderService } from './leadership/scheduler-leader.service';
 import { CleanupTask } from './tasks/cleanup.task';
-import { DlqMonitorTask } from './tasks/dlq-monitor.task';
 import { InvitationCleanupTask } from './tasks/invitation-cleanup.task';
 import { NotificationCleanupTask } from './tasks/notification-cleanup.task';
 import { OutboxCleanupTask } from './tasks/outbox-cleanup.task';
@@ -40,7 +40,7 @@ describe('scheduler AppModule (integration)', () => {
       .useValue({ isLeader: () => true })
       .overrideProvider(STORAGE_PORT)
       .useValue(storage)
-      .overrideProvider(DlqMonitorTask)
+      .overrideProvider(DeadLetterMonitorService)
       .useValue({})
       .overrideProvider(LivenessProbeService)
       .useValue({})
@@ -110,7 +110,7 @@ describe('scheduler AppModule (integration)', () => {
         contentType: 'image/png',
         size: 1,
         etag: 'expired',
-        status: STORED_FILE_STATUS.READY,
+        status: 'READY',
         deletedAt: LONG_AGO,
       },
     });
@@ -139,6 +139,7 @@ describe('scheduler AppModule (integration)', () => {
     await scheduler.get(InvitationCleanupTask).purgeExpiredInvitations();
     await scheduler.get(NotificationCleanupTask).purgeReadNotifications();
     await files.cleanup();
+    await files.expireStaged();
     await files.cleanupOrphaned();
     await files.purgeSoftDeleted();
     await scheduler.get(UploadVerificationRecoveryTask).recover();

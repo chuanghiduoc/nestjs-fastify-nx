@@ -11,6 +11,12 @@ export {
   toUnpaginatedListResponse,
 } from './lib/dto/list-response.dto';
 export { invalidCursorProblem } from './lib/dto/cursor-problem';
+export {
+  IDEMPOTENT_REPLAY,
+  IDEMPOTENT_REPLAY_KEY,
+  IdempotentReplay,
+  type IdempotentReplayPolicy,
+} from './lib/http/idempotent-replay.decorator';
 export { fieldProblem, type FieldProblemInput } from './lib/errors/field-problem';
 export {
   ProblemDetailsDto,

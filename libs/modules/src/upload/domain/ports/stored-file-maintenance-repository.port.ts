@@ -1,4 +1,4 @@
-import type { StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import type { StoredFileStatus } from '../stored-file-status';
 
 export const STORED_FILE_MAINTENANCE_REPOSITORY = Symbol('STORED_FILE_MAINTENANCE_REPOSITORY');
 

@@ -746,8 +746,8 @@ Two mechanical points that cost a CI round trip each when missed:
 - **Generate id and secret fixtures rather than hardcoding them.** A literal
   UUID or `sk_…` string assigned to a name containing `key`/`credential` trips
   the Gitleaks pre-commit hook, and renaming the constant only moves the
-  problem. Use `generateId()` / `generateApiKey()` from
-  `@nestjs-fastify-nx/shared`.
+  problem. Use `generateId()` from `@nestjs-fastify-nx/shared`, or the
+  `generateApiKey()` of the `api-keys` context.
 
 **Coverage**: the group's threshold is aggregate over the whole of
 `libs/modules/src/**`; repository adapters are excluded from the unit

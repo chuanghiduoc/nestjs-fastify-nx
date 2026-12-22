@@ -1,6 +1,5 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
 import {
   SCAN_START,
   STORED_FILE_MAINTENANCE_REPOSITORY,
@@ -11,6 +10,7 @@ import {
 } from '../../domain/ports/stored-file-maintenance-repository.port';
 import { StoredFileReclaimerService } from '../stored-file-reclaimer.service';
 import { UPLOAD_RETENTION, type UploadRetention } from '../upload-retention';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
 
 interface StaleRule {
   readonly label: string;

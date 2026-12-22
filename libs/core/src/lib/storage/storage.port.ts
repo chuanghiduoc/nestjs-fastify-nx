@@ -1,5 +1,4 @@
 import type { Readable } from 'node:stream';
-import type { MalwareScanOutcome, StoredFileStatus } from '@nestjs-fastify-nx/shared';
 
 export interface UploadOptions {
   bucket?: string;
@@ -12,15 +11,10 @@ export interface StreamUploadOptions extends UploadOptions {
   signal?: AbortSignal;
 }
 
-export interface StoredFile {
-  status?: StoredFileStatus;
-  id?: string;
+export interface StoredObject {
   key: string;
-  // Present only after asynchronous malware verification reaches READY.
-  url?: string;
   bucket: string;
   size: number;
-  scanOutcome?: MalwareScanOutcome;
 }
 
 export interface ObjectMetadata {
@@ -55,7 +49,7 @@ export interface StorageReadStream extends AsyncIterable<Uint8Array> {
 }
 
 export interface StoragePort {
-  uploadStream(key: string, body: Readable, options: StreamUploadOptions): Promise<StoredFile>;
+  uploadStream(key: string, body: Readable, options: StreamUploadOptions): Promise<StoredObject>;
   presignUpload(key: string, options: PresignUploadOptions): Promise<PresignedUpload>;
   head(key: string, bucket?: string): Promise<ObjectMetadata | null>;
   getSignedUrl(key: string, expiresIn?: number, bucket?: string): Promise<string>;
@@ -74,4 +68,10 @@ export interface StoragePort {
   // Streamed read for the malware scanner. Uploads are capped in the hundreds of megabytes upward,
   // so the whole object is never materialised as one Buffer.
   readStream(key: string, bucket?: string): Promise<StorageReadStream>;
+}
+
+export const OBJECT_EXPIRY_PORT = Symbol('OBJECT_EXPIRY_PORT');
+
+export interface ObjectExpiryPort {
+  deleteObjectsOlderThan(prefix: string, cutoff: Date): Promise<number>;
 }

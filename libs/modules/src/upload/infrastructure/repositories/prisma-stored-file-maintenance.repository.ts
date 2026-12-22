@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
 import type {
   DeletedFile,
   FileScan,
@@ -10,6 +9,7 @@ import type {
   StoredFileMaintenanceRepositoryPort,
   UnverifiedFile,
 } from '../../domain/ports/stored-file-maintenance-repository.port';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 const CLEANUP_FAILURE_REASON = 'Lifecycle cleanup';
 

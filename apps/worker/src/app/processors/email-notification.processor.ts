@@ -13,7 +13,7 @@ import {
 } from '@nestjs-fastify-nx/shared';
 import { REDIS_QUEUE_CLIENT } from '@nestjs-fastify-nx/infra/redis';
 import type { WorkerEnvConfig } from '../../config/env.validation';
-import { MailAdapter } from '../mail/mail.adapter';
+import { MailAdapter } from '@nestjs-fastify-nx/infra/mail';
 import { applyWorkerConcurrency } from './apply-worker-concurrency';
 
 // Decorator options are evaluated while the import graph loads — i.e. BEFORE ConfigModule parses

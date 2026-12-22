@@ -1,37 +1,18 @@
 import { readdirSync } from 'node:fs';
 import type { Type } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { CommandBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import type * as BullMq from 'bullmq';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { VerificationRetentionService } from '@nestjs-fastify-nx/infra/auth';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { DatabaseVacuumService, PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { OutboxRetentionService } from '@nestjs-fastify-nx/infra/messaging';
-import { LocalStorageAdapter, STORAGE_PORT } from '@nestjs-fastify-nx/infra/storage';
+import { DeadLetterMonitorService } from '@nestjs-fastify-nx/infra/redis';
 import { LeaderJobRunner } from '../leadership/leader-job.runner';
 import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
 
 const CRON_METADATA = 'SCHEDULE_CRON_OPTIONS';
 const TASK_SUFFIX = '.task.ts';
 const PROBE_OF_EACH_REPLICA = 'HeartbeatTask';
-
-vi.mock('pg', () => ({
-  Client: class {
-    connect = () => Promise.resolve();
-    query = () => Promise.resolve();
-    end = () => Promise.resolve();
-  },
-}));
-
-vi.mock('bullmq', async (importOriginal) => ({
-  ...(await importOriginal<typeof BullMq>()),
-  Queue: class {
-    getJobCounts = () => Promise.resolve({});
-    getJobs = () => Promise.resolve([]);
-    getFailed = () => Promise.resolve([]);
-  },
-}));
 
 type CronTask = Record<string, () => Promise<void>>;
 
@@ -67,8 +48,6 @@ describe('scheduled jobs', () => {
       await job();
       await neverEnds;
     };
-    const storage = Object.create(LocalStorageAdapter.prototype) as LocalStorageAdapter;
-    Object.assign(storage, { deleteObjectsOlderThan: () => Promise.resolve(0) });
     const done = () => Promise.resolve(0);
     const scheduler = await Test.createTestingModule({
       providers: [
@@ -76,14 +55,14 @@ describe('scheduled jobs', () => {
         LeaderJobRunner,
         { provide: SchedulerLeaderService, useValue: { isLeader: () => true } },
         { provide: PrismaService, useValue: { runAsSystem } },
-        { provide: ConfigService, useValue: { get: () => 1 } },
         { provide: CommandBus, useValue: { execute: done } },
         {
           provide: OutboxRetentionService,
           useValue: { purgeProcessed: done, purgeParked: done },
         },
         { provide: VerificationRetentionService, useValue: { purgeExpired: done } },
-        { provide: STORAGE_PORT, useValue: storage },
+        { provide: DatabaseVacuumService, useValue: { vacuum: done } },
+        { provide: DeadLetterMonitorService, useValue: { check: done, reconcile: done } },
       ],
     }).compile();
     const crons = tasks.flatMap((task) => cronMethodsOf(task).map((method) => ({ task, method })));

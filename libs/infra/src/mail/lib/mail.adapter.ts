@@ -2,7 +2,18 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
-import type { WorkerEnvConfig } from '../../config/env.validation';
+
+export interface MailEnv {
+  readonly MAIL_HOST: string;
+  readonly MAIL_PORT: number;
+  readonly MAIL_USER?: string;
+  readonly MAIL_PASSWORD?: string;
+  readonly MAIL_IGNORE_TLS: boolean;
+  readonly MAIL_SECURE: boolean;
+  readonly MAIL_REQUIRE_TLS: boolean;
+  readonly MAIL_DEFAULT_NAME: string;
+  readonly MAIL_DEFAULT_EMAIL: string;
+}
 
 export interface SendMailOptions {
   to: string;
@@ -21,7 +32,7 @@ export class MailAdapter implements OnModuleInit, OnModuleDestroy {
   private from!: string;
   private stopped = false;
 
-  constructor(private readonly config: ConfigService<WorkerEnvConfig, true>) {}
+  constructor(private readonly config: ConfigService<MailEnv, true>) {}
 
   onModuleInit(): void {
     const user = this.config.get('MAIL_USER', { infer: true });

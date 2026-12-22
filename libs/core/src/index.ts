@@ -29,3 +29,15 @@ export type {
   ResourceRef,
 } from './lib/authorization/authorization.port';
 export { applyAccessFilter } from './lib/authorization/access-filter';
+export { OBJECT_EXPIRY_PORT, STORAGE_PORT } from './lib/storage/storage.port';
+export type {
+  ObjectExpiryPort,
+  ObjectMetadata,
+  PresignedUpload,
+  PresignUploadOptions,
+  StoragePort,
+  StorageReadStream,
+  StoredObject,
+  StreamUploadOptions,
+  UploadOptions,
+} from './lib/storage/storage.port';

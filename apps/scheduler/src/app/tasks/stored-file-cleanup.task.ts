@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
+  ExpireStagedUploadsCommand,
   PurgeDeletedUploadsCommand,
   ReclaimOrphanedUploadsCommand,
   ReclaimStaleUploadsCommand,
@@ -19,6 +20,13 @@ export class StoredFileCleanupTask {
   async cleanup(): Promise<void> {
     await this.jobs.run('Stored-file cleanup', () =>
       this.commands.execute(new ReclaimStaleUploadsCommand()),
+    );
+  }
+
+  @Cron(CronExpression.EVERY_HOUR, { name: 'staged-upload-expiry', timeZone: 'UTC' })
+  async expireStaged(): Promise<void> {
+    await this.jobs.run('Staged upload expiry', () =>
+      this.commands.execute(new ExpireStagedUploadsCommand()),
     );
   }
 

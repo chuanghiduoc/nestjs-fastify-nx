@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, type Mock } from 'vitest';
-import type * as InfraRedis from '@nestjs-fastify-nx/infra/redis';
+import type * as DeadLetterRouter from './dead-letter-router';
 
 interface QueueMock {
   name: string;
@@ -17,8 +17,8 @@ const { routeSpy, queues } = vi.hoisted(() => ({
   queues: new Map<string, QueueMock>(),
 }));
 
-vi.mock('@nestjs-fastify-nx/infra/redis', async (importOriginal) => {
-  const actual = await importOriginal<typeof InfraRedis>();
+vi.mock('./dead-letter-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeadLetterRouter>();
   return { ...actual, routeFailedJobToDlq: (...args: unknown[]) => routeSpy(...args) };
 });
 
@@ -47,23 +47,20 @@ function q(name: string): QueueMock {
   return found;
 }
 
-import { DlqMonitorTask } from './dlq-monitor.task';
-import type { LeaderJobRunner } from '../leadership/leader-job.runner';
+import { DeadLetterMonitorService } from './dead-letter-monitor.service';
 
 function build() {
   routeSpy.mockClear();
   queues.clear();
   const config = {
     get: vi.fn().mockReturnValue('x'),
-  } as unknown as ConstructorParameters<typeof DlqMonitorTask>[0];
-  const jobs = { run: (_label: string, job: () => Promise<unknown>) => job() };
-  const task = new DlqMonitorTask(config, jobs as unknown as LeaderJobRunner);
-  return { task };
+  } as unknown as ConstructorParameters<typeof DeadLetterMonitorService>[0];
+  return { monitor: new DeadLetterMonitorService(config) };
 }
 
-describe('DlqMonitorTask.reconcile', () => {
+describe('DeadLetterMonitorService.reconcile', () => {
   it('routes a terminal-failed job that is not yet in the DLQ', async () => {
-    const { task } = build();
+    const { monitor } = build();
     const src = q('email-notification');
     const dlq = q('email-notification.dlq');
     src.getFailed.mockResolvedValue([
@@ -71,7 +68,7 @@ describe('DlqMonitorTask.reconcile', () => {
     ]);
     dlq.getJob.mockResolvedValue(undefined);
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(dlq.getJob).toHaveBeenCalledWith('dlq__j1');
     expect(routeSpy).toHaveBeenCalledWith(
@@ -83,8 +80,8 @@ describe('DlqMonitorTask.reconcile', () => {
   });
 
   it('dead-letters a job that failed for good before using up its retry budget', async () => {
-    const { task } = build();
-    const actual = await vi.importActual<typeof InfraRedis>('@nestjs-fastify-nx/infra/redis');
+    const { monitor } = build();
+    const actual = await vi.importActual<typeof DeadLetterRouter>('./dead-letter-router');
     routeSpy.mockImplementationOnce(actual.routeFailedJobToDlq);
     const src = q('email-notification');
     const dlq = q('email-notification.dlq');
@@ -98,7 +95,7 @@ describe('DlqMonitorTask.reconcile', () => {
       isFailed: async () => true,
     });
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(dlq.add).toHaveBeenCalledExactlyOnceWith(
       'auth-email',
@@ -108,17 +105,17 @@ describe('DlqMonitorTask.reconcile', () => {
   });
 
   it('skips jobs already present in the DLQ without routing them again', async () => {
-    const { task } = build();
+    const { monitor } = build();
     q('email-notification').getFailed.mockResolvedValue([{ id: 'j1', failedReason: 'boom' }]);
     q('email-notification.dlq').getJob.mockResolvedValue({ id: 'dlq__j1' });
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(routeSpy).not.toHaveBeenCalled();
   });
 
   it('pre-checks the whole batch concurrently and preserves each job’s failedReason', async () => {
-    const { task } = build();
+    const { monitor } = build();
     const src = q('email-notification');
     const dlq = q('email-notification.dlq');
     src.getFailed.mockResolvedValue([
@@ -130,7 +127,7 @@ describe('DlqMonitorTask.reconcile', () => {
       id === 'dlq__a' ? { id: 'dlq__a' } : undefined,
     );
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(dlq.getJob).toHaveBeenCalledTimes(2);
     expect(routeSpy).toHaveBeenCalledExactlyOnceWith(
@@ -142,12 +139,12 @@ describe('DlqMonitorTask.reconcile', () => {
   });
 
   it('degrades to routing everything when the bulk pre-check throws', async () => {
-    const { task } = build();
+    const { monitor } = build();
     const src = q('email-notification');
     src.getFailed.mockResolvedValue([{ id: 'j1', failedReason: 'boom' }]);
     q('email-notification.dlq').getJob.mockRejectedValue(new Error('redis busy'));
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(routeSpy).toHaveBeenCalledWith(
       src,
@@ -158,7 +155,7 @@ describe('DlqMonitorTask.reconcile', () => {
   });
 
   it('drops only the DLQ entries whose job succeeded in a later run', async () => {
-    const { task } = build();
+    const { monitor } = build();
     const entries = ['done', 'still-failed', 'evicted'].map((originalJobId) => ({
       data: { originalJobId },
       remove: vi.fn().mockResolvedValue(undefined),
@@ -168,18 +165,18 @@ describe('DlqMonitorTask.reconcile', () => {
       id === 'evicted' ? undefined : { id, isCompleted: async () => id === 'done' },
     );
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(entries.map((entry) => entry.remove.mock.calls.length)).toEqual([1, 0, 0]);
   });
 
   it('continues to the next queue when one source scan throws', async () => {
-    const { task } = build();
+    const { monitor } = build();
     q('email-notification').getFailed.mockRejectedValue(new Error('redis down'));
     q('upload-verification').getFailed.mockResolvedValue([{ id: 'u1', failedReason: 'x' }]);
     q('upload-verification.dlq').getJob.mockResolvedValue(undefined);
 
-    await task.reconcile();
+    await monitor.reconcile();
 
     expect(routeSpy).toHaveBeenCalledWith(
       q('upload-verification'),

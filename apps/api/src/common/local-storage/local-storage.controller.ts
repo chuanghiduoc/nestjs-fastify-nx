@@ -21,11 +21,10 @@ import {
   LOCAL_STORAGE_CONTROLLER_PATH,
   LOCAL_STORAGE_DOWNLOAD_ROUTE,
   LOCAL_STORAGE_UPLOAD_ROUTE,
-  STORAGE_PORT,
   requireLocalStorage,
   type LocalStorageAdapter,
-  type StoragePort,
 } from '@nestjs-fastify-nx/infra/storage';
+import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/core';
 import type { EnvConfig } from '../../config/env.validation';
 import { LocalDownloadQueryDto } from './local-download-query.dto';
 

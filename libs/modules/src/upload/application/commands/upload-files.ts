@@ -1,12 +1,8 @@
 import { createReadStream } from 'node:fs';
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { generateId, STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
-import {
-  STORAGE_PORT,
-  type StoragePort,
-  type StoredFile as StoredFileResult,
-} from '@nestjs-fastify-nx/infra/storage';
+import { generateId } from '@nestjs-fastify-nx/shared';
+import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/core';
 import {
   StoredFile,
   extensionForMimeType,
@@ -18,6 +14,8 @@ import {
 } from '../../domain/ports/stored-file-repository.port';
 import { UPLOAD_LIMITS, type UploadLimits } from '../upload-limits';
 import { UploadPublicationService } from '../upload-publication.service';
+import type { StoredFileResult } from '../dto/stored-file-result';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 export interface MultipartUploadFile {
   readonly filepath: string;

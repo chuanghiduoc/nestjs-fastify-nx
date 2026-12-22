@@ -1,4 +1,7 @@
 export { DatabaseModule } from './lib/database.module';
+export { DatabaseMaintenanceModule } from './lib/database-maintenance.module';
+export { DatabaseHeartbeatService } from './lib/database-heartbeat.service';
+export { DatabaseVacuumService } from './lib/database-vacuum.service';
 export { PrismaService, type TransactionClient } from './lib/prisma.service';
 export { PrismaReplicationLagHealthIndicator } from './lib/prisma-replication-lag.health';
 export { escapeLikePattern, jsonObjectOrEmpty } from './lib/query-helpers';

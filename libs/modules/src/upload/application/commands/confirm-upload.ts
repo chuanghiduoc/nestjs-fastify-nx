@@ -1,14 +1,14 @@
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { DomainException, isDomainException } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import { generateId, STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
 import {
+  DomainException,
+  isDomainException,
   STORAGE_PORT,
   type ObjectMetadata,
   type StoragePort,
-  type StoredFile as StoredFileResult,
-} from '@nestjs-fastify-nx/infra/storage';
+} from '@nestjs-fastify-nx/core';
+import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { generateId } from '@nestjs-fastify-nx/shared';
 import {
   assertMimeAllowed,
   assertOwnsSourceKey,
@@ -24,6 +24,8 @@ import {
 } from '../../domain/ports/stored-file-repository.port';
 import { UPLOAD_LIMITS, type UploadLimits } from '../upload-limits';
 import { UploadPublicationService } from '../upload-publication.service';
+import type { StoredFileResult } from '../dto/stored-file-result';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 function isPolicyViolation(err: unknown): boolean {
   return isDomainException(err) && err.kind === 'validation';
