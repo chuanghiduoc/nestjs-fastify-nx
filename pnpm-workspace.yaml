@@ -56,9 +56,18 @@ overrides:
   # Reached through @fastify/ajv-compiler (a fastify core dep) and ajv, neither of which offers a
   # range that resolves 4.1.3, so the floor has to move here. Capped below the next major.
   fast-uri: '>=4.2.3 <5'
-  # rimraf 5 declares glob 10 but calls only `glob`/`globSync`, which glob 14 keeps unchanged.
-  'rimraf>glob': '>=14.0.6 <15'
+  # GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-qxr8-q827-836c (moderate). minimatch has no fix
+  # below 11.0.8, and glob 13 has none. Move glob 10 together with minimatch: glob 10 reads the parsed
+  # pattern of minimatch 9, and with minimatch 11 it returns an empty result without an error.
+  # rimraf, archiver-utils, test-exclude and Jest call only `glob`, `globSync` and `glob.sync`, which
+  # glob 14 keeps. fork-ts-checker-webpack-plugin calls only `minimatch()`, which minimatch 11 keeps.
+  'glob@10': '>=14.0.6 <15'
+  'glob@13': '>=14.0.6 <15'
+  'minimatch@9': '>=11.0.10 <12'
+  'minimatch@10': '>=11.0.10 <12'
   'minimatch@11': '>=11.0.10 <12'
+  # GHSA-4x64-245j-54h4 (moderate). css-select 6 declares css-what 7, which has no fix.
+  css-what: '>=8.1.0 <9'
   protobufjs: '>=8.0.2 <9'
   effect: '>=3.22.1 <4'
   js-yaml: '>=4.3.2 <5'
