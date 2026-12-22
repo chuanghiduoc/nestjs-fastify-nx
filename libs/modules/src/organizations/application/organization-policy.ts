@@ -60,6 +60,12 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     if (defined !== roles.length) throw memberRoleNotDefined();
   }
 
+  async serializeMemberRemoval(actor: OrganizationActor): Promise<void> {
+    const actorRoles = await this.rolesOf(actor);
+    if (actorRoles.length === 0) return;
+    await this.repository.lockMemberRemoval(actor.organizationId);
+  }
+
   async assertCanDeleteAccount(userId: string): Promise<void> {
     if (await this.repository.isLastOwnerOfOthers(userId)) throw ownershipNotTransferred();
   }

@@ -15,6 +15,7 @@ const permissivePolicy: OrganizationPolicy = {
   assertCanAssignRoles: accept,
   assertCanRetireRole: accept,
   assertRolesDefined: accept,
+  serializeMemberRemoval: accept,
   assertCanDeleteAccount: accept,
   releaseMemberships: accept,
   refusalOf: () => undefined,

@@ -53,6 +53,11 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
     return target?.role ?? null;
   }
 
+  async lockMemberRemoval(organizationId: string): Promise<void> {
+    const key = `member-removal:${organizationId}`;
+    await this.prisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  }
+
   async hasPendingInvitation(organizationId: string, role: string): Promise<boolean> {
     const [pending] = await this.prisma.$queryRaw<{ found: boolean }[]>`
       SELECT EXISTS (

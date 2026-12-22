@@ -11,6 +11,7 @@ const permissivePolicy: OrganizationPolicy = {
   assertCanAssignRoles: () => Promise.resolve(),
   assertCanRetireRole: () => Promise.resolve(),
   assertRolesDefined: () => Promise.resolve(),
+  serializeMemberRemoval: () => Promise.resolve(),
   assertCanDeleteAccount: () => Promise.resolve(),
   releaseMemberships: () => Promise.resolve(),
   refusalOf: () => undefined,
