@@ -13,6 +13,7 @@ const accept = () => Promise.resolve();
 const permissivePolicy: OrganizationPolicy = {
   assertCanInvite: accept,
   assertCanAssignRoles: accept,
+  assertCanCreateRole: accept,
   assertCanRetireRole: accept,
   assertRolesDefined: accept,
   serializeMemberRemoval: accept,

@@ -6,13 +6,17 @@ import {
   parsePermissionStatements,
   type Permission,
 } from '@nestjs-fastify-nx/shared';
-import { OrganizationRole } from '../../domain/entities/organization-role.entity';
+import {
+  MAX_ROLES_PER_ORGANIZATION,
+  OrganizationRole,
+} from '../../domain/entities/organization-role.entity';
 import type {
   OrganizationRoleRepositoryPort,
   RoleDeletionOutcome,
   RoleUpdateOutcome,
 } from '../../domain/ports/organization-role-repository.port';
-import { roleAlreadyExists } from '../../application/organization-errors';
+import { roleAlreadyExists, roleLimitReached } from '../../application/organization-errors';
+import { lockAndCountRoles } from './lock-and-count-roles';
 
 type OrganizationRoleRow = {
   id: string;
@@ -91,15 +95,9 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
 
   async create(role: OrganizationRole): Promise<void> {
     try {
-      await this.prisma.writeTarget().organizationRole.create({
-        data: {
-          id: role.id,
-          organizationId: role.organizationId,
-          role: role.role,
-          permission: permissionStatements(role.permissions),
-          createdAt: role.createdAt,
-        },
-      });
+      const active = this.prisma.currentTransaction;
+      if (active) await this.insertWithinLimit(active, role);
+      else await this.prisma.transaction((client) => this.insertWithinLimit(client, role));
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw roleAlreadyExists();
@@ -141,6 +139,23 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
       if (isHeldRoleRejection(err)) return 'in_use';
       throw err;
     }
+  }
+
+  private async insertWithinLimit(
+    client: TransactionClient,
+    role: OrganizationRole,
+  ): Promise<void> {
+    const defined = await lockAndCountRoles(client, role.organizationId);
+    if (defined >= MAX_ROLES_PER_ORGANIZATION) throw roleLimitReached();
+    await client.organizationRole.create({
+      data: {
+        id: role.id,
+        organizationId: role.organizationId,
+        role: role.role,
+        permission: permissionStatements(role.permissions),
+        createdAt: role.createdAt,
+      },
+    });
   }
 
   private async deleteWhenUnheld(

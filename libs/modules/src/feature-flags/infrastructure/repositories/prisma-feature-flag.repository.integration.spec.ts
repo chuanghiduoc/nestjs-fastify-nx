@@ -6,7 +6,8 @@ import {
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { FeatureFlag } from '../../domain/entities/feature-flag.entity';
+import { generateId } from '@nestjs-fastify-nx/shared';
+import { FeatureFlag, MAX_FLAGS_PER_ORGANIZATION } from '../../domain/entities/feature-flag.entity';
 import { PrismaFeatureFlagRepository } from './prisma-feature-flag.repository';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-540400000001';
@@ -61,6 +62,42 @@ describe('PrismaFeatureFlagRepository (integration)', () => {
     await expect(
       repository.create(flag('019dd1a5-9235-70db-8d57-54040000000b', 'checkout.new-flow')),
     ).rejects.toMatchObject({ code: 'feature_flag_key_taken' });
+  });
+
+  describe('at the flag limit', () => {
+    async function fillFlags(count: number): Promise<void> {
+      await prisma.db.featureFlag.createMany({
+        data: Array.from({ length: count }, (_, index) => ({
+          organizationId: ORG_ID,
+          key: `filler-${index}`,
+        })),
+      });
+    }
+
+    it('refuses a flag above the limit and leaves other organizations alone', async () => {
+      await fillFlags(MAX_FLAGS_PER_ORGANIZATION);
+
+      await expect(repository.create(flag(generateId(), 'one.more'))).rejects.toMatchObject({
+        code: 'feature_flag_limit_reached',
+      });
+      await expect(
+        repository.create(flag(generateId(), 'one.more', OTHER_ORG_ID)),
+      ).resolves.toBeUndefined();
+    });
+
+    it('lets one of two concurrent requests take the last place', async () => {
+      await fillFlags(MAX_FLAGS_PER_ORGANIZATION - 1);
+
+      const results = await Promise.allSettled([
+        repository.create(flag(generateId(), 'first.flag')),
+        repository.create(flag(generateId(), 'second.flag')),
+      ]);
+
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(await prisma.db.featureFlag.count({ where: { organizationId: ORG_ID } })).toBe(
+        MAX_FLAGS_PER_ORGANIZATION,
+      );
+    });
   });
 
   it('scopes reads and deletes to the organization', async () => {

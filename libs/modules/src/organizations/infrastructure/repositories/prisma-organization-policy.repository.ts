@@ -5,6 +5,7 @@ import type {
   OrganizationPolicyRepositoryPort,
   RoleReference,
 } from '../../domain/ports/organization-policy-repository.port';
+import { lockAndCountRoles } from './lock-and-count-roles';
 
 export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRepositoryPort {
   constructor(private readonly prisma: PrismaClient) {}
@@ -52,6 +53,10 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
          AND ("role" = ${name ?? null}::text OR "id" = ${idWithoutName ?? null}::uuid)
          FOR UPDATE`;
     return target?.role ?? null;
+  }
+
+  lockAndCountRoles(organizationId: string): Promise<number> {
+    return lockAndCountRoles(this.prisma, organizationId);
   }
 
   async lockMemberRemoval(organizationId: string): Promise<void> {

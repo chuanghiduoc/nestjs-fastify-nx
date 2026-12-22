@@ -15,9 +15,11 @@ import {
   type Permission,
 } from '@nestjs-fastify-nx/shared';
 import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
+import { MAX_ROLES_PER_ORGANIZATION } from '../../domain/entities/organization-role.entity';
 import { createOrganizationPolicy } from './create-organization-policy';
 
 const PASSWORD = 'correct-horse-battery-staple';
+const ORIGIN = 'http://localhost:3000';
 const INVITEE_EMAIL = 'invitee@policy.test';
 
 interface Account {
@@ -355,6 +357,43 @@ describe('Better Auth organization role policy (integration)', () => {
       await deleteAuditor();
 
       expect(await admin.db.organizationRole.count({ where: { organizationId } })).toBe(0);
+    });
+  });
+
+  describe('role creation at the limit', () => {
+    function createRole(role: string): Promise<Response> {
+      const headers = new Headers(owner.headers);
+      headers.set('content-type', 'application/json');
+      headers.set('origin', ORIGIN);
+      const permission = groupPermissionsByResource([PERMISSIONS.AUDIT_LOG_READ]);
+      return auth.handler(
+        new Request(`${ORIGIN}/api/auth/organization/create-role`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ role, permission, organizationId }),
+        }),
+      );
+    }
+
+    it('lets one of two concurrent requests take the last place', async () => {
+      await admin.db.organizationRole.createMany({
+        data: Array.from({ length: MAX_ROLES_PER_ORGANIZATION - 1 }, (_, index) => ({
+          organizationId,
+          role: `filler-${index}`,
+          permission: '{}',
+        })),
+      });
+
+      const responses = await Promise.all([createRole('sales'), createRole('support')]);
+
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+      const refused = responses.find(({ status }) => status === 409);
+      expect(await refused?.json()).toMatchObject({
+        code: ERROR_CODES.ORGANIZATION_ROLE_LIMIT_REACHED,
+      });
+      expect(await admin.db.organizationRole.count({ where: { organizationId } })).toBe(
+        MAX_ROLES_PER_ORGANIZATION,
+      );
     });
   });
 });
