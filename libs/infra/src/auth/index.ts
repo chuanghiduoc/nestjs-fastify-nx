@@ -6,8 +6,10 @@ export { BetterAuthModule } from './lib/better-auth.module';
 export { AuthMaintenanceModule } from './lib/auth-maintenance.module';
 export { VerificationRetentionService } from './lib/verification-retention.service';
 export type {
+  ApiKeyAuthenticator,
   AuthPolicies,
   AuthSessionPolicy,
+  BetterAuthPolicies,
   InvitationRequest,
   OrganizationActor,
   OrganizationPolicy,

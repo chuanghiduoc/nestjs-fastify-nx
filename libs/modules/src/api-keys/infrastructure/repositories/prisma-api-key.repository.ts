@@ -80,4 +80,15 @@ export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {
       .apiKey.findFirst({ where: { id, organizationId }, select: { id: true } });
     return row !== null;
   }
+
+  async findByHash(keyHash: string): Promise<ApiKey | null> {
+    const row = await this.prisma.writeTarget().apiKey.findUnique({ where: { keyHash } });
+    return row === null ? null : toEntity(row);
+  }
+
+  async recordUse(id: string, usedAt: Date): Promise<void> {
+    await this.prisma
+      .writeTarget()
+      .apiKey.updateMany({ where: { id }, data: { lastUsedAt: usedAt } });
+  }
 }

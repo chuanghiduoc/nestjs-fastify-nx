@@ -202,6 +202,44 @@ describe('PrismaApiKeyRepository (integration)', () => {
     expect(second.hasMore).toBe(false);
   });
 
+  it('finds a key by its digest, a revoked key included', async () => {
+    const id = '019dd1a5-9235-70db-8d57-540700000041';
+    const key = apiKey(id);
+    await repository.create(key);
+    const revokedAt = new Date('2026-08-03T00:00:00.000Z');
+    await repository.revoke(ORG_A, id, revokedAt);
+
+    const found = await repository.findByHash(key.keyHash);
+
+    expect(found?.id).toBe(id);
+    expect(found?.revokedAt).toEqual(revokedAt);
+    await expect(repository.findByHash('unknown')).resolves.toBeNull();
+  });
+
+  it('records the last use of one key', async () => {
+    const usedId = '019dd1a5-9235-70db-8d57-540700000051';
+    const idleId = '019dd1a5-9235-70db-8d57-540700000052';
+    await repository.create(apiKey(usedId));
+    await repository.create(apiKey(idleId));
+    const usedAt = new Date('2026-08-04T00:00:00.000Z');
+
+    await repository.recordUse(usedId, usedAt);
+
+    const rows = await prisma.db.apiKey.findMany({ select: { id: true, lastUsedAt: true } });
+    expect(new Map(rows.map(({ id, lastUsedAt }) => [id, lastUsedAt]))).toEqual(
+      new Map([
+        [usedId, usedAt],
+        [idleId, null],
+      ]),
+    );
+  });
+
+  it('ignores the use of a key that no longer exists', async () => {
+    await expect(
+      repository.recordUse('019dd1a5-9235-70db-8d57-540700000061', new Date()),
+    ).resolves.toBeUndefined();
+  });
+
   it('scopes the existence check to the organization', async () => {
     const id = '019dd1a5-9235-70db-8d57-540700000021';
     await repository.create(apiKey(id));

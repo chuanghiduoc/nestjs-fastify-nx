@@ -46,6 +46,7 @@ export class BetterAuthModule {
     return {
       module: BetterAuthModule,
       providers: [{ ...policies, provide: AUTH_POLICIES }],
+      exports: [AUTH_POLICIES],
     };
   }
 }

@@ -1,5 +1,6 @@
 import type { DomainException } from '@nestjs-fastify-nx/core';
 import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import type { AuthenticatedApiKey } from './api-key.types';
 
 export const AUTH_POLICIES = Symbol('AUTH_POLICIES');
 
@@ -35,7 +36,15 @@ export interface OrganizationPolicy {
 
 export type OrganizationPolicyFactory = (client: PrismaClient) => OrganizationPolicy;
 
-export interface AuthPolicies {
+export interface ApiKeyAuthenticator {
+  authenticate(presentedKey: string): Promise<AuthenticatedApiKey | null>;
+}
+
+export interface BetterAuthPolicies {
   readonly session: AuthSessionPolicy;
   readonly organization: OrganizationPolicyFactory;
+}
+
+export interface AuthPolicies extends BetterAuthPolicies {
+  readonly apiKeys: ApiKeyAuthenticator;
 }

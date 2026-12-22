@@ -17,7 +17,7 @@ import {
   EMAIL_VERIFICATION_EXPIRES_IN_HOURS,
   type AuthMailDispatcher,
 } from './auth-emails';
-import type { AuthPolicies, OrganizationPolicy } from './auth-policies';
+import type { BetterAuthPolicies, OrganizationPolicy } from './auth-policies';
 import { usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { guardOrganizationRequest } from './organization-request-guard';
@@ -141,7 +141,7 @@ function readAuthSettings(): AuthSettings {
 
 interface AuthRuntime {
   readonly mutation: ReturnType<typeof createAuthMutationTransactions>;
-  readonly policies: AuthPolicies;
+  readonly policies: BetterAuthPolicies;
   readonly organizationPolicy: OrganizationPolicy;
   readonly emails: AuthEmails;
 }
@@ -344,7 +344,7 @@ export function createBetterAuth(
   rootPrisma: PrismaClient,
   mail: AuthMailDispatcher,
   i18n: I18nService,
-  policies: AuthPolicies,
+  policies: BetterAuthPolicies,
 ) {
   const mutation = createAuthMutationTransactions(rootPrisma);
   const runtime: AuthRuntime = {

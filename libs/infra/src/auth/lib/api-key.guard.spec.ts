@@ -3,18 +3,22 @@ import { UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 import type { ClsService } from 'nestjs-cls';
-import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { PERMISSIONS, generateApiKey, generateId, hashApiKey } from '@nestjs-fastify-nx/shared';
+import { REQUEST_CONTEXT_KEYS } from '@nestjs-fastify-nx/core';
+import { PERMISSIONS, generateApiKey, generateId } from '@nestjs-fastify-nx/shared';
 import { ApiKeyGuard } from './api-key.guard';
 import { ALLOW_API_KEY_KEY } from './allow-api-key.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import type { AuthenticatedApiKey } from './api-key.types';
+import type { AuthPolicies } from './auth-policies';
 
 // Minted through the production helper rather than hardcoded: a literal that looks like a
 // live credential trips secret scanning, and this also pins the guard to the real key format.
 const RAW_KEY = generateApiKey().raw;
-const ORG_ID = generateId();
-const CREDENTIAL_ID = generateId();
+const AUTHENTICATED: AuthenticatedApiKey = {
+  apiKeyId: generateId(),
+  organizationId: generateId(),
+  scopes: [PERMISSIONS.FEATURE_FLAG_READ],
+};
 
 type RequestDouble = { headers: Record<string, string>; apiKey?: AuthenticatedApiKey };
 
@@ -48,187 +52,96 @@ function makeCls(active = true): ClsService {
   return { isActive: () => active, set: vi.fn() } as unknown as ClsService;
 }
 
-function makePrisma(row: unknown, updateResult: Promise<unknown> = Promise.resolve({})) {
-  const findUnique = vi.fn().mockResolvedValue(row);
-  const update = vi.fn().mockReturnValue(updateResult);
-  return {
-    prisma: { db: { apiKey: { findUnique, update } } } as unknown as PrismaService,
-    findUnique,
-    update,
-  };
-}
-
-function liveRow(overrides: Record<string, unknown> = {}) {
-  return {
-    id: CREDENTIAL_ID,
-    organizationId: ORG_ID,
-    scopes: [PERMISSIONS.FEATURE_FLAG_READ],
-    expiresAt: null,
-    revokedAt: null,
-    ...overrides,
-  };
+function makeGuard(
+  options: {
+    result?: AuthenticatedApiKey | null;
+    isPublic?: boolean;
+    allowApiKey?: boolean;
+    cls?: ClsService;
+  } = {},
+) {
+  const { result = AUTHENTICATED, isPublic, allowApiKey = true, cls = makeCls() } = options;
+  const authenticate = vi.fn().mockResolvedValue(result);
+  const policies = { apiKeys: { authenticate } } as unknown as AuthPolicies;
+  const guard = new ApiKeyGuard(makeReflector({ isPublic, allowApiKey }), policies, cls);
+  return { guard, authenticate, cls };
 }
 
 describe('ApiKeyGuard', () => {
   it('passes through when no key is presented so the session guard can run', async () => {
-    const { prisma, findUnique } = makePrisma(null);
+    const { guard, authenticate } = makeGuard({ allowApiKey: false });
     const { context, request } = makeContext();
 
-    await expect(
-      new ApiKeyGuard(makeReflector(), prisma, makeCls()).canActivate(context),
-    ).resolves.toBe(true);
-    expect(findUnique).not.toHaveBeenCalled();
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(authenticate).not.toHaveBeenCalled();
     expect(request.apiKey).toBeUndefined();
   });
 
   it('ignores websocket contexts, which are authenticated at the socket layer', async () => {
-    const { prisma, findUnique } = makePrisma(null);
+    const { guard, authenticate } = makeGuard();
     const { context } = makeContext({ 'x-api-key': RAW_KEY }, 'ws');
 
-    await expect(
-      new ApiKeyGuard(makeReflector(), prisma, makeCls()).canActivate(context),
-    ).resolves.toBe(true);
-    expect(findUnique).not.toHaveBeenCalled();
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 
   it('leaves a public route alone', async () => {
-    const { prisma, findUnique } = makePrisma(null);
+    const { guard, authenticate } = makeGuard({ isPublic: true });
     const { context } = makeContext({ 'x-api-key': RAW_KEY });
 
-    await expect(
-      new ApiKeyGuard(makeReflector({ isPublic: true }), prisma, makeCls()).canActivate(context),
-    ).resolves.toBe(true);
-    expect(findUnique).not.toHaveBeenCalled();
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 
   // Refusing before the lookup is deliberate: it keeps the response from confirming whether the
   // key exists, and stops it reaching a handler that expects a session.
-  it('refuses a key on a route that did not opt in, without touching the database', async () => {
-    const { prisma, findUnique } = makePrisma(liveRow());
+  it('refuses a key on a route that did not opt in, without a lookup', async () => {
+    const { guard, authenticate } = makeGuard({ allowApiKey: false });
     const { context } = makeContext({ authorization: `Bearer ${RAW_KEY}` });
 
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: false }), prisma, makeCls()).canActivate(
-        context,
-      ),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(findUnique).not.toHaveBeenCalled();
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 
-  it('looks the key up by digest, never by the raw value', async () => {
-    const { prisma, findUnique } = makePrisma(liveRow());
-    const { context } = makeContext({ authorization: `Bearer ${RAW_KEY}` });
+  it.each([
+    ['the Authorization header', { authorization: `Bearer ${RAW_KEY}` }],
+    ['the X-Api-Key header', { 'x-api-key': RAW_KEY }],
+  ])('stamps the key and the tenant that %s identifies', async (_header, headers) => {
+    const { guard, authenticate, cls } = makeGuard();
+    const { context, request } = makeContext(headers);
 
-    await new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(
-      context,
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+
+    expect(authenticate).toHaveBeenCalledWith(RAW_KEY);
+    expect(request.apiKey).toEqual(AUTHENTICATED);
+    expect(cls.set).toHaveBeenCalledWith(
+      REQUEST_CONTEXT_KEYS.organizationId,
+      AUTHENTICATED.organizationId,
     );
-
-    expect(findUnique.mock.calls[0][0].where).toEqual({ keyHash: hashApiKey(RAW_KEY) });
-    expect(JSON.stringify(findUnique.mock.calls[0][0])).not.toContain(RAW_KEY);
-  });
-
-  it('stamps the verified key and the tenant onto the request', async () => {
-    const { prisma } = makePrisma(liveRow());
-    const cls = makeCls();
-    const { context, request } = makeContext({ authorization: `Bearer ${RAW_KEY}` });
-
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, cls).canActivate(context),
-    ).resolves.toBe(true);
-
-    expect(request.apiKey).toEqual({
-      apiKeyId: CREDENTIAL_ID,
-      organizationId: ORG_ID,
-      scopes: [PERMISSIONS.FEATURE_FLAG_READ],
-    });
-    expect(cls.set).toHaveBeenCalled();
-  });
-
-  it('accepts the key through the X-Api-Key header as well', async () => {
-    const { prisma } = makePrisma(liveRow());
-    const { context, request } = makeContext({ 'x-api-key': RAW_KEY });
-
-    await new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(
-      context,
-    );
-
-    expect(request.apiKey?.apiKeyId).toBe(CREDENTIAL_ID);
   });
 
   it('ignores an Authorization header that is not an api key', async () => {
-    const { prisma, findUnique } = makePrisma(null);
+    const { guard, authenticate } = makeGuard();
     const { context } = makeContext({ authorization: 'Bearer some.jwt.looking.value' });
 
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(context),
-    ).resolves.toBe(true);
-    expect(findUnique).not.toHaveBeenCalled();
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 
-  it('refuses an unknown key', async () => {
-    const { prisma } = makePrisma(null);
-    const { context } = makeContext({ 'x-api-key': RAW_KEY });
+  it('refuses a key that the api-keys context does not accept', async () => {
+    const { guard, cls } = makeGuard({ result: null });
+    const { context, request } = makeContext({ 'x-api-key': RAW_KEY });
 
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(context),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
-
-  it('refuses a revoked key', async () => {
-    const { prisma } = makePrisma(liveRow({ revokedAt: new Date('2026-08-01T00:00:00.000Z') }));
-    const { context } = makeContext({ 'x-api-key': RAW_KEY });
-
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(context),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
-
-  it('refuses an expired key', async () => {
-    const { prisma } = makePrisma(liveRow({ expiresAt: new Date(Date.now() - 60_000) }));
-    const { context } = makeContext({ 'x-api-key': RAW_KEY });
-
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(context),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
-
-  it('accepts a key whose expiry is still ahead', async () => {
-    const { prisma } = makePrisma(liveRow({ expiresAt: new Date(Date.now() + 60_000) }));
-    const { context } = makeContext({ 'x-api-key': RAW_KEY });
-
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(context),
-    ).resolves.toBe(true);
-  });
-
-  it('records last-used without awaiting it', async () => {
-    const { prisma, update } = makePrisma(liveRow());
-    const { context } = makeContext({ 'x-api-key': RAW_KEY });
-
-    await new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(
-      context,
-    );
-
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: CREDENTIAL_ID } }));
-  });
-
-  // Telemetry must never fail the request it is describing.
-  it('survives a failure while recording last-used', async () => {
-    const { prisma } = makePrisma(liveRow(), Promise.reject(new Error('write failed')));
-    const { context } = makeContext({ 'x-api-key': RAW_KEY });
-
-    await expect(
-      new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, makeCls()).canActivate(context),
-    ).resolves.toBe(true);
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(request.apiKey).toBeUndefined();
+    expect(cls.set).not.toHaveBeenCalled();
   });
 
   it('does not write to a closed CLS context', async () => {
-    const { prisma } = makePrisma(liveRow());
-    const cls = makeCls(false);
+    const { guard, cls } = makeGuard({ cls: makeCls(false) });
     const { context } = makeContext({ 'x-api-key': RAW_KEY });
 
-    await new ApiKeyGuard(makeReflector({ allowApiKey: true }), prisma, cls).canActivate(context);
-
+    await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(cls.set).not.toHaveBeenCalled();
   });
 });

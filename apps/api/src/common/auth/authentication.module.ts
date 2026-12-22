@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { BetterAuthModule, type AuthPolicies } from '@nestjs-fastify-nx/infra/auth';
+import { ApiKeysModule, AuthenticateApiKeyCommand } from '@nestjs-fastify-nx/modules/api-keys';
 import {
   EnsurePersonalOrganizationCommand,
   OrganizationsModule,
@@ -10,6 +11,7 @@ import {
 @Module({
   imports: [
     OrganizationsModule,
+    ApiKeysModule,
     BetterAuthModule.forRoot({
       inject: [CommandBus],
       useFactory: (commands: CommandBus): AuthPolicies => ({
@@ -18,6 +20,10 @@ import {
             commands.execute(new EnsurePersonalOrganizationCommand(userId)),
         },
         organization: createOrganizationPolicy,
+        apiKeys: {
+          authenticate: (presentedKey) =>
+            commands.execute(new AuthenticateApiKeyCommand(presentedKey)),
+        },
       }),
     }),
   ],
