@@ -54,8 +54,6 @@ export function createBetterAuthRouteHandler(
     flushBufferedReplyHeaders(reply);
     reply.hijack();
 
-    let timedOut = false;
-    let timer: NodeJS.Timeout | undefined;
     // Better Auth can resolve an APIError as a 5xx Response instead of throwing. Wrap its Fetch
     // handler before the Node adapter writes anything so that path is masked too.
     const betterAuthHandler = toNodeHandler(async (request) =>
@@ -65,73 +63,114 @@ export function createBetterAuthRouteHandler(
         correlationId,
       }),
     );
-    const handlerPromise = betterAuthHandler(req.raw, reply.raw);
-    // Node can't cancel the handler; if it settles AFTER the watchdog already responded, swallow the
-    // result/error here so it never surfaces as an unhandled rejection.
-    handlerPromise.catch((late: unknown) => {
-      if (timedOut) {
+    const failure = { requestId, correlationId, url: sanitizeUrlForLogging(req.url) };
+
+    try {
+      await raceWithWatchdog(betterAuthHandler(req.raw, reply.raw), timeoutMs, (late) => {
         // The real failure only surfaces here (after the watchdog already sent 503), so report it to
         // Sentry too — otherwise a genuine hung-then-failed handler would be invisible beyond a warn.
         Sentry.captureException(late, { tags: { requestId, correlationId } });
         logger.warn(
-          { err: late, requestId, correlationId, url: sanitizeUrlForLogging(req.url) },
+          { err: late, ...failure },
           `Better Auth handler rejected after the ${timeoutMs}ms watchdog fired`,
         );
-      }
-    });
-
-    try {
-      if (timeoutMs > 0) {
-        await Promise.race([
-          handlerPromise,
-          new Promise<never>((_resolve, reject) => {
-            timer = setTimeout(() => {
-              timedOut = true;
-              reject(new Error('BETTER_AUTH_HANDLER_TIMEOUT'));
-            }, timeoutMs);
-            timer.unref();
-          }),
-        ]);
-      } else {
-        await handlerPromise;
-      }
+      });
       await settleAuthAttempt(req.raw, reply.raw.statusCode);
     } catch (err) {
       // After hijack(), Fastify's error handler won't run — close manually to prevent slowloris hang.
       Sentry.captureException(err, { tags: { requestId, correlationId } });
+      const timedOut = err instanceof HandlerTimeoutError;
       logger.error(
-        { err, requestId, correlationId, url: sanitizeUrlForLogging(req.url) },
+        { err, ...failure },
         timedOut ? 'Better Auth handler timed out' : 'Better Auth handler threw unexpectedly',
       );
-      if (!reply.raw.headersSent) {
-        const status = timedOut ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.INTERNAL_SERVER_ERROR;
-        const body = JSON.stringify(
-          buildProblemDetails({
-            status,
-            title: timedOut ? 'Service Unavailable' : 'Internal Server Error',
-            detail: timedOut && !SAFE_METHODS.has(req.method) ? UNKNOWN_OUTCOME_DETAIL : undefined,
-            code: timedOut ? ERROR_CODES.SERVICE_UNAVAILABLE : ERROR_CODES.INTERNAL_SERVER_ERROR,
-            instance: sanitizeUrlForLogging(req.url),
-            requestId,
-          }),
-        );
-        const headers: Record<string, string | number> = {
-          'Content-Type': 'application/problem+json',
-          'Content-Length': Buffer.byteLength(body),
-          'X-Request-Id': requestId,
-          'X-Correlation-Id': correlationId,
-        };
-        if (timedOut && SAFE_METHODS.has(req.method))
-          headers['Retry-After'] = String(RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS);
-        reply.raw.writeHead(status, headers);
-        reply.raw.end(body);
-      } else if (!reply.raw.writableEnded) {
-        // The delegated handler may have started a response before throwing. It is too late to
-        // replace the status/body, but ending the stream avoids leaving a half-open connection.
-        reply.raw.end();
-      }
-    } finally {
-      if (timer) clearTimeout(timer);
+      closeFailedResponse(req, reply, timedOut ? handlerTimeout(req.method) : HANDLER_FAILURE);
     }
   };
+}
+
+class HandlerTimeoutError extends Error {
+  constructor() {
+    super('BETTER_AUTH_HANDLER_TIMEOUT');
+  }
+}
+
+async function raceWithWatchdog(
+  handler: Promise<void>,
+  timeoutMs: number,
+  onLateFailure: (err: unknown) => void,
+): Promise<void> {
+  if (timeoutMs <= 0) return handler;
+
+  let timedOut = false;
+  let timer: NodeJS.Timeout | undefined;
+  // Node can't cancel the handler; if it settles AFTER the watchdog already responded, swallow the
+  // result/error here so it never surfaces as an unhandled rejection.
+  handler.catch((late: unknown) => {
+    if (timedOut) onLateFailure(late);
+  });
+  const watchdog = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(new HandlerTimeoutError());
+    }, timeoutMs);
+    timer.unref();
+  });
+
+  try {
+    await Promise.race([handler, watchdog]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface FailedResponse {
+  readonly status: HttpStatus;
+  readonly title: string;
+  readonly code: string;
+  readonly detail?: string;
+  readonly headers?: Record<string, string>;
+}
+
+const HANDLER_FAILURE: FailedResponse = {
+  status: HttpStatus.INTERNAL_SERVER_ERROR,
+  title: 'Internal Server Error',
+  code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+};
+
+function handlerTimeout(method: string): FailedResponse {
+  const base = {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    title: 'Service Unavailable',
+    code: ERROR_CODES.SERVICE_UNAVAILABLE,
+  };
+  return SAFE_METHODS.has(method)
+    ? { ...base, headers: { 'Retry-After': String(RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS) } }
+    : { ...base, detail: UNKNOWN_OUTCOME_DETAIL };
+}
+
+function closeFailedResponse(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  { headers, ...problem }: FailedResponse,
+): void {
+  if (reply.raw.headersSent) {
+    // The delegated handler may have started a response before throwing. It is too late to
+    // replace the status/body, but ending the stream avoids leaving a half-open connection.
+    if (!reply.raw.writableEnded) reply.raw.end();
+    return;
+  }
+
+  const { requestId, correlationId } = ensureRequestIds(req.raw, req.headers);
+  const body = JSON.stringify(
+    buildProblemDetails({ ...problem, instance: sanitizeUrlForLogging(req.url), requestId }),
+  );
+  reply.raw.writeHead(problem.status, {
+    'Content-Type': 'application/problem+json',
+    'Content-Length': Buffer.byteLength(body),
+    'X-Request-Id': requestId,
+    'X-Correlation-Id': correlationId,
+    ...headers,
+  });
+  reply.raw.end(body);
 }

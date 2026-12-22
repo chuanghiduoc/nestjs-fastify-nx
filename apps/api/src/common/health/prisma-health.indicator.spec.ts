@@ -5,7 +5,7 @@ import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PrismaHealthIndicator } from './prisma-health.indicator';
 
 function buildPrisma(queryRaw: ReturnType<typeof vi.fn>): PrismaService {
-  return { db: { $queryRaw: queryRaw } } as unknown as PrismaService;
+  return { writeTarget: () => ({ $queryRaw: queryRaw }) } as unknown as PrismaService;
 }
 
 describe('PrismaHealthIndicator', () => {

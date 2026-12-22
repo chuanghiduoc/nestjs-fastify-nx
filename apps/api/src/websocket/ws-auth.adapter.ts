@@ -173,6 +173,41 @@ export async function releaseWsConnectionLease(redis: Redis, socket: Socket): Pr
   await redis.eval(RELEASE_CONNECTION_SCRIPT, 1, lease.key, lease.member);
 }
 
+async function holdConnectionLease(
+  redis: Redis,
+  socket: Socket,
+  ip: string,
+  maxConcurrentPerIp: number,
+): Promise<boolean> {
+  const key = `${WS_CONN_KEY_PREFIX}${ip}`;
+  try {
+    const count = Number(
+      await redis.eval(
+        ACQUIRE_CONNECTION_SCRIPT,
+        1,
+        key,
+        String(Date.now()),
+        String(WS_CONN_TTL_MS),
+        socket.id,
+      ),
+    );
+    if (count > maxConcurrentPerIp) {
+      await redis.eval(RELEASE_CONNECTION_SCRIPT, 1, key, socket.id);
+      return false;
+    }
+    wsData(socket).connectionLease = { key, member: socket.id };
+    const release = () => {
+      void releaseWsConnectionLease(redis, socket).catch(() => undefined);
+    };
+    socket.on('disconnect', release);
+    socket.conn.once('close', release);
+    if (socket.conn.readyState === 'closed') release();
+  } catch {
+    // Fail open on Redis errors — session auth already passed; IP cap is secondary defence.
+  }
+  return true;
+}
+
 export function createWsAuthMiddleware(auth: BetterAuthInstance, options: WsAuthOptions = {}) {
   const { redis, maxConcurrentPerIp = 50, trustedProxies = [], onSessionError } = options;
   const isTrustedProxy =
@@ -183,33 +218,8 @@ export function createWsAuthMiddleware(auth: BetterAuthInstance, options: WsAuth
       await revalidateWsSession(auth, socket);
 
       const ip = resolveClientIp(socket, isTrustedProxy);
-      if (redis && ip) {
-        try {
-          const key = `${WS_CONN_KEY_PREFIX}${ip}`;
-          const count = Number(
-            await redis.eval(
-              ACQUIRE_CONNECTION_SCRIPT,
-              1,
-              key,
-              String(Date.now()),
-              String(WS_CONN_TTL_MS),
-              socket.id,
-            ),
-          );
-          if (count > maxConcurrentPerIp) {
-            await redis.eval(RELEASE_CONNECTION_SCRIPT, 1, key, socket.id);
-            return next(new Error('TOO_MANY_CONNECTIONS: Per-IP limit exceeded'));
-          }
-          wsData(socket).connectionLease = { key, member: socket.id };
-          const release = () => {
-            void releaseWsConnectionLease(redis, socket).catch(() => undefined);
-          };
-          socket.on('disconnect', release);
-          socket.conn.once('close', release);
-          if (socket.conn.readyState === 'closed') release();
-        } catch {
-          // Fail open on Redis errors — session auth already passed; IP cap is secondary defence.
-        }
+      if (redis && ip && !(await holdConnectionLease(redis, socket, ip, maxConcurrentPerIp))) {
+        return next(new Error('TOO_MANY_CONNECTIONS: Per-IP limit exceeded'));
       }
 
       next();

@@ -5,12 +5,8 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOkResponse, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ApiCommonErrors, buildProblemExample } from '@nestjs-fastify-nx/contracts';
 import { Public } from '@nestjs-fastify-nx/infra/auth';
-import { PrismaReplicationLagHealthIndicator } from '@nestjs-fastify-nx/infra/database';
 import { MetricsIpAllowGuard } from '../metrics/metrics-ip-allow.guard';
-import { PrismaHealthIndicator } from './prisma-health.indicator';
-import { RedisCacheHealthIndicator, RedisQueueHealthIndicator } from './redis.health';
-import { BullMqHealthIndicator } from './bullmq-health.indicator';
-import { PgBouncerHealthIndicator } from './pgbouncer-health.indicator';
+import { CoreHealthProbes, DeepHealthProbes } from './health-probes';
 
 // 80% of cgroup limit — headroom for GC pauses; falls back to 1 GiB when cgroup is undetectable.
 function resolveHeapThreshold(): number {
@@ -116,13 +112,9 @@ function ApiServiceUnavailableProblem(description: string) {
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,
-    private readonly prismaIndicator: PrismaHealthIndicator,
     private readonly memory: MemoryHealthIndicator,
-    private readonly redisCache: RedisCacheHealthIndicator,
-    private readonly redisQueue: RedisQueueHealthIndicator,
-    private readonly bullmq: BullMqHealthIndicator,
-    private readonly pgbouncer: PgBouncerHealthIndicator,
-    private readonly replicationLag: PrismaReplicationLagHealthIndicator,
+    private readonly core: CoreHealthProbes,
+    private readonly deep: DeepHealthProbes,
   ) {}
 
   @Get()
@@ -137,10 +129,8 @@ export class HealthController {
   @ApiCommonErrors({ auth: false, forbidden: false, validation: false, serviceUnavailable: false })
   check() {
     return this.health.check([
-      () => this.prismaIndicator.isHealthy('database'),
+      ...this.core.all(),
       () => this.memory.checkHeap('memory_heap', HEAP_THRESHOLD_BYTES),
-      () => this.redisCache.isHealthy('redis_cache'),
-      () => this.redisQueue.isHealthy('redis_queue'),
     ]);
   }
 
@@ -163,11 +153,7 @@ export class HealthController {
   })
   @ApiCommonErrors({ auth: false, forbidden: false, validation: false, serviceUnavailable: false })
   readiness() {
-    return this.health.check([
-      () => this.prismaIndicator.isHealthy('database'),
-      () => this.redisCache.isHealthy('redis_cache'),
-      () => this.redisQueue.isHealthy('redis_queue'),
-    ]);
+    return this.health.check(this.core.all());
   }
 
   // Deep checks expose infra topology (BullMQ depth, replica lag, pgbouncer) that /health and
@@ -188,13 +174,8 @@ export class HealthController {
   @ApiOkResponse({ type: HealthCheckResultDto, description: 'All deep dependencies healthy.' })
   @ApiCommonErrors({ auth: false, forbidden: true, validation: false, serviceUnavailable: false })
   dependencies() {
-    return this.health.check([
-      () => this.bullmq.isHealthy('bullmq'),
-      // no-op when DATABASE_DIRECT_URL unset
-      () => this.pgbouncer.isHealthy('pgbouncer'),
-      // no-op when DATABASE_REPLICA_URL unset
-      () => this.replicationLag.isHealthy('replication_lag'),
-    ]);
+    // pgbouncer: no-op when DATABASE_DIRECT_URL unset; replication_lag: when DATABASE_REPLICA_URL unset.
+    return this.health.check(this.deep.all());
   }
 
   @Get('live')

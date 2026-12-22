@@ -41,14 +41,12 @@ export class OutboxLagCollector implements OnModuleInit {
     if (!this.leader.isLeader()) return;
 
     try {
-      const rows = await this.prisma.db.$queryRawUnsafe<OutboxBacklog[]>(
-        `SELECT EXTRACT(EPOCH FROM NOW() - MIN("createdAt") FILTER (WHERE attempts < $1))::float
+      const rows = await this.prisma.writeTarget().$queryRaw<OutboxBacklog[]>`
+         SELECT EXTRACT(EPOCH FROM NOW() - MIN("createdAt") FILTER (WHERE attempts < ${this.maxAttempts}))::float
                   AS lag_seconds,
-                (COUNT(*) FILTER (WHERE attempts >= $1))::int AS parked_events
+                (COUNT(*) FILTER (WHERE attempts >= ${this.maxAttempts}))::int AS parked_events
            FROM "outbox_events"
-          WHERE "processedAt" IS NULL`,
-        this.maxAttempts,
-      );
+          WHERE "processedAt" IS NULL`;
       if (!this.leader.isLeader()) return;
       this.metrics.outboxLagSeconds.set(rows[0]?.lag_seconds ?? 0);
       this.metrics.outboxParkedEvents.set(rows[0]?.parked_events ?? 0);

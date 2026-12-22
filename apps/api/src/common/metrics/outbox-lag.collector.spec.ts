@@ -26,13 +26,18 @@ function makeLeader(isLeader: boolean): LeaderStub {
 }
 
 function makeMockPrisma(lagSeconds: number | null, parkedEvents = 0): PrismaService {
-  return {
-    db: {
-      $queryRawUnsafe: vi
-        .fn()
-        .mockResolvedValue([{ lag_seconds: lagSeconds, parked_events: parkedEvents }]),
-    },
-  } as unknown as PrismaService;
+  const $queryRaw = vi
+    .fn()
+    .mockResolvedValue([{ lag_seconds: lagSeconds, parked_events: parkedEvents }]);
+  return { writeTarget: () => ({ $queryRaw }) } as unknown as PrismaService;
+}
+
+function issuedStatement(prisma: PrismaService): { sql: string; values: unknown[] } {
+  const [strings, ...values] = vi.mocked(prisma.writeTarget().$queryRaw).mock.calls[0] as [
+    TemplateStringsArray,
+    ...unknown[],
+  ];
+  return { sql: strings.join('?'), values };
 }
 
 function makeMockMetrics(): MetricsService {
@@ -58,7 +63,7 @@ describe('OutboxLagCollector', () => {
 
     await collector.collect();
 
-    expect(prisma.db.$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(prisma.writeTarget().$queryRaw).not.toHaveBeenCalled();
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
   });
 
@@ -70,7 +75,7 @@ describe('OutboxLagCollector', () => {
 
     await collector.collect();
 
-    expect(prisma.db.$queryRawUnsafe).toHaveBeenCalledOnce();
+    expect(prisma.writeTarget().$queryRaw).toHaveBeenCalledOnce();
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
     expect(metrics.outboxParkedEvents.set).not.toHaveBeenCalled();
   });
@@ -93,13 +98,10 @@ describe('OutboxLagCollector', () => {
   it('splits live rows from parked rows at the configured retry budget', async () => {
     await collector.collect();
 
-    const [sql, maxAttempts] = vi.mocked(prisma.db.$queryRawUnsafe).mock.calls[0] as [
-      string,
-      number,
-    ];
-    expect(sql).toContain('FILTER (WHERE attempts < $1)');
-    expect(sql).toContain('FILTER (WHERE attempts >= $1)');
-    expect(maxAttempts).toBe(MAX_ATTEMPTS);
+    const { sql, values } = issuedStatement(prisma);
+    expect(sql).toContain('FILTER (WHERE attempts < ?)');
+    expect(sql).toContain('FILTER (WHERE attempts >= ?)');
+    expect(values).toEqual([MAX_ATTEMPTS, MAX_ATTEMPTS]);
   });
 
   it('sets the gauge to 0 when lag_seconds is null (no unprocessed events)', async () => {
@@ -112,7 +114,7 @@ describe('OutboxLagCollector', () => {
   });
 
   it('does not update the gauge when the query rejects — gauge stays stale', async () => {
-    vi.mocked(prisma.db.$queryRawUnsafe).mockRejectedValueOnce(new Error('timeout'));
+    vi.mocked(prisma.writeTarget().$queryRaw).mockRejectedValueOnce(new Error('timeout'));
 
     await expect(collector.collect()).resolves.toBeUndefined();
 
@@ -123,7 +125,7 @@ describe('OutboxLagCollector', () => {
   it('issues the correct SQL targeting unprocessed outbox rows', async () => {
     await collector.collect();
 
-    const [sql] = vi.mocked(prisma.db.$queryRawUnsafe).mock.calls[0] as [string];
+    const { sql } = issuedStatement(prisma);
     expect(sql).toContain('"outbox_events"');
     expect(sql).toContain('"processedAt" IS NULL');
     expect(sql).toContain('MIN("createdAt")');

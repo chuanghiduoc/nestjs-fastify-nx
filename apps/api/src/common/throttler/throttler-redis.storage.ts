@@ -41,15 +41,10 @@ export class ThrottlerRedisStorage implements OnModuleDestroy {
   private wrapFailOpen(inner: ThrottlerStorage): ThrottlerStorage {
     const logger = this.logger;
     return {
-      increment: async (
-        key: string,
-        ttl: number,
-        limit: number,
-        blockDuration: number,
-        throttlerName: string,
-      ) => {
+      increment: async (...args) => {
+        const [key, ttl] = args;
         try {
-          return await inner.increment(key, ttl, limit, blockDuration, throttlerName);
+          return await inner.increment(...args);
         } catch (err) {
           logger.warn(
             `Storage increment failed for "${key}" — failing open (${(err as Error).message})`,

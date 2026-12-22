@@ -103,8 +103,7 @@ describe('RedisQueueHealthIndicator', () => {
   });
 
   it('wires the queue host/port (not the cache ones) into the underlying client', () => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- constructed for its side effect
-    const indicator = new RedisQueueHealthIndicator(new HealthIndicatorService(), buildConfig());
+    new RedisQueueHealthIndicator(new HealthIndicatorService(), buildConfig());
 
     expect(redisConstructorCalls[0]).toMatchObject({ host: 'queue-host', port: 6380 });
   });

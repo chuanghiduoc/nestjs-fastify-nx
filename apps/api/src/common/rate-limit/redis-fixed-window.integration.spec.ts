@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { composeServiceImage } from '@nestjs-fastify-nx/testing';
 import Redis from 'ioredis';
-import { redisFixedWindowAdmit } from './redis-fixed-window';
+import { redisFixedWindowCharge, redisFixedWindowPeek } from './redis-fixed-window';
 
 const KEY = 'budget:203.0.113.7';
 const MAX = 3;
@@ -12,7 +12,7 @@ const BUDGET = { windowMs: WINDOW_MS, max: MAX };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe('redisFixedWindowAdmit (integration)', () => {
+describe('fixed-window admission (integration)', () => {
   let container: StartedRedisContainer;
   let redis: Redis;
 
@@ -30,8 +30,8 @@ describe('redisFixedWindowAdmit (integration)', () => {
     await redis.flushdb();
   });
 
-  const charged = (budget = BUDGET) => redisFixedWindowAdmit(redis, KEY, budget, true);
-  const uncharged = (budget = BUDGET) => redisFixedWindowAdmit(redis, KEY, budget, false);
+  const charged = (budget = BUDGET) => redisFixedWindowCharge(redis, KEY, budget);
+  const uncharged = (budget = BUDGET) => redisFixedWindowPeek(redis, KEY, budget);
 
   it('admits and counts charged attempts up to the budget', async () => {
     for (let attempt = 0; attempt < MAX; attempt += 1) {

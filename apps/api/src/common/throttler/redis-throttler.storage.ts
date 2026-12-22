@@ -64,11 +64,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
   constructor(private readonly redis: Redis) {}
 
   async increment(
-    key: string,
-    ttl: number,
-    limit: number,
-    blockDuration: number,
-    throttlerName: string,
+    ...[key, ttl, limit, blockDuration, throttlerName]: Parameters<ThrottlerStorage['increment']>
   ): Promise<ThrottlerStorageRecord> {
     const scope = `{${key}:${throttlerName}}`;
     const reply: unknown = await this.redis.eval(

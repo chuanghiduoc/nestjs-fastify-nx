@@ -32,11 +32,9 @@ function exceededLimit(document: DocumentNode, limits: SelectionLimits): string 
       if (selections > limits.maxSelections) {
         return `Query expands to more than ${limits.maxSelections} selections.`;
       }
-      if (selection.kind === Kind.FIELD && selection.alias) {
-        aliases += 1;
-        if (aliases > limits.maxAliases) {
-          return `Query uses more than ${limits.maxAliases} aliases.`;
-        }
+      if (selection.kind === Kind.FIELD && selection.alias) aliases += 1;
+      if (aliases > limits.maxAliases) {
+        return `Query uses more than ${limits.maxAliases} aliases.`;
       }
       const nested =
         selection.kind === Kind.FRAGMENT_SPREAD

@@ -53,11 +53,30 @@ export interface FixedWindowAdmission {
   ttlMs: number;
 }
 
-export async function redisFixedWindowAdmit(
+const CHARGE = '1';
+const PEEK = '0';
+
+export function redisFixedWindowCharge(
   redis: Redis,
   key: string,
   budget: FixedWindowBudget,
-  charge: boolean,
+): Promise<FixedWindowAdmission> {
+  return admit(redis, key, budget, CHARGE);
+}
+
+export function redisFixedWindowPeek(
+  redis: Redis,
+  key: string,
+  budget: FixedWindowBudget,
+): Promise<FixedWindowAdmission> {
+  return admit(redis, key, budget, PEEK);
+}
+
+async function admit(
+  redis: Redis,
+  key: string,
+  budget: FixedWindowBudget,
+  mode: typeof CHARGE | typeof PEEK,
 ): Promise<FixedWindowAdmission> {
   const [blockedRaw, ttlRaw] = (await redis.eval(
     FIXED_WINDOW_ADMIT_SCRIPT,
@@ -65,7 +84,7 @@ export async function redisFixedWindowAdmit(
     key,
     String(budget.windowMs),
     String(budget.max),
-    charge ? '1' : '0',
+    mode,
   )) as [number | string, number | string];
 
   const blocked = Number(blockedRaw);
