@@ -109,7 +109,6 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
 
     const appName = process.env['DATABASE_APPLICATION_NAME'] ?? 'nestjs-fastify-api';
     const slowQueryThresholdMs = intEnv('DATABASE_SLOW_QUERY_MS', 200);
-    const logAllQueries = this.resolveQueryLogging();
 
     this._writeClient = new PrismaClient({
       adapter: buildPgAdapter(writeUrl, {
@@ -123,7 +122,6 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
         timeout: intEnv('DATABASE_TX_TIMEOUT_MS', 30_000),
       },
     });
-    this.registerQueryLogger(this._writeClient, slowQueryThresholdMs, logAllQueries);
 
     const replicaUrl = injectDatabasePassword(
       process.env['DATABASE_REPLICA_URL']?.trim(),
@@ -144,11 +142,14 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
           timeout: intEnv('DATABASE_TX_TIMEOUT_MS', 30_000),
         },
       });
-      this.registerQueryLogger(this._readClient, slowQueryThresholdMs, logAllQueries);
       this.logger.log('Read replica enabled via DATABASE_REPLICA_URL');
     } else {
       this._readClient = this._writeClient;
     }
+
+    const clients = new Set([this._writeClient, this._readClient]);
+    clients.forEach((client) => this.registerSlowQueryLogger(client, slowQueryThresholdMs));
+    if (this.resolveQueryLogging()) clients.forEach((client) => this.registerQueryDebugger(client));
   }
 
   // DATABASE_LOG_QUERIES turns on a full per-query debug log — including `params` — for local
@@ -170,28 +171,24 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     return true;
   }
 
-  // Two independent concerns on one `query` subscription:
-  //  - slow-query WARN always runs (template + duration only; never params — safe for production).
-  //  - full-query DEBUG runs only when DATABASE_LOG_QUERIES made `logAllQueries` true, and carries
-  //    params. resolveQueryLogging() already guaranteed that is dev-only.
-  private registerQueryLogger(
-    client: PrismaClient,
-    thresholdMs: number,
-    logAllQueries: boolean,
-  ): void {
+  // Always runs: template + duration only, never params — safe for production.
+  private registerSlowQueryLogger(client: PrismaClient, thresholdMs: number): void {
     (client as unknown as PrismaQueryEventEmitter).$on('query', (event) => {
-      if (logAllQueries) {
-        this.logger.debug(
-          { durationMs: event.duration, query: event.query, params: event.params },
-          'Database query',
-        );
-      }
-      if (isSlowQuery(event.duration, thresholdMs)) {
-        this.logger.warn(
-          { durationMs: event.duration, query: event.query },
-          'Slow database query detected',
-        );
-      }
+      if (!isSlowQuery(event.duration, thresholdMs)) return;
+      this.logger.warn(
+        { durationMs: event.duration, query: event.query },
+        'Slow database query detected',
+      );
+    });
+  }
+
+  // Carries params. resolveQueryLogging() already guaranteed that this is dev-only.
+  private registerQueryDebugger(client: PrismaClient): void {
+    (client as unknown as PrismaQueryEventEmitter).$on('query', (event) => {
+      this.logger.debug(
+        { durationMs: event.duration, query: event.query, params: event.params },
+        'Database query',
+      );
     });
   }
 

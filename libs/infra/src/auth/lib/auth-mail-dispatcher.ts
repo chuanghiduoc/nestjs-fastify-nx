@@ -8,7 +8,7 @@ import {
   RETRIED_JOB_OPTIONS,
   safeErrorSummary,
 } from '@nestjs-fastify-nx/shared';
-import type { AuthMailDispatcher } from './better-auth.config';
+import type { AuthMailDispatcher } from './auth-emails';
 
 const JOB_ID_FINGERPRINT_LENGTH = 32;
 const SENT_AUTH_EMAIL_RETENTION = { age: 60 * 60 };

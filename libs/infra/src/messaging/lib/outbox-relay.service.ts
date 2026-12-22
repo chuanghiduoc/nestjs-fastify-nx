@@ -30,6 +30,43 @@ const LISTENER_HOLD_TIMEOUT_FACTOR = 10;
 
 // Three-stage dispatch: CLAIM tx (FOR UPDATE SKIP LOCKED) → PUBLISH (no tx) → MARK tx (per-row).
 // Lock windows stay short and a poison-pill listener cannot roll back an entire batch.
+type OutboxEnvelope =
+  | { readonly kind: 'event'; readonly event: DomainEvent }
+  | { readonly kind: 'refused'; readonly reason: string };
+
+function readEnvelope(row: OutboxRow): OutboxEnvelope {
+  const parsed = outboxEnvelopeSchema.safeParse(row.payload);
+  if (!parsed.success) {
+    return {
+      kind: 'refused',
+      reason: `Invalid outbox payload envelope — ${formatEnvelopeIssues(parsed.error)}`,
+    };
+  }
+  const payload = parsed.data;
+
+  // Reject envelopes newer than this relay understands rather than silently deserialising a shape
+  // we cannot interpret. Retrying cannot help — only a relay deploy can — so park it.
+  const version = payload.schemaVersion ?? 1;
+  if (version > OUTBOX_SCHEMA_VERSION) {
+    return {
+      kind: 'refused',
+      reason: `${VERSION_SKEW_ERROR}=${version} (relay supports up to ${OUTBOX_SCHEMA_VERSION}) — producer/consumer deploy skew`,
+    };
+  }
+
+  return {
+    kind: 'event',
+    event: {
+      eventId: payload.eventId,
+      eventType: row.eventType,
+      aggregateId: row.aggregateId,
+      occurredAt: new Date(payload.occurredAt),
+      payload: payload.payload,
+      organizationId: row.organizationId,
+    },
+  };
+}
+
 @Injectable()
 export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OutboxRelayService.name);
@@ -174,7 +211,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
 
   private async checkStuckRows(): Promise<void> {
     try {
-      const stuck = await this.prisma.db.outboxEvent.count({
+      const stuck = await this.prisma.writeTarget().outboxEvent.count({
         where: {
           attempts: { gte: this.maxAttempts },
           processedAt: null,
@@ -196,7 +233,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   // `attempts` is the pre-increment value inside the UPDATE, so the first retry waits retryBaseMs.
   private async redriveVersionSkewRows(): Promise<void> {
     try {
-      const result = await this.prisma.db.outboxEvent.updateMany({
+      const result = await this.prisma.writeTarget().outboxEvent.updateMany({
         where: {
           processedAt: null,
           attempts: { gte: this.maxAttempts },
@@ -216,16 +253,16 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   private async claimBatch(): Promise<OutboxRow[]> {
     return this.prisma.transaction(
       async (tx) => {
-        return tx.$queryRawUnsafe<OutboxRow[]>(
-          `WITH locked AS (
+        return tx.$queryRaw<OutboxRow[]>`
+           WITH locked AS (
              SELECT id
                FROM "outbox_events"
               WHERE "processedAt" IS NULL
-                AND attempts < $1
+                AND attempts < ${this.maxAttempts}
                 AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW())
-                AND NOT (id = ANY($5::uuid[]))
+                AND NOT (id = ANY(${[...this.listenersStillRunning.keys()]}::uuid[]))
               ORDER BY "createdAt", id
-              LIMIT $2
+              LIMIT ${this.batchSize}
               FOR UPDATE SKIP LOCKED
            ), claimed AS (
            UPDATE "outbox_events" o
@@ -234,8 +271,8 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
                   -- power(2, attempts) past float8 range; LEAST already caps the result anyway.
                   "nextAttemptAt" = NOW() + make_interval(
                     secs => LEAST(
-                      $3::double precision * power(2, LEAST(o.attempts, 30)),
-                      $4::double precision
+                      ${this.retryBaseMs / 1000}::double precision * power(2, LEAST(o.attempts, 30)),
+                      ${this.retryMaxMs / 1000}::double precision
                     )
                   )
              FROM locked
@@ -245,47 +282,25 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
            )
            SELECT id, "organizationId", "eventType", "aggregateId", payload, attempts
              FROM claimed
-            ORDER BY "createdAt", id`,
-          this.maxAttempts,
-          this.batchSize,
-          this.retryBaseMs / 1000,
-          this.retryMaxMs / 1000,
-          [...this.listenersStillRunning.keys()],
-        );
+            ORDER BY "createdAt", id`;
       },
       { timeout: this.txTimeoutMs },
     );
   }
 
   private async dispatchOne(row: OutboxRow): Promise<boolean> {
-    const parsed = outboxEnvelopeSchema.safeParse(row.payload);
-    if (!parsed.success) {
-      const message = `Invalid outbox payload envelope — ${formatEnvelopeIssues(parsed.error)}`;
-      this.logger.error(`Outbox dispatch skipped for ${row.eventType} (id=${row.id}) - ${message}`);
-      await this.parkPermanently(row.id, message);
+    const envelope = readEnvelope(row);
+    if (envelope.kind === 'refused') {
+      this.logger.error(
+        `Outbox dispatch skipped for ${row.eventType} (id=${row.id}) — ${envelope.reason}`,
+      );
+      await this.parkPermanently(row.id, envelope.reason);
       return false;
     }
-    const payload = parsed.data;
+    return (await this.deliver(row, envelope.event)) && this.confirmProcessed(row);
+  }
 
-    // Reject envelopes newer than this relay understands rather than silently deserialising a shape
-    // we cannot interpret. Retrying cannot help — only a relay deploy can — so park it.
-    const version = payload.schemaVersion ?? 1;
-    if (version > OUTBOX_SCHEMA_VERSION) {
-      const message = `${VERSION_SKEW_ERROR}=${version} (relay supports up to ${OUTBOX_SCHEMA_VERSION}) — producer/consumer deploy skew`;
-      this.logger.error(`Outbox dispatch skipped for ${row.eventType} (id=${row.id}) — ${message}`);
-      await this.parkPermanently(row.id, message);
-      return false;
-    }
-
-    const event: DomainEvent = {
-      eventId: payload.eventId,
-      eventType: row.eventType,
-      aggregateId: row.aggregateId,
-      occurredAt: new Date(payload.occurredAt),
-      payload: payload.payload,
-      organizationId: row.organizationId,
-    };
-
+  private async deliver(row: OutboxRow, event: DomainEvent): Promise<boolean> {
     let listenerSettled = false;
     const publish = Promise.resolve()
       .then(() => this.bus.publish(event))
@@ -294,22 +309,29 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
       });
     try {
       await withTimeout(publish, this.dispatchTimeoutMs, 'Outbox dispatch');
+      return true;
     } catch (err) {
       if (!listenerSettled) this.holdUntilListenerSettles(row, publish);
-      const message = isDomainException(err) ? `${err.code}: ${err.title}` : safeErrorSummary(err);
-      this.logger.error(
-        { err, eventType: row.eventType, outboxId: row.id, attempt: row.attempts },
-        'Outbox dispatch failed',
-      );
-      // A listener that rejected the event on a business rule will reject it identically forever.
-      if (isDomainException(err) && err.permanent) {
-        await this.parkPermanently(row.id, message);
-      } else {
-        await this.recordError(row.id, message);
-      }
+      await this.recordDispatchFailure(row, err);
       return false;
     }
+  }
 
+  private async recordDispatchFailure(row: OutboxRow, err: unknown): Promise<void> {
+    const message = isDomainException(err) ? `${err.code}: ${err.title}` : safeErrorSummary(err);
+    this.logger.error(
+      { err, eventType: row.eventType, outboxId: row.id, attempt: row.attempts },
+      'Outbox dispatch failed',
+    );
+    // A listener that rejected the event on a business rule will reject it identically forever.
+    if (isDomainException(err) && err.permanent) {
+      await this.parkPermanently(row.id, message);
+      return;
+    }
+    await this.recordError(row.id, message);
+  }
+
+  private async confirmProcessed(row: OutboxRow): Promise<boolean> {
     try {
       await this.markProcessed(row.id);
       return true;
@@ -358,7 +380,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async markProcessed(id: string): Promise<void> {
-    await this.prisma.db.outboxEvent.update({
+    await this.prisma.writeTarget().outboxEvent.update({
       where: { id },
       data: { processedAt: new Date(), lastError: null, nextAttemptAt: null },
     });
@@ -369,7 +391,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   // surfaces it with an explanatory lastError.
   private async parkPermanently(id: string, message: string): Promise<void> {
     try {
-      await this.prisma.db.outboxEvent.update({
+      await this.prisma.writeTarget().outboxEvent.update({
         where: { id },
         data: {
           lastError: message.slice(0, MAX_OUTBOX_ERROR_MESSAGE_LENGTH),
@@ -383,7 +405,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
 
   private async recordError(id: string, message: string): Promise<void> {
     try {
-      await this.prisma.db.outboxEvent.update({
+      await this.prisma.writeTarget().outboxEvent.update({
         where: { id },
         data: { lastError: message.slice(0, MAX_OUTBOX_ERROR_MESSAGE_LENGTH) },
       });

@@ -3,6 +3,7 @@ import {
   DiagConsoleLogger,
   DiagLogLevel,
   type Context,
+  type Span,
   type TextMapPropagator,
 } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
@@ -63,19 +64,22 @@ function injectOnly(delegate: TextMapPropagator): TextMapPropagator {
   };
 }
 
-// Call before any other import so the SDK patches native modules (http, pg, etc.) first.
-export function startTracing(options: StartTracingOptions = {}): NodeSDK | null {
-  if (!bool(process.env['OTEL_ENABLED'])) return null;
+interface OtlpTarget {
+  readonly endpoint: string;
+  readonly headers: Record<string, string>;
+}
 
-  if (process.env['OTEL_DEBUG'] === 'true') {
-    diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.DEBUG);
-  }
+function otlpTarget(): OtlpTarget {
+  return {
+    endpoint: (process.env['OTEL_EXPORTER_OTLP_ENDPOINT'] ?? 'http://localhost:4318').replace(
+      /\/$/,
+      '',
+    ),
+    headers: parseHeaders(process.env['OTEL_EXPORTER_OTLP_HEADERS'] ?? ''),
+  };
+}
 
-  const endpoint = (process.env['OTEL_EXPORTER_OTLP_ENDPOINT'] ?? 'http://localhost:4318').replace(
-    /\/$/,
-    '',
-  );
-  const headers = parseHeaders(process.env['OTEL_EXPORTER_OTLP_HEADERS'] ?? '');
+function traceSampler(): ParentBasedSampler {
   const parsedRatio = Number.parseFloat(process.env['OTEL_TRACES_SAMPLER_RATIO'] ?? '1');
   // Tracing starts before ConfigModule validates env, so defend here as well.
   const ratio = Number.isFinite(parsedRatio) ? Math.max(0, Math.min(parsedRatio, 1)) : 1;
@@ -84,24 +88,22 @@ export function startTracing(options: StartTracingOptions = {}): NodeSDK | null 
   // span MUST honor the parent's sampled flag, otherwise cross-service traces come back with holes
   // (a downstream service dropping spans its parent kept). Client-forced sampling is still blocked
   // because injectOnly() strips the inbound parent on the public edge — see textMapPropagator below.
-  const sampler = new ParentBasedSampler({
+  return new ParentBasedSampler({
     root: new TraceIdRatioBasedSampler(ratio),
   });
+}
 
+function contextPropagator(): TextMapPropagator {
   const basePropagator = new CompositePropagator({
     propagators: [new W3CTraceContextPropagator(), new W3CBaggagePropagator()],
   });
-  const textMapPropagator = bool(process.env['OTEL_TRUST_INBOUND_TRACEPARENT'])
+  return bool(process.env['OTEL_TRUST_INBOUND_TRACEPARENT'])
     ? basePropagator
     : injectOnly(basePropagator);
+}
 
-  // Prometheus (@prometheus-io/client pull, /metrics) is the metrics source of truth for the API. This OTLP
-  // push reader is opt-in — enable it only where there is no Prometheus scrape endpoint (worker,
-  // scheduler) so those processes still export runtime metrics. Leaving it on in the API would
-  // double-count the same series across two pipelines.
-  const metricsExportEnabled = bool(process.env['OTEL_METRICS_EXPORT_ENABLED']);
-
-  const resource = resourceFromAttributes({
+function serviceResource(options: StartTracingOptions) {
+  return resourceFromAttributes({
     [ATTR_SERVICE_NAME]:
       process.env['OTEL_SERVICE_NAME'] ?? options.serviceName ?? 'unknown_service',
     [ATTR_SERVICE_NAMESPACE]: process.env['OTEL_SERVICE_NAMESPACE'] ?? 'app',
@@ -109,55 +111,38 @@ export function startTracing(options: StartTracingOptions = {}): NodeSDK | null 
       process.env['OTEL_SERVICE_VERSION'] ?? process.env['npm_package_version'] ?? '0.0.0',
     [ATTR_DEPLOYMENT_ENVIRONMENT_NAME]: process.env['NODE_ENV'] ?? 'development',
   });
+}
 
-  const sdk = new NodeSDK({
-    resource,
-    sampler,
-    textMapPropagator,
-    traceExporter: new OTLPTraceExporter({
-      url: `${endpoint}/v1/traces`,
-      headers,
+// Prometheus (@prometheus-io/client pull, /metrics) is the metrics source of truth for the API. This OTLP
+// push reader is opt-in — enable it only where there is no Prometheus scrape endpoint (worker,
+// scheduler) so those processes still export runtime metrics. Leaving it on in the API would
+// double-count the same series across two pipelines.
+function metricReaders({ endpoint, headers }: OtlpTarget): PeriodicExportingMetricReader[] {
+  if (!bool(process.env['OTEL_METRICS_EXPORT_ENABLED'])) return [];
+  return [
+    new PeriodicExportingMetricReader({
+      exporter: new OTLPMetricExporter({ url: `${endpoint}/v1/metrics`, headers }),
+      exportIntervalMillis: 60_000,
     }),
-    metricReaders: metricsExportEnabled
-      ? [
-          new PeriodicExportingMetricReader({
-            exporter: new OTLPMetricExporter({
-              url: `${endpoint}/v1/metrics`,
-              headers,
-            }),
-            exportIntervalMillis: 60_000,
-          }),
-        ]
-      : [],
-    instrumentations: [
-      getNodeAutoInstrumentations({
-        '@opentelemetry/instrumentation-fs': { enabled: false },
-        '@opentelemetry/instrumentation-nestjs-core': { enabled: false },
-        '@opentelemetry/instrumentation-http': {
-          requestHook: (span, request) => {
-            const rawUrl =
-              'url' in request && typeof request.url === 'string'
-                ? request.url
-                : 'path' in request && typeof request.path === 'string'
-                  ? request.path
-                  : undefined;
-            const safeUrl = sanitizeUrlForLogging(rawUrl);
-            if (safeUrl) {
-              span.setAttribute('url.full', safeUrl);
-              span.setAttribute('http.url', safeUrl);
-            }
-            span.setAttribute('url.query', '');
-          },
-        },
-        // Pino instrumentation injects trace_id/span_id into every log line so
-        // logs can be pivoted to their trace in the backend.
-        '@opentelemetry/instrumentation-pino': { enabled: true },
-      }),
-    ],
-  });
+  ];
+}
 
-  sdk.start();
+function requestUrlOf(request: object): string | undefined {
+  if ('url' in request && typeof request.url === 'string') return request.url;
+  if ('path' in request && typeof request.path === 'string') return request.path;
+  return undefined;
+}
 
+function recordSafeRequestUrl(span: Span, request: object): void {
+  const safeUrl = sanitizeUrlForLogging(requestUrlOf(request));
+  if (safeUrl) {
+    span.setAttribute('url.full', safeUrl);
+    span.setAttribute('http.url', safeUrl);
+  }
+  span.setAttribute('url.query', '');
+}
+
+function shutDownOnSignal(sdk: NodeSDK): void {
   const shutdown = (): void => {
     sdk.shutdown().catch((err) => {
       process.stderr.write(`[otel] shutdown failed: ${safeErrorSummary(err)}\n`);
@@ -166,6 +151,40 @@ export function startTracing(options: StartTracingOptions = {}): NodeSDK | null 
 
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
+}
+
+// Call before any other import so the SDK patches native modules (http, pg, etc.) first.
+export function startTracing(options: StartTracingOptions = {}): NodeSDK | null {
+  if (!bool(process.env['OTEL_ENABLED'])) return null;
+
+  if (process.env['OTEL_DEBUG'] === 'true') {
+    diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.DEBUG);
+  }
+
+  const target = otlpTarget();
+  const sdk = new NodeSDK({
+    resource: serviceResource(options),
+    sampler: traceSampler(),
+    textMapPropagator: contextPropagator(),
+    traceExporter: new OTLPTraceExporter({
+      url: `${target.endpoint}/v1/traces`,
+      headers: target.headers,
+    }),
+    metricReaders: metricReaders(target),
+    instrumentations: [
+      getNodeAutoInstrumentations({
+        '@opentelemetry/instrumentation-fs': { enabled: false },
+        '@opentelemetry/instrumentation-nestjs-core': { enabled: false },
+        '@opentelemetry/instrumentation-http': { requestHook: recordSafeRequestUrl },
+        // Pino instrumentation injects trace_id/span_id into every log line so
+        // logs can be pivoted to their trace in the backend.
+        '@opentelemetry/instrumentation-pino': { enabled: true },
+      }),
+    ],
+  });
+
+  sdk.start();
+  shutDownOnSignal(sdk);
 
   return sdk;
 }

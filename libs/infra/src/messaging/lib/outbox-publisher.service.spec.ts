@@ -13,7 +13,7 @@ class FakeOutboxEventDelegate {
 
 function buildPrisma(delegate: FakeOutboxEventDelegate): PrismaService {
   return {
-    db: { outboxEvent: delegate },
+    writeTarget: () => ({ outboxEvent: delegate }),
   } as unknown as PrismaService;
 }
 

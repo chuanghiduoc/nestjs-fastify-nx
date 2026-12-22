@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { PERMISSIONS, RESOURCE_TYPES, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { applyAccessFilter, type AuthorizationPort, type Principal } from '@nestjs-fastify-nx/core';
-import { DENIAL_REASONS } from './access-policy';
+import { DENIAL_REASONS } from '../lib/access-policy';
 
 export const CONFORMANCE_IDS = {
   orgA: '019dd1a5-9235-70db-8d57-54ef90100001',

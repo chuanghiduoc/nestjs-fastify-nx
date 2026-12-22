@@ -73,6 +73,14 @@ interface WriteLimits {
   readonly signal?: AbortSignal;
 }
 
+interface UploadGrant {
+  readonly bucket: string;
+  readonly key: string;
+  readonly contentType: string;
+  readonly maxBytes: number;
+  readonly expires: number;
+}
+
 const PUBLIC_API_PREFIX = '/api/v1';
 const DEFAULT_PRESIGN_EXPIRY_SECONDS = 300;
 const MIN_SIGNING_SECRET_LENGTH = 32;
@@ -191,7 +199,13 @@ export class LocalStorageAdapter implements StoragePort {
       this.locate(bucket, key);
       const expires = nowSeconds() + expiresInSeconds;
       const signature = this.sign(
-        this.uploadPayload(bucket, key, options.contentType, options.maxBytes, expires),
+        this.uploadPayload({
+          bucket,
+          key,
+          contentType: options.contentType,
+          maxBytes: options.maxBytes,
+          expires,
+        }),
       );
       return Promise.resolve({
         url: this.publicUrl(LOCAL_STORAGE_UPLOAD_ROUTE),
@@ -342,7 +356,7 @@ export class LocalStorageAdapter implements StoragePort {
       const maxBytes = this.requireInteger(fields, LOCAL_UPLOAD_FIELDS.maxBytes);
       const expires = this.requireInteger(fields, LOCAL_UPLOAD_FIELDS.expires);
       const signature = this.requireField(fields, LOCAL_UPLOAD_FIELDS.signature);
-      this.verify(this.uploadPayload(bucket, key, contentType, maxBytes, expires), signature);
+      this.verify(this.uploadPayload({ bucket, key, contentType, maxBytes, expires }), signature);
       this.assertNotExpired(expires);
       try {
         await this.writeObject(this.locate(bucket, key), body, contentType, {
@@ -564,13 +578,8 @@ export class LocalStorageAdapter implements StoragePort {
     return expired;
   }
 
-  private uploadPayload(
-    bucket: string,
-    key: string,
-    contentType: string,
-    maxBytes: number,
-    expires: number,
-  ): string {
+  private uploadPayload(grant: UploadGrant): string {
+    const { bucket, key, contentType, maxBytes, expires } = grant;
     return ['upload', bucket, key, contentType, maxBytes, expires].join('\n');
   }
 

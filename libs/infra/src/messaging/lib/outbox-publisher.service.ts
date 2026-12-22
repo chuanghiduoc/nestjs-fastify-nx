@@ -56,8 +56,7 @@ export class OutboxPublisher implements EventPublisherPort {
     }
 
     try {
-      const client = transaction ?? this.prisma.db;
-      await client.outboxEvent.createMany({ data: rows });
+      await this.prisma.writeTarget().outboxEvent.createMany({ data: rows });
     } catch (err) {
       this.logger.error({ err, eventCount: events.length }, 'Outbox persist failed');
       throw err;

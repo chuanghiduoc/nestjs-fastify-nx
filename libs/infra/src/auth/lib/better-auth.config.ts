@@ -12,8 +12,12 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { bearer, openAPI, organization } from 'better-auth/plugins';
 import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
-import { resolveRequestLocale, translateOrFallback } from '@nestjs-fastify-nx/infra/i18n';
-import type { AuthPolicies } from './auth-policies';
+import {
+  AuthEmails,
+  EMAIL_VERIFICATION_EXPIRES_IN_HOURS,
+  type AuthMailDispatcher,
+} from './auth-emails';
+import type { AuthPolicies, OrganizationPolicy } from './auth-policies';
 import { usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { guardOrganizationRequest } from './organization-request-guard';
@@ -25,30 +29,28 @@ import {
   commitDeletionProtocolOutcome,
 } from './auth-mutation-transaction';
 import { toApiError, toRefusalResponse, withApiErrors } from './policy-refusal';
-import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import {
-  EMAIL_TEMPLATES,
-  PLATFORM_ROLES,
-  USER_STATUS,
-  type EmailTemplate,
-} from '@nestjs-fastify-nx/shared';
-export interface AuthMailDispatcher {
-  send(opts: {
-    to: string;
-    subject: string;
-    body: string;
-    templateId?: EmailTemplate;
-  }): Promise<void>;
-}
+import { PLATFORM_ROLES, USER_STATUS } from '@nestjs-fastify-nx/shared';
 
 const logger = new Logger('BetterAuth');
 
 const INVITATION_EXPIRES_IN_SECONDS = 60 * 60 * 48;
-const EMAIL_VERIFICATION_EXPIRES_IN_HOURS = 24;
 
-const SESSION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
-const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
-const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 60;
+const SESSION_OPTIONS = {
+  expiresIn: 7 * 24 * 60 * 60,
+  updateAge: 24 * 60 * 60,
+  cookieCache: { enabled: true, maxAge: 60 },
+};
+
+const ACCOUNT_OPTIONS = {
+  // OAuth access/refresh/id tokens are credentials. Better Auth stores them as plaintext
+  // unless encryption is explicitly enabled.
+  encryptOAuthTokens: true,
+  accountLinking: {
+    enabled: true,
+    // Better Auth already links matching accounts when the provider confirms the email.
+    // Do not use trustedProviders here: it bypasses that provider verification signal.
+  },
+};
 
 const DISABLED_AUTH_PATHS = ['/list-sessions'];
 const DELETE_USER_PATH = '/delete-user';
@@ -101,18 +103,15 @@ function readObjectProperty(input: unknown, key: string): unknown {
   return (input as Record<string, unknown>)[key];
 }
 
-export function createBetterAuth(
-  rootPrisma: PrismaClient,
-  mail: AuthMailDispatcher,
-  i18n: I18nService,
-  policies: AuthPolicies,
-) {
-  const mutation = createAuthMutationTransactions(rootPrisma);
-  const prisma = mutation.client;
-  const organizationPolicy = policies.organization(prisma);
+interface AuthSettings {
+  readonly secret: string | undefined;
+  readonly baseURL: string | undefined;
+  readonly trustedOrigins: string[];
+  readonly socialProviders: ReturnType<typeof buildSocialProviders>;
+}
+
+function readAuthSettings(): AuthSettings {
   const secret = process.env['BETTER_AUTH_SECRET'];
-  const baseURL = process.env['BETTER_AUTH_URL'];
-  const frontendBase = resolveFrontendBase();
   const trustedOrigins =
     process.env['CORS_ORIGINS']
       ?.split(',')
@@ -137,184 +136,127 @@ export function createBetterAuth(
     logger.log(`Social login enabled: ${enabledProviders.join(', ')}`);
   }
 
-  const assertActiveUser = async (userId: string): Promise<void> => {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { status: true },
-    });
-    if (user?.status !== USER_STATUS.ACTIVE) {
-      throw new APIError('FORBIDDEN', { message: 'Account is not active' });
-    }
-  };
+  return { secret, baseURL: process.env['BETTER_AUTH_URL'], trustedOrigins, socialProviders };
+}
 
-  const auth = betterAuth({
-    hooks: {
-      before: createAuthMiddleware(async (ctx) => {
-        enforcePasswordChangeRevocation(ctx.path, ctx.body as Record<string, unknown> | undefined);
-        if (ctx.path === '/sign-out') return;
-        // Server-side guards need the session status to render their own transport-specific
-        // denial. HTTP get-session still enforces status here, including cached cookies.
-        if (ctx.path === '/get-session' && !ctx.request) return;
-        const session = await resolveRequestSession(ctx);
-        if (!session) return;
-        await assertActiveUser(session.user.id);
-        await withApiErrors(async () => {
-          if (ctx.path === DELETE_USER_PATH)
-            await organizationPolicy.assertCanDeleteAccount(session.user.id);
-          await guardOrganizationRequest(organizationPolicy, {
-            path: ctx.path,
-            body: ctx.body,
-            userId: session.user.id,
-            activeOrganizationId: session.session.activeOrganizationId,
-          });
-        });
-      }),
+interface AuthRuntime {
+  readonly mutation: ReturnType<typeof createAuthMutationTransactions>;
+  readonly policies: AuthPolicies;
+  readonly organizationPolicy: OrganizationPolicy;
+  readonly emails: AuthEmails;
+}
+
+async function assertActiveUser(prisma: PrismaClient, userId: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { status: true },
+  });
+  if (user?.status !== USER_STATUS.ACTIVE) {
+    throw new APIError('FORBIDDEN', { message: 'Account is not active' });
+  }
+}
+
+function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
+  return createAuthMiddleware(async (ctx) => {
+    enforcePasswordChangeRevocation(ctx.path, ctx.body as Record<string, unknown> | undefined);
+    if (ctx.path === '/sign-out') return;
+    // Server-side guards need the session status to render their own transport-specific
+    // denial. HTTP get-session still enforces status here, including cached cookies.
+    if (ctx.path === '/get-session' && !ctx.request) return;
+    const session = await resolveRequestSession(ctx);
+    if (!session) return;
+    await assertActiveUser(mutation.client, session.user.id);
+    await withApiErrors(async () => {
+      if (ctx.path === DELETE_USER_PATH)
+        await organizationPolicy.assertCanDeleteAccount(session.user.id);
+      await guardOrganizationRequest(organizationPolicy, {
+        path: ctx.path,
+        body: ctx.body,
+        userId: session.user.id,
+        activeOrganizationId: session.session.activeOrganizationId,
+      });
+    });
+  });
+}
+
+function userOptions({ organizationPolicy, emails }: AuthRuntime) {
+  return {
+    additionalFields: {
+      role: { type: 'string', defaultValue: PLATFORM_ROLES.USER, input: false },
+      status: { type: 'string', defaultValue: USER_STATUS.ACTIVE, input: false },
     },
+    changeEmail: {
+      enabled: true,
+      // Require control of the current verified mailbox before Better Auth sends the
+      // verification message to the new address. A stolen session cookie alone is insufficient.
+      sendChangeEmailConfirmation: (data, request) => emails.sendEmailChange(data, request),
+    },
+    // Email confirmation required — without it a stolen cookie deletes the account in one POST.
+    deleteUser: {
+      enabled: true,
+      beforeDelete: (user) => withApiErrors(() => organizationPolicy.releaseMemberships(user.id)),
+      sendDeleteAccountVerification: (data, request) => emails.sendAccountDeletion(data, request),
+    },
+  } satisfies BetterAuthOptions['user'];
+}
+
+function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntime) {
+  return organization({
+    teams: { enabled: true },
+    // Without ac/roles the dynamic role endpoints only know Better Auth's own statements, so a
+    // tenant could not create a role granting this app's permissions (file:*, audit_log:*)
+    // even though PostgresPbacAdapter resolves exactly those from organization_roles.
+    ac: organizationAccessControl,
+    roles: organizationRoles,
+    dynamicAccessControl: { enabled: true },
+    invitationExpiresIn: INVITATION_EXPIRES_IN_SECONDS,
+    cancelPendingInvitationsOnReInvite: true,
+    organizationHooks: {
+      beforeAcceptInvitation: ({ invitation }) =>
+        withApiErrors(() =>
+          organizationPolicy.assertRolesDefined(invitation.organizationId, invitation.role),
+        ),
+    },
+    sendInvitationEmail: (data, request) =>
+      mutation.afterCommit(() => emails.sendInvitation(data, request)),
+  });
+}
+
+function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
+  const { mutation, policies, emails } = runtime;
+  const { secret, baseURL, trustedOrigins, socialProviders } = settings;
+  return betterAuth({
+    hooks: { before: requestPolicyHook(runtime) },
     ...(secret ? { secret } : {}),
     ...(baseURL ? { baseURL } : {}),
-    database: translateCustomRoles(prismaAdapter(prisma, { provider: 'postgresql' })),
-    ...(enabledProviders.length > 0 ? { socialProviders } : {}),
+    database: translateCustomRoles(prismaAdapter(mutation.client, { provider: 'postgresql' })),
+    ...(Object.keys(socialProviders).length > 0 ? { socialProviders } : {}),
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 12,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, token }, request) => {
-        const lang = resolveRequestLocale(request);
-        const link = `${frontendBase}/reset?token=${encodeURIComponent(token)}`;
-        const keys = I18N_KEYS.emails.password_reset;
-        const body = await renderAuthEmail(i18n, lang, keys, [
-          { kind: 'greeting', name: user.name },
-          { kind: 'text', key: 'lead' },
-          { kind: 'link', link },
-          { kind: 'text', key: 'ignore' },
-        ]);
-        await sendAuthEmail({
-          mail,
-          i18n,
-          to: user.email,
-          lang,
-          subjectKey: keys.subject,
-          templateId: EMAIL_TEMPLATES.PASSWORD_RESET,
-          body,
-        });
-      },
+      sendResetPassword: (data, request) => emails.sendPasswordReset(data, request),
     },
     emailVerification: {
       expiresIn: EMAIL_VERIFICATION_EXPIRES_IN_HOURS * 60 * 60,
       sendOnSignUp: true,
       // requireEmailVerification omitted — blocking unverified sign-in is a product decision.
-      sendVerificationEmail: async ({ user, token }, request) => {
-        const lang = resolveRequestLocale(request);
-        const link = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
-        const keys = I18N_KEYS.emails.email_verification;
-        const body = await renderAuthEmail(i18n, lang, keys, [
-          { kind: 'greeting', name: user.name },
-          { kind: 'text', key: 'lead' },
-          { kind: 'link', link },
-          {
-            kind: 'text',
-            key: 'expiry',
-            args: { hours: String(EMAIL_VERIFICATION_EXPIRES_IN_HOURS) },
-          },
-        ]);
-        await sendAuthEmail({
-          mail,
-          i18n,
-          to: user.email,
-          lang,
-          subjectKey: keys.subject,
-          templateId: EMAIL_TEMPLATES.EMAIL_VERIFICATION,
-          body,
-        });
-      },
+      sendVerificationEmail: (data, request) => emails.sendEmailVerification(data, request),
     },
-    session: {
-      expiresIn: SESSION_EXPIRES_IN_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
-      cookieCache: {
-        enabled: true,
-        maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,
-      },
-    },
+    session: SESSION_OPTIONS,
     databaseHooks: {
       session: {
         create: {
           before: async (session) => {
-            await assertActiveUser(session.userId);
+            await assertActiveUser(mutation.client, session.userId);
             const organizationId = await policies.session.resolveOrganizationId(session.userId);
             return { data: { ...session, activeOrganizationId: organizationId } };
           },
         },
       },
     },
-    user: {
-      additionalFields: {
-        role: { type: 'string', defaultValue: PLATFORM_ROLES.USER, input: false },
-        status: { type: 'string', defaultValue: USER_STATUS.ACTIVE, input: false },
-      },
-      changeEmail: {
-        enabled: true,
-        // Require control of the current verified mailbox before Better Auth sends the
-        // verification message to the new address. A stolen session cookie alone is insufficient.
-        sendChangeEmailConfirmation: async ({ user, newEmail, token }, request) => {
-          const lang = resolveRequestLocale(request);
-          const link = `${frontendBase}/verify-email?token=${encodeURIComponent(token)}`;
-          const keys = I18N_KEYS.emails.email_change;
-          const body = await renderAuthEmail(i18n, lang, keys, [
-            { kind: 'greeting', name: user.name },
-            { kind: 'text', key: 'lead' },
-            { kind: 'text', key: 'target', args: { newEmail: escapeHtml(newEmail) } },
-            { kind: 'link', link },
-            { kind: 'text', key: 'not_you' },
-          ]);
-          await sendAuthEmail({
-            mail,
-            i18n,
-            to: user.email,
-            lang,
-            subjectKey: keys.subject,
-            templateId: EMAIL_TEMPLATES.EMAIL_CHANGE_CONFIRMATION,
-            body,
-          });
-        },
-      },
-      // Email confirmation required — without it a stolen cookie deletes the account in one POST.
-      deleteUser: {
-        enabled: true,
-        beforeDelete: (user) => withApiErrors(() => organizationPolicy.releaseMemberships(user.id)),
-        sendDeleteAccountVerification: async ({ user, token }, request) => {
-          const lang = resolveRequestLocale(request);
-          const link = `${frontendBase}/delete-account?token=${encodeURIComponent(token)}`;
-          const keys = I18N_KEYS.emails.account_deletion;
-          const body = await renderAuthEmail(i18n, lang, keys, [
-            { kind: 'greeting', name: user.name },
-            { kind: 'text', key: 'warning' },
-            { kind: 'text', key: 'confirm' },
-            { kind: 'link', link },
-            { kind: 'text', key: 'not_you' },
-          ]);
-          await sendAuthEmail({
-            mail,
-            i18n,
-            to: user.email,
-            lang,
-            subjectKey: keys.subject,
-            templateId: EMAIL_TEMPLATES.ACCOUNT_DELETION,
-            body,
-          });
-        },
-      },
-    },
-    account: {
-      // OAuth access/refresh/id tokens are credentials. Better Auth stores them as plaintext
-      // unless encryption is explicitly enabled.
-      encryptOAuthTokens: true,
-      accountLinking: {
-        enabled: true,
-        // Better Auth already links matching accounts when the provider confirms the email.
-        // Do not use trustedProviders here: it bypasses that provider verification signal.
-      },
-    },
+    user: userOptions(runtime),
+    account: ACCOUNT_OPTIONS,
     trustedOrigins,
     disabledPaths: DISABLED_AUTH_PATHS,
     rateLimit: { enabled: false },
@@ -330,88 +272,39 @@ export function createBetterAuth(
     // `Authorization: Bearer <session-token>`. Better Auth verifies the token signature and maps it
     // to the correctly-named session cookie (incl. the __Secure- prefix under useSecureCookies),
     // which a hand-rolled synthetic cookie can't do reliably.
-    plugins: [
-      openAPI(),
-      bearer(),
-      organization({
-        teams: { enabled: true },
-        // Without ac/roles the dynamic role endpoints only know Better Auth's own statements, so a
-        // tenant could not create a role granting this app's permissions (file:*, audit_log:*)
-        // even though PostgresPbacAdapter resolves exactly those from organization_roles.
-        ac: organizationAccessControl,
-        roles: organizationRoles,
-        dynamicAccessControl: { enabled: true },
-        invitationExpiresIn: INVITATION_EXPIRES_IN_SECONDS,
-        cancelPendingInvitationsOnReInvite: true,
-        organizationHooks: {
-          beforeAcceptInvitation: ({ invitation }) =>
-            withApiErrors(() =>
-              organizationPolicy.assertRolesDefined(invitation.organizationId, invitation.role),
-            ),
-        },
-        sendInvitationEmail: (data, request) =>
-          mutation.afterCommit(async () => {
-            const lang = resolveRequestLocale(request);
-            const link = `${frontendBase}/accept-invitation?id=${encodeURIComponent(data.id)}`;
-            const keys = I18N_KEYS.emails.organization_invitation;
-            const inviterName = data.inviter.user.name || data.inviter.user.email;
-            const body = await renderAuthEmail(i18n, lang, keys, [
-              { kind: 'greeting' },
-              {
-                kind: 'text',
-                key: 'lead',
-                args: {
-                  inviter: escapeHtml(inviterName),
-                  organization: escapeHtml(data.organization.name),
-                },
-              },
-              { kind: 'text', key: 'role', args: { role: escapeHtml(data.role) } },
-              { kind: 'text', key: 'accept' },
-              { kind: 'link', link },
-              {
-                kind: 'text',
-                key: 'expiry',
-                args: { expiresAt: data.invitation.expiresAt.toISOString() },
-              },
-            ]);
-            await sendAuthEmail({
-              mail,
-              i18n,
-              to: data.email,
-              lang,
-              subjectKey: keys.subject,
-              subjectArgs: { organization: data.organization.name },
-              templateId: EMAIL_TEMPLATES.ORGANIZATION_INVITATION,
-              body,
-            });
-          }),
-      }),
-    ],
+    plugins: [openAPI(), bearer(), organizationPlugin(runtime)],
   });
+}
 
-  function wrap<Endpoint extends (...args: never[]) => Promise<unknown>>(
+type AuthInstance = ReturnType<typeof createAuthInstance>;
+type CommitFailure = typeof commitDeletionProtocolOutcome;
+
+function createTransactionalWrapper({ mutation, organizationPolicy }: AuthRuntime) {
+  return function wrap<Endpoint extends (...args: never[]) => Promise<unknown>>(
     endpoint: Endpoint,
     needsTransaction: (input: unknown) => boolean,
-    useDeletionProtocol = false,
+    commitFailure?: CommitFailure,
   ): Endpoint {
     return new Proxy(endpoint, {
       apply(target, thisArg: unknown, argumentsList: unknown[]) {
         const [input] = argumentsList;
         const work = () => Reflect.apply(target, thisArg, argumentsList) as Promise<unknown>;
         if (!needsTransaction(input)) return work();
-        return mutation
-          .run(work, useDeletionProtocol ? commitDeletionProtocolOutcome : undefined)
-          .catch((err: unknown) => {
-            const refusal = organizationPolicy.refusalOf(err);
-            if (!refusal) throw err;
-            if (readObjectProperty(input, 'asResponse') === true) return toRefusalResponse(refusal);
-            throw toApiError(refusal);
-          });
+        return mutation.run(work, commitFailure).catch((err: unknown) => {
+          const refusal = organizationPolicy.refusalOf(err);
+          if (!refusal) throw err;
+          if (readObjectProperty(input, 'asResponse') === true) return toRefusalResponse(refusal);
+          throw toApiError(refusal);
+        });
       },
     });
-  }
+  };
+}
 
-  const transactionalAuth: typeof auth = {
+function runMutationsInTransactions(auth: AuthInstance, runtime: AuthRuntime): AuthInstance {
+  const { mutation, organizationPolicy } = runtime;
+  const wrap = createTransactionalWrapper(runtime);
+  return {
     ...auth,
     api: {
       ...auth.api,
@@ -422,9 +315,13 @@ export function createBetterAuth(
       deleteUser: wrap(
         auth.api.deleteUser,
         (input) => hasDeletionToken(readObjectProperty(input, 'body')),
-        true,
+        commitDeletionProtocolOutcome,
       ),
-      deleteUserCallback: wrap(auth.api.deleteUserCallback, () => true, true),
+      deleteUserCallback: wrap(
+        auth.api.deleteUserCallback,
+        () => true,
+        commitDeletionProtocolOutcome,
+      ),
     },
     async handler(request: Request) {
       const kind = await authMutation(request);
@@ -441,7 +338,22 @@ export function createBetterAuth(
       }
     },
   };
-  return transactionalAuth;
+}
+
+export function createBetterAuth(
+  rootPrisma: PrismaClient,
+  mail: AuthMailDispatcher,
+  i18n: I18nService,
+  policies: AuthPolicies,
+) {
+  const mutation = createAuthMutationTransactions(rootPrisma);
+  const runtime: AuthRuntime = {
+    mutation,
+    policies,
+    organizationPolicy: policies.organization(mutation.client),
+    emails: new AuthEmails({ mail, i18n, frontendBase: resolveFrontendBase() }),
+  };
+  return runMutationsInTransactions(createAuthInstance(runtime, readAuthSettings()), runtime);
 }
 
 export type BetterAuthInstance = ReturnType<typeof createBetterAuth>;
@@ -471,120 +383,10 @@ export function resolveFrontendBase(): string {
   return apiOrigin;
 }
 
-// One layout for every transactional email: the five templates differ only in their paragraphs,
-// so the markup, the inline style and the escaping rule are maintained in one place.
-function emailLayout(paragraphs: readonly string[]): string {
-  const body = paragraphs.map((paragraph) => `<p>${paragraph}</p>`).join('\n');
-  return `<!doctype html><html><body style="font-family:system-ui,sans-serif;line-height:1.5">
-${body}
-</body></html>`;
-}
-
-// Links are the only interpolation that is a URL rather than translated copy.
-function linkParagraph(link: string): string {
-  const escaped = escapeHtml(assertHttpLink(link));
-  return `<a href="${escaped}">${escaped}</a>`;
-}
-
-async function greeting(
-  i18n: I18nService,
-  lang: string,
-  namespaceKeys: { greeting: string; greeting_named: string },
-  name?: string,
-): Promise<string> {
-  if (name) {
-    return translateOrFallback(i18n, namespaceKeys.greeting_named, {
-      lang,
-      args: { name: escapeHtml(name) },
-    });
-  }
-  return translateOrFallback(i18n, namespaceKeys.greeting, { lang });
-}
-
-type EmailParagraphSpec<T> =
-  | { kind: 'greeting'; name?: string }
-  | { kind: 'link'; link: string }
-  | { kind: 'text'; key: keyof T & string; args?: Record<string, unknown> };
-
-async function renderAuthEmail<
-  T extends Record<string, string> & { greeting: string; greeting_named: string },
->(
-  i18n: I18nService,
-  lang: string,
-  keys: T,
-  specs: readonly EmailParagraphSpec<T>[],
-): Promise<string> {
-  const paragraphs = await Promise.all(
-    specs.map((spec) => {
-      switch (spec.kind) {
-        case 'greeting':
-          return greeting(i18n, lang, keys, spec.name);
-        case 'link':
-          return Promise.resolve(linkParagraph(spec.link));
-        case 'text':
-          return translateOrFallback(i18n, keys[spec.key], { lang, args: spec.args });
-      }
-    }),
-  );
-  return emailLayout(paragraphs);
-}
-
-interface SendAuthEmailParams {
-  mail: AuthMailDispatcher;
-  i18n: I18nService;
-  to: string;
-  lang: string;
-  subjectKey: string;
-  subjectArgs?: Record<string, unknown>;
-  templateId: EmailTemplate;
-  body: string;
-}
-
-async function sendAuthEmail(params: SendAuthEmailParams): Promise<void> {
-  const subject = await translateOrFallback(params.i18n, params.subjectKey, {
-    lang: params.lang,
-    args: params.subjectArgs,
-  });
-  await params.mail.send({
-    to: params.to,
-    subject,
-    body: params.body,
-    templateId: params.templateId,
-  });
-}
-
-const EMAIL_LINK_PROTOCOLS = new Set(['http:', 'https:']);
-
 export function enforcePasswordChangeRevocation(
   path: string,
   body: Record<string, unknown> | undefined,
 ): void {
   if (path !== '/change-password' || !body) return;
   body['revokeOtherSessions'] = true;
-}
-
-export function assertHttpLink(link: string): string {
-  let protocol: string;
-  try {
-    protocol = new URL(link).protocol;
-  } catch {
-    throw new Error('Refusing to embed an unparseable link in an email — check FRONTEND_BASE_URL');
-  }
-  if (!EMAIL_LINK_PROTOCOLS.has(protocol)) {
-    throw new Error(
-      `Refusing to embed a "${protocol}" link in an email — check FRONTEND_BASE_URL (http/https only)`,
-    );
-  }
-  return link;
-}
-
-// Escapes the five characters that can break out of HTML text or a quoted attribute. Scheme safety
-// for hrefs is assertHttpLink's job, not this function's.
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }

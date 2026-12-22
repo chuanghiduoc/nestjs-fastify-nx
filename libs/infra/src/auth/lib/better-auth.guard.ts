@@ -21,6 +21,20 @@ import type { AuthenticatedSession } from './better-auth.types';
 import { isPublic, replyOf, requestOf } from './request-context';
 import { isSessionTokenCookie } from './session-cookie';
 
+interface SessionUser {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly role: string;
+  readonly status: string;
+}
+
+interface ActiveSession {
+  readonly id: string;
+  readonly activeOrganizationId?: string | null;
+  readonly activeTeamId?: string | null;
+}
+
 @Injectable()
 export class BetterAuthGuard implements CanActivate {
   constructor(
@@ -45,7 +59,30 @@ export class BetterAuthGuard implements CanActivate {
     // opted into machine access, so there is no session to resolve and nothing to revalidate.
     if ((request as FastifyRequest & { apiKey?: unknown }).apiKey) return true;
 
-    const { response: session, headers: sessionHeaders } = await this.auth.api.getSession({
+    const { session, user, headers } = await this.requireSession(request);
+    const { organizationId, teamId, memberRole } = await this.resolveActiveScope(session, user.id);
+    const caller: AuthenticatedSession = {
+      userId: user.id,
+      email: user.email,
+      name: user.name ?? '',
+      role: user.role,
+      status: user.status,
+      sessionId: session.id,
+      ...(organizationId ? { organizationId } : {}),
+      ...(teamId ? { teamId } : {}),
+    };
+
+    (request as FastifyRequest & { user: AuthenticatedSession }).user = caller;
+    this.recordCaller(caller, memberRole);
+    this.forwardRenewedCookies(context, request, headers);
+
+    return true;
+  }
+
+  private async requireSession(
+    request: FastifyRequest,
+  ): Promise<{ session: ActiveSession; user: SessionUser; headers: Headers }> {
+    const { response, headers } = await this.auth.api.getSession({
       returnHeaders: true,
       // role/status are authorization inputs. Cookie-cache values may remain valid after an
       // admin deactivates or demotes a user, so always revalidate them here.
@@ -53,7 +90,7 @@ export class BetterAuthGuard implements CanActivate {
       headers: fromNodeHeaders(request.headers as Record<string, string | string[]>),
     });
 
-    if (!session || !session.user || !session.session) {
+    if (!response?.user || !response.session) {
       throw new UnauthorizedException({
         messageKey: I18N_KEYS.errors.auth.session_missing,
         message: 'Session not found or expired',
@@ -62,7 +99,7 @@ export class BetterAuthGuard implements CanActivate {
 
     // Explicit expiry check closes the cache-hit race window where getSession() serves stale data
     // for a few ms after the session row was revoked — cheap because the value is already in memory.
-    const expiresAt = session.session.expiresAt;
+    const expiresAt = response.session.expiresAt;
     if (expiresAt && new Date(expiresAt).getTime() < Date.now()) {
       throw new UnauthorizedException({
         messageKey: I18N_KEYS.errors.auth.session_expired,
@@ -70,14 +107,7 @@ export class BetterAuthGuard implements CanActivate {
       });
     }
 
-    const user = session.user as unknown as {
-      id: string;
-      email: string;
-      name: string;
-      role: string;
-      status: string;
-    };
-
+    const user = response.user as unknown as SessionUser;
     // 403, not 401: the session is valid, so re-authenticating cannot help. Raw Better Auth routes
     // enforce status in their hooks; internal session reads leave this transport's denial to us.
     if (user.status !== USER_STATUS.ACTIVE) {
@@ -87,43 +117,21 @@ export class BetterAuthGuard implements CanActivate {
       });
     }
 
-    const activeScope = session.session as unknown as {
-      activeOrganizationId?: string | null;
-      activeTeamId?: string | null;
-    };
+    return { session: response.session as unknown as ActiveSession, user, headers };
+  }
 
-    const { organizationId, teamId, memberRole } = await this.resolveActiveScope(
-      activeScope,
-      user.id,
-    );
-
-    const authenticatedSession: AuthenticatedSession = {
-      userId: user.id,
-      email: user.email,
-      name: user.name ?? '',
-      role: user.role,
-      status: user.status,
-      sessionId: session.session.id,
-      ...(organizationId ? { organizationId } : {}),
-      ...(teamId ? { teamId } : {}),
-    };
-
-    (request as FastifyRequest & { user: AuthenticatedSession }).user = authenticatedSession;
-
-    // userId isn't known until the session resolves here, so it's seeded into CLS (and
-    // Sentry's scope) from the guard rather than the request-start middleware — both then
-    // read back the same value for the rest of the request (logs, error tags).
+  // userId isn't known until the session resolves here, so it's seeded into CLS (and
+  // Sentry's scope) from the guard rather than the request-start middleware — both then
+  // read back the same value for the rest of the request (logs, error tags).
+  private recordCaller(caller: AuthenticatedSession, memberRole: string | undefined): void {
     if (this.cls.isActive()) {
-      this.cls.set(REQUEST_CONTEXT_KEYS.userId, user.id);
-      if (authenticatedSession.organizationId) {
-        this.cls.set(REQUEST_CONTEXT_KEYS.organizationId, authenticatedSession.organizationId);
+      this.cls.set(REQUEST_CONTEXT_KEYS.userId, caller.userId);
+      if (caller.organizationId) {
+        this.cls.set(REQUEST_CONTEXT_KEYS.organizationId, caller.organizationId);
         this.cls.set(REQUEST_CONTEXT_KEYS.memberRole, memberRole);
       }
     }
-    Sentry.setUser({ id: user.id });
-    this.forwardRenewedCookies(context, request, sessionHeaders);
-
-    return true;
+    Sentry.setUser({ id: caller.userId });
   }
 
   private forwardRenewedCookies(
@@ -138,7 +146,7 @@ export class BetterAuthGuard implements CanActivate {
   }
 
   private async resolveActiveScope(
-    activeScope: { activeOrganizationId?: string | null; activeTeamId?: string | null },
+    activeScope: ActiveSession,
     userId: string,
   ): Promise<{ organizationId?: string; teamId?: string; memberRole?: string }> {
     if (!activeScope.activeOrganizationId) return {};

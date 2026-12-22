@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { assertHttpLink, buildSocialProviders, resolveFrontendBase } from './better-auth.config';
+import { assertHttpLink } from './auth-emails';
+import { buildSocialProviders, resolveFrontendBase } from './better-auth.config';
 
 const OAUTH_KEYS = [
   'GOOGLE_CLIENT_ID',

@@ -1,6 +1,6 @@
 import type { Permission } from '@nestjs-fastify-nx/shared';
 import { InMemoryAuthorizationAdapter } from './in-memory-authorization.adapter';
-import { describeAuthorizationConformance } from './authorization-conformance';
+import { describeAuthorizationConformance } from '../testing/authorization-conformance';
 
 describeAuthorizationConformance({
   name: 'InMemoryAuthorizationAdapter',
