@@ -66,3 +66,51 @@ jobs:
 
       - name: Unit tests + coverage thresholds (all)
         run: pnpm nx run-many -t test --all -- --coverage
+
+  database-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BETTER_AUTH_SECRET: integration-better-auth-secret-min-32-chars-long
+      STORAGE_ENDPOINT: http://localhost:9000
+      STORAGE_ACCESS_KEY: minioadmin
+      STORAGE_SECRET_KEY: minioadmin
+      STORAGE_BUCKET: uploads
+      STORAGE_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.14.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Integration tests (all)
+        run: pnpm nx run-many -t test --all --parallel=2 -- integration
+
+      - name: E2E tests (all)
+        run: pnpm nx run-many -t e2e --all --parallel=1
+
+  production-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PROD_STARTUP_TIMEOUT_SECONDS: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Write the production environment
+        run: ./scripts/gen-env.sh --prod
+
+      - name: Build and boot the production images
+        run: ./scripts/build-prod.sh --boot --context default --project nestjs-fastify-nx-smoke-ci

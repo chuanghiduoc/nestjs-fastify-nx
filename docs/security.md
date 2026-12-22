@@ -158,7 +158,9 @@ pull request
   └── main               (sync check, format, lint, typecheck, test, build)
 
 nightly (full-check.yml)
-  └── secret-scan, dep-scan, full-check (all projects)
+  ├── secret-scan, dep-scan, full-check (all projects)
+  ├── database-tests     (integration + e2e of all projects)
+  └── production-smoke   (build the production images, boot them, check health)
 
 tag v*.*.*
   ├── prime-build-cache  (shared build-prod stage → gha cache)
