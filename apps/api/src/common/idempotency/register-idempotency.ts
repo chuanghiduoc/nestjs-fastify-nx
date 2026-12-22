@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type Redis from 'ioredis';
 import { prepareMultipartUploads } from '@nestjs-fastify-nx/modules/upload';
-import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
+import { positiveIntEnv, safeErrorSummary } from '@nestjs-fastify-nx/shared';
 import {
   ERROR_CODES,
   IDEMPOTENT_REPLAY,
@@ -232,7 +232,7 @@ class IdempotencyGate {
         await this.storeFor(req).release(ctx.storeKey, ctx.ownerToken);
       }
     } catch (err) {
-      this.reportError(`idempotency finalize failed: ${(err as Error).message}`);
+      this.reportError(`idempotency finalize failed: ${safeErrorSummary(err)}`);
     }
   }
 
@@ -243,7 +243,7 @@ class IdempotencyGate {
     try {
       await this.storeFor(req).release(ctx.storeKey, ctx.ownerToken);
     } catch (err) {
-      this.reportError(`idempotency release failed: ${(err as Error).message}`);
+      this.reportError(`idempotency release failed: ${safeErrorSummary(err)}`);
     }
   }
 
@@ -261,7 +261,7 @@ class IdempotencyGate {
     } catch (err) {
       // Fail-open: a Redis outage must not take down writes. Duplicate protection lapses for the
       // outage window only — mirrors the throttler's fail-open posture.
-      this.reportError(`idempotency acquire failed: ${(err as Error).message}`);
+      this.reportError(`idempotency acquire failed: ${safeErrorSummary(err)}`);
       return undefined;
     }
   }
@@ -294,7 +294,7 @@ class IdempotencyGate {
 
   private reportLateFailure(err: unknown): void {
     try {
-      this.reportError(`idempotency late-complete failed: ${(err as Error).message}`);
+      this.reportError(`idempotency late-complete failed: ${safeErrorSummary(err)}`);
     } catch {
       // Never let the error reporter's own failure escape completeLate (interceptor voids it).
     }

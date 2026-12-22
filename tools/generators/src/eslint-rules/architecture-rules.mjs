@@ -192,6 +192,11 @@ const CLIENT_OWNER_CONVENTIONS = [
     message: 'Pino drops an argument after the message. Put the fields first.',
   },
   {
+    selector:
+      'TemplateLiteral > MemberExpression[property.name="message"]:matches([object.type="TSAsExpression"], [object.name=/^(err|error)$/])',
+    message: 'The text of an error can hold a secret. Log { err }, or use safeErrorSummary().',
+  },
+  {
     selector: 'NewExpression[callee.name="Error"] > ObjectExpression > Property[key.name="cause"]',
     message: 'Log the context as fields, then throw the original error.',
   },

@@ -417,6 +417,12 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
+    'the text of an error inside a log message',
+    `${CTX}/create-order.ts`,
+    'class C { f(err: unknown) { this.logger.warn(`Order failed: ${(err as Error).message}`); } }',
+    SYNTAX,
+  ],
+  [
     'an error wrapped only to add context',
     `${CTX}/create-order.ts`,
     "try { f(); } catch (err) { throw new Error('Order failed', { cause: err }); }",

@@ -550,7 +550,7 @@ describe('registerIdempotency', () => {
   it('fails open when Redis errors, letting the write through', async () => {
     const throwingRedis = {
       set: async () => {
-        throw new Error('redis down');
+        throw new Error('redis down for password=hunter2');
       },
       get: async () => null,
       del: async () => 0,
@@ -567,6 +567,7 @@ describe('registerIdempotency', () => {
     expect(res.statusCode).toBe(200);
     expect(callCount()).toBe(1);
     expect(errors.some((message) => message.includes('acquire failed'))).toBe(true);
+    expect(errors.join()).not.toContain('hunter2');
   });
 });
 

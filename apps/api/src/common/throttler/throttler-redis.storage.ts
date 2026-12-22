@@ -46,9 +46,7 @@ export class ThrottlerRedisStorage implements OnModuleDestroy {
         try {
           return await inner.increment(...args);
         } catch (err) {
-          logger.warn(
-            `Storage increment failed for "${key}" — failing open (${(err as Error).message})`,
-          );
+          logger.warn({ err, key }, 'Throttler storage increment failed; failing open');
           return {
             totalHits: 0,
             timeToExpire: Math.ceil(ttl / 1000),
