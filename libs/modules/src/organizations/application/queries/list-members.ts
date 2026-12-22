@@ -65,6 +65,7 @@ export class ListMembersHandler implements IQueryHandler<ListMembersQuery, ListM
       updatedAt: member.updatedAt,
     }));
 
-    return { data, hasMore, lastCursor: lastCursorOf(items) };
+    const lastCursor = lastCursorOf(items.map(({ membership }) => membership));
+    return { data, hasMore, lastCursor };
   }
 }

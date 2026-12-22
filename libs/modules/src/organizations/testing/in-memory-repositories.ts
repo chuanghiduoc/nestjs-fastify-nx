@@ -45,8 +45,10 @@ export class InMemoryMemberRepository implements MemberRepositoryPort {
     const matching = (this.members.get(organizationId) ?? [])
       .filter((member) => !role || parseMemberRoles(member.role).includes(role))
       .filter((member) => !status || member.status === status)
-      .filter(({ email, name }) => `${email}\n${name}`.toLowerCase().includes(needle));
-    return Promise.resolve(paginateNewestFirst(matching, { startingAfter, limit }));
+      .filter(({ email, name }) => `${email}\n${name}`.toLowerCase().includes(needle))
+      .map((member) => ({ ...member.membership, member }));
+    const { items, hasMore } = paginateNewestFirst(matching, { startingAfter, limit });
+    return Promise.resolve({ items: items.map(({ member }) => member), hasMore });
   }
 }
 

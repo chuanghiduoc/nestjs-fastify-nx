@@ -8,15 +8,16 @@ import type {
   MemberRepositoryPort,
 } from '../../domain/ports/member-repository.port';
 
-type MemberRow = {
-  id: string;
-  email: string;
-  name: string;
-  status: string;
-  createdAt: Date;
-  updatedAt: Date;
-  memberships: { role: string }[];
-};
+const MEMBER_SELECT = {
+  id: true,
+  role: true,
+  createdAt: true,
+  user: {
+    select: { id: true, email: true, name: true, status: true, createdAt: true, updatedAt: true },
+  },
+} satisfies Prisma.MemberSelect;
+
+type MemberRow = Prisma.MemberGetPayload<{ select: typeof MEMBER_SELECT }>;
 
 function holdsRole(role: string): Prisma.MemberWhereInput {
   const escaped = escapeLikePattern(role);
@@ -37,21 +38,27 @@ function matchesSearch(search: string): Prisma.UserWhereInput {
   };
 }
 
-function memberFilter(options: FindMembersCursorOptions): Prisma.UserWhereInput {
-  const { organizationId, role, status, search, startingAfter } = options;
+function accountFilter({ status, search }: FindMembersCursorOptions): Prisma.MemberWhereInput {
+  if (!status && !search) return {};
+  return { user: { ...(status ? { status } : {}), ...(search ? matchesSearch(search) : {}) } };
+}
+
+function memberFilter(options: FindMembersCursorOptions): Prisma.MemberWhereInput {
+  const { organizationId, role, startingAfter } = options;
   return {
-    memberships: { some: { organizationId, ...(role ? holdsRole(role) : {}) } },
-    ...(status ? { status } : {}),
-    ...(search ? matchesSearch(search) : {}),
+    organizationId,
+    ...accountFilter(options),
+    ...(role ? holdsRole(role) : {}),
     ...(startingAfter ? { AND: [keysetAfter(startingAfter)] } : {}),
   };
 }
 
-function toMember({ memberships, status, ...account }: MemberRow): MemberRecord {
+function toMember({ id, createdAt, role, user }: MemberRow): MemberRecord {
   return {
-    ...account,
-    role: memberships[0]?.role ?? '',
-    status: status as UserStatusValue,
+    ...user,
+    role,
+    status: user.status as UserStatusValue,
+    membership: { id, createdAt },
   };
 }
 
@@ -60,18 +67,10 @@ export class PrismaMemberRepository implements MemberRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAllCursor(options: FindMembersCursorOptions): Promise<FindMembersCursorResult> {
-    const { organizationId, limit } = options;
-    const rows = await this.prisma.readTarget().user.findMany({
+    const { limit } = options;
+    const rows = await this.prisma.readTarget().member.findMany({
       where: memberFilter(options),
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-        memberships: { where: { organizationId }, select: { role: true } },
-      },
+      select: MEMBER_SELECT,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });

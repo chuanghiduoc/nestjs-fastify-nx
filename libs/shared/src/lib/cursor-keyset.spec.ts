@@ -42,8 +42,14 @@ describe('lastCursorOf', () => {
 
 describe('keysetAfter', () => {
   it('breaks timestamp ties on id', () => {
-    expect(keysetAfter({ createdAt: SAME_TIME, id: ID_B })).toEqual({
+    expect(keysetAfter({ createdAt: SAME_TIME, id: ID_B })).toMatchObject({
       OR: [{ createdAt: { lt: SAME_TIME } }, { createdAt: SAME_TIME, id: { lt: ID_B } }],
+    });
+  });
+
+  it('bounds the index scan at the cursor, so a deep page does not read the pages before it', () => {
+    expect(keysetAfter({ createdAt: SAME_TIME, id: ID_B })).toMatchObject({
+      createdAt: { lte: SAME_TIME },
     });
   });
 });

@@ -56,6 +56,7 @@ export interface CursorPageSlice<T> {
 
 export function keysetAfter(cursor: DecodedCursor) {
   return {
+    createdAt: { lte: cursor.createdAt },
     OR: [
       { createdAt: { lt: cursor.createdAt } },
       { createdAt: cursor.createdAt, id: { lt: cursor.id } },
