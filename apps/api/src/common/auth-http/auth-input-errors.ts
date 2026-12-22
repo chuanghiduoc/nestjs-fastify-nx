@@ -15,12 +15,12 @@ export const RULES = {
 
 const MESSAGES: Readonly<Record<string, string>> = {
   isArray: 'must be a list',
-  isDate: 'must be an ISO 8601 date and time',
+  isDate: 'must be an ISO 8601 date and time in the years 0001 to 9999',
   isEnum: 'must be one of the permitted values',
   isObject: 'must be an object',
   isString: 'must be a string',
   isUuid: 'must be a UUID',
-  min: 'must be a whole number that is not negative',
+  min: `must be a whole number from 0 to ${Number.MAX_SAFE_INTEGER}`,
 } satisfies Record<keyof typeof RULES, string>;
 
 export function findSchemaErrors(schema: z.ZodType, input: unknown): ValidationErrorItemDto[] {

@@ -62,7 +62,19 @@ describe('GET /api/auth/organization/list-members', () => {
   it.each([
     { query: { sortBy: 'unknown' }, path: 'sortBy', code: 'invalid_enum_value' },
     { query: { offset: '-5' }, path: 'offset', code: 'out_of_range' },
-  ])('refuses an invalid $path', async ({ query, path, code }) => {
+    { query: { offset: '99999999999999999999' }, path: 'offset', code: 'out_of_range' },
+    { query: { limit: '99999999999999999999' }, path: 'limit', code: 'out_of_range' },
+    {
+      query: { filterField: 'createdAt', filterValue: '0000-01-01T00:00:00Z' },
+      path: 'filterValue',
+      code: 'wrong_type',
+    },
+    {
+      query: { filterField: 'createdAt', filterValue: '9999-12-31T23:59:59-14:00' },
+      path: 'filterValue',
+      code: 'wrong_type',
+    },
+  ])('refuses the query $query', async ({ query, path, code }) => {
     const { body } = await list(query).expect(422);
 
     expect(body).toMatchObject({ code: 'validation_failed', errors: [{ path, code }] });
