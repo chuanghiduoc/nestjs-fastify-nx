@@ -112,10 +112,6 @@ export function parsePermissionStatements(raw: string): ParsedPermissionStatemen
   return { granted, unknown };
 }
 
-export function serializePermissionStatements(permissions: readonly Permission[]): string {
-  return JSON.stringify(groupPermissionsByResource(permissions));
-}
-
 // System roles ship with the product and cannot be edited by a tenant; custom roles live in
 // `organization_roles` and are resolved on top of these.
 export const SYSTEM_ROLES = {

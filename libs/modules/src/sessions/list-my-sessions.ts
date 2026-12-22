@@ -1,8 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import { invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf } from '@nestjs-fastify-nx/shared';
 import { SESSION_REPOSITORY, type SessionRepositoryPort } from './session-repository.port';
 
 export interface SessionDto {
@@ -58,7 +58,7 @@ export class ListMySessionsHandler implements IQueryHandler<
   async execute(query: ListMySessionsQuery): Promise<ListMySessionsResult> {
     const { items, hasMore } = await this.sessions.findAllCursor({
       userId: query.userId,
-      startingAfter: this.decodeStartingAfter(query.startingAfter),
+      startingAfter: decodeStartingAfter(query.startingAfter, invalidCursorProblem()),
       limit: query.limit,
       activeOnly: query.activeOnly,
       now: new Date(),
@@ -77,12 +77,5 @@ export class ListMySessionsHandler implements IQueryHandler<
     }));
 
     return { data, hasMore, lastCursor: lastCursorOf(items) };
-  }
-
-  private decodeStartingAfter(raw?: string): DecodedCursor | undefined {
-    if (!raw) return undefined;
-    const decoded = decodeCursor(raw);
-    if (!decoded) throw new DomainException(invalidCursorProblem());
-    return decoded;
   }
 }

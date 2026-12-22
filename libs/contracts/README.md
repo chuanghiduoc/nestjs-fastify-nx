@@ -53,9 +53,8 @@ genuinely needs jump-to-page.
 | `ApiCommonErrors` / `CommonErrorsOptions`             | Documents the error responses a route can emit                                            |
 | `ApiPaginatedResponse` / `ApiUnpaginatedListResponse` | Documents a typed 200 for cursor or bounded lists                                         |
 
-The runtime helpers (`buildPageMeta`, `paginationSkip`, type aliases) live in
-[`@nestjs-fastify-nx/shared`](../shared/README.md). Use this lib when you need
-a serializable contract; use `shared` when you need pure functions.
+Use this lib when you need a serializable contract. Use
+[`@nestjs-fastify-nx/shared`](../shared/README.md) when you need a pure function.
 
 ## Adding integration events
 

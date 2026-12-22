@@ -1,9 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
-import { type PaginationOptions } from '@nestjs-fastify-nx/shared';
 
-export class PaginationDto implements PaginationOptions {
+export class PaginationDto {
   @ApiPropertyOptional({
     type: Number,
     description: 'Page number (1-based)',

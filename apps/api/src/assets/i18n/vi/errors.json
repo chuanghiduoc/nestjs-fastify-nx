@@ -13,8 +13,7 @@
     "magic_bytes_unknown": "Đối tượng tại \"{key}\" không có chữ ký nhị phân được nhận diện"
   },
   "users": {
-    "not_found": "Không tìm thấy người dùng",
-    "already_exists": "Đã tồn tại bản ghi với giá trị này"
+    "not_found": "Không tìm thấy người dùng"
   },
   "auth": {
     "session_missing": "Phiên làm việc không tồn tại hoặc đã hết hạn",

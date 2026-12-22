@@ -174,13 +174,6 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Verify the id. Ids in this API are UUID v7.',
   },
   {
-    code: ERROR_CODES.USER_ALREADY_EXISTS,
-    status: 409,
-    title: 'User already exists',
-    meaning: 'The email is already registered.',
-    resolution: 'Sign in instead, or start a password reset.',
-  },
-  {
     code: ERROR_CODES.ORGANIZATION_CONTEXT_REQUIRED,
     status: 403,
     title: 'Organization context required',

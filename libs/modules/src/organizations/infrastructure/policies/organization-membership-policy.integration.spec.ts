@@ -8,7 +8,7 @@ import {
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { SYSTEM_ROLES, serializePermissionStatements } from '@nestjs-fastify-nx/shared';
+import { SYSTEM_ROLES, groupPermissionsByResource } from '@nestjs-fastify-nx/shared';
 import type { OrganizationPolicy } from '@nestjs-fastify-nx/infra/auth';
 import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
 import { createOrganizationPolicy } from './create-organization-policy';
@@ -70,7 +70,7 @@ describe('Better Auth member role guard (integration)', () => {
       data: {
         organizationId,
         role: ANALYST_ROLE,
-        permission: serializePermissionStatements(['audit_log:read']),
+        permission: JSON.stringify(groupPermissionsByResource(['audit_log:read'])),
       },
     });
   }

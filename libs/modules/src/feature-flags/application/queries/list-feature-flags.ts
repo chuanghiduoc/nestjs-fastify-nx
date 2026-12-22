@@ -1,8 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import { invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf } from '@nestjs-fastify-nx/shared';
 import {
   FEATURE_FLAG_REPOSITORY,
   type FeatureFlagRepositoryPort,
@@ -35,19 +35,12 @@ export class ListFeatureFlagsHandler implements IQueryHandler<
   async execute(query: ListFeatureFlagsQuery): Promise<ListFeatureFlagsResult> {
     const { items, hasMore } = await this.flags.findAllCursor({
       organizationId: query.organizationId,
-      startingAfter: this.decodeStartingAfter(query.startingAfter),
+      startingAfter: decodeStartingAfter(query.startingAfter, invalidCursorProblem()),
       limit: query.limit,
     });
 
     const data: FeatureFlagDto[] = items.map(toFeatureFlagDto);
 
     return { data, hasMore, lastCursor: lastCursorOf(items) };
-  }
-
-  private decodeStartingAfter(raw?: string): DecodedCursor | undefined {
-    if (!raw) return undefined;
-    const decoded = decodeCursor(raw);
-    if (!decoded) throw new DomainException(invalidCursorProblem());
-    return decoded;
   }
 }

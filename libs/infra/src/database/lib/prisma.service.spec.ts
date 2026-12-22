@@ -92,11 +92,12 @@ describe('PrismaService lifecycle cleanup', () => {
   it('disconnects both clients when replica connection fails during startup', async () => {
     const svc = new PrismaService();
     vi.spyOn(svc.db, '$connect').mockResolvedValue();
-    vi.spyOn(svc.dbRead, '$connect').mockRejectedValue(new Error('replica unavailable'));
+    const failure = new Error('replica unavailable');
+    vi.spyOn(svc.dbRead, '$connect').mockRejectedValue(failure);
     const disconnectWrite = vi.spyOn(svc.db, '$disconnect').mockResolvedValue();
     const disconnectRead = vi.spyOn(svc.dbRead, '$disconnect').mockResolvedValue();
 
-    await expect(svc.onModuleInit()).rejects.toThrow('DatabaseModule: failed to connect');
+    await expect(svc.onModuleInit()).rejects.toBe(failure);
     expect(disconnectWrite).toHaveBeenCalledOnce();
     expect(disconnectRead).toHaveBeenCalledOnce();
   });

@@ -1,8 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import { invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf } from '@nestjs-fastify-nx/shared';
 import {
   NOTIFICATION_REPOSITORY,
   type NotificationRepositoryPort,
@@ -64,7 +64,7 @@ export class ListNotificationsHandler implements IQueryHandler<
     const { items, hasMore } = await this.notifications.findAllCursor({
       organizationId: query.organizationId,
       userId: query.userId,
-      startingAfter: this.decodeStartingAfter(query.startingAfter),
+      startingAfter: decodeStartingAfter(query.startingAfter, invalidCursorProblem()),
       limit: query.limit,
       unreadOnly: query.unreadOnly,
     });
@@ -80,12 +80,5 @@ export class ListNotificationsHandler implements IQueryHandler<
     }));
 
     return { data, hasMore, lastCursor: lastCursorOf(items) };
-  }
-
-  private decodeStartingAfter(raw?: string): DecodedCursor | undefined {
-    if (!raw) return undefined;
-    const decoded = decodeCursor(raw);
-    if (!decoded) throw new DomainException(invalidCursorProblem());
-    return decoded;
   }
 }

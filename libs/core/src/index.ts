@@ -29,6 +29,7 @@ export type {
   ResourceRef,
 } from './lib/authorization/authorization.port';
 export { applyAccessFilter } from './lib/authorization/access-filter';
+export { decodeStartingAfter } from './lib/pagination/decode-starting-after';
 export { OBJECT_EXPIRY_PORT, STORAGE_PORT } from './lib/storage/storage.port';
 export type {
   ObjectExpiryPort,

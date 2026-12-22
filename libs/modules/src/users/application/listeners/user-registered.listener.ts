@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import type { DomainEvent } from '@nestjs-fastify-nx/core';
+import { DomainException, type DomainEvent } from '@nestjs-fastify-nx/core';
+import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import {
   BULL_JOB_NAMES,
   DOMAIN_EVENTS,
@@ -11,6 +12,22 @@ import {
   RETRIED_JOB_OPTIONS,
 } from '@nestjs-fastify-nx/shared';
 import { userRegisteredPayloadSchema } from '../../contract';
+
+function undeliverableRegistration(): DomainException {
+  return new DomainException({
+    kind: 'malformed',
+    code: ERROR_CODES.BUSINESS_RULE_VIOLATION,
+    title: 'Invalid domain event',
+    permanent: true,
+    violations: [
+      {
+        path: 'payload',
+        code: ERROR_CODES.BUSINESS_RULE_VIOLATION,
+        message: 'Registration event is not deliverable',
+      },
+    ],
+  });
+}
 
 @Injectable()
 export class UserRegisteredListener {
@@ -25,11 +42,7 @@ export class UserRegisteredListener {
   @OnEvent(DOMAIN_EVENTS.USERS_REGISTERED, { async: true, promisify: true, suppressErrors: false })
   async handle(event: DomainEvent): Promise<void> {
     const parsed = userRegisteredPayloadSchema.safeParse(event.payload);
-    if (!parsed.success) {
-      throw new Error(
-        `${DOMAIN_EVENTS.USERS_REGISTERED} payload is not deliverable (eventId=${event.eventId})`,
-      );
-    }
+    if (!parsed.success) throw undeliverableRegistration();
 
     // BullMQ deduplicates on jobId — outbox redelivery never produces a second email.
     // BullMQ rejects ':' in jobIds — use '__' as separator.
