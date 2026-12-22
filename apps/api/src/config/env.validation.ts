@@ -91,7 +91,7 @@ const envShape = z.object({
     .refine(isAbsolute, { error: 'UPLOAD_SPOOL_DIR must be an absolute path' })
     .optional(),
 
-  THROTTLER_ENABLED: envFlag(true),
+  THROTTLER_ENABLED: envFlag('true'),
   THROTTLER_LIMIT: z.coerce.number().int().min(1).default(100),
   THROTTLER_TTL: z.coerce.number().int().min(1).default(60),
 
@@ -137,14 +137,14 @@ const envShape = z.object({
   WS_MESSAGE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(60),
   WS_MESSAGE_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(600_000).default(10_000),
   // Allow requests through when Redis is unreachable (brief unbounded rate) instead of cascading 500s.
-  THROTTLER_FAIL_OPEN: envFlag(true),
-  ENABLE_METRICS: envFlag(false),
+  THROTTLER_FAIL_OPEN: envFlag('true'),
+  ENABLE_METRICS: envFlag('false'),
   // Comma-separated CIDRs/IPs allowed to scrape /metrics. Loopback always allowed. Empty = loopback-only.
   METRICS_ALLOW_CIDRS: z.string().default(''),
 
   ...otelEnvShape('nestjs-fastify-api'),
   // Only a trusted gateway should be allowed to assign the support/log lookup id.
-  TRUST_INBOUND_REQUEST_ID: envFlag(false),
+  TRUST_INBOUND_REQUEST_ID: envFlag('false'),
 
   EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('outbox'),
   ...outboxRelayEnvShape(),
@@ -159,7 +159,7 @@ const envShape = z.object({
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(900_000),
   AUTH_SESSION_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(60),
   AUTH_SESSION_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
-  AUTH_RATE_LIMIT_FAIL_OPEN: envFlag(false),
+  AUTH_RATE_LIMIT_FAIL_OPEN: envFlag('false'),
 
   HTTP_BODY_LIMIT_BYTES: z.coerce.number().int().min(1024).default(1_048_576),
   UPLOAD_MAX_FILE_BYTES: z.coerce
@@ -175,14 +175,14 @@ const envShape = z.object({
   HTTP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
 
   // Idempotency-Key replay for mutating /api/v1/* requests (Stripe pattern).
-  IDEMPOTENCY_ENABLED: envFlag(true),
+  IDEMPOTENCY_ENABLED: envFlag('true'),
   // How long a completed response is replayable. 24h matches Stripe.
   IDEMPOTENCY_TTL_SECONDS: z.coerce.number().int().min(1).default(86_400),
   // In-flight lock lifetime. Must exceed HTTP_REQUEST_TIMEOUT_MS so the finishing request always
   // owns its lock when it writes the result — preventing a lock-steal after expiry.
   IDEMPOTENCY_LOCK_TTL_SECONDS: z.coerce.number().int().min(1).default(60),
 
-  BULL_BOARD_ENABLED: envFlag(true),
+  BULL_BOARD_ENABLED: envFlag('true'),
   BULL_BOARD_USER: z.string().default('admin'),
   BULL_BOARD_PASSWORD: z.string().default('admin'),
 

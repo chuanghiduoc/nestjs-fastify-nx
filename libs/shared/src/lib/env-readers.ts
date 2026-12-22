@@ -14,13 +14,9 @@ export function positiveIntEnv(name: string, fallback: number): number {
   return parsed > 0 ? parsed : fallback;
 }
 
-// Mirrors intEnv's treatment of a set-but-empty value (`KEY=` in a .env file loads as `""`): fall
-// back rather than silently reading it as `false`, which would make an explicit default of `true`
-// unreachable. Only the literal `true` enables — anything else is off, so a typo fails safe.
-export function boolEnv(name: string, fallback: boolean): boolean {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') return fallback;
-  return raw.trim().toLowerCase() === 'true';
+// Only the literal `true` enables — anything else is off, so a typo fails safe.
+export function boolEnv(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === 'true';
 }
 
 // `KEY=` in a .env file arrives as `""`, not `undefined`, so a zod `.optional()` would still run

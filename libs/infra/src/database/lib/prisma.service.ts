@@ -156,7 +156,7 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   // debugging. Forced off in production regardless of the flag: `params` is the serialized argument
   // values and can carry PII/secrets, so it must never reach a production log.
   private resolveQueryLogging(): boolean {
-    const requested = boolEnv('DATABASE_LOG_QUERIES', false);
+    const requested = boolEnv('DATABASE_LOG_QUERIES');
     if (!requested) return false;
     if (process.env['NODE_ENV'] === 'production') {
       this.logger.warn(

@@ -96,7 +96,7 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
   }
 
   private async membershipRole(principal: UserPrincipal): Promise<string | null> {
-    const membership = await this.prisma.db.member.findUnique({
+    const membership = await this.prisma.writeTarget().member.findUnique({
       where: {
         organizationId_userId: {
           organizationId: principal.organizationId,
@@ -131,7 +131,7 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
 
     if (customRoleNames.length === 0) return [...granted];
 
-    const customRoles = await this.prisma.db.organizationRole.findMany({
+    const customRoles = await this.prisma.writeTarget().organizationRole.findMany({
       where: { organizationId, role: { in: customRoleNames } },
       select: { role: true, permission: true },
     });

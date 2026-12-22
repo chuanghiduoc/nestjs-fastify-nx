@@ -24,9 +24,15 @@ describe('environment readers', () => {
   });
 
   it('parses booleans without treating arbitrary strings as true', () => {
-    process.env['TEST_ENV_READER'] = 'true';
-    expect(boolEnv('TEST_ENV_READER', false)).toBe(true);
+    process.env['TEST_ENV_READER'] = ' TRUE ';
+    expect(boolEnv('TEST_ENV_READER')).toBe(true);
     process.env['TEST_ENV_READER'] = '1';
-    expect(boolEnv('TEST_ENV_READER', false)).toBe(false);
+    expect(boolEnv('TEST_ENV_READER')).toBe(false);
+  });
+
+  it('reads an unset or empty boolean as false', () => {
+    expect(boolEnv('TEST_ENV_READER')).toBe(false);
+    process.env['TEST_ENV_READER'] = '';
+    expect(boolEnv('TEST_ENV_READER')).toBe(false);
   });
 });

@@ -3,7 +3,6 @@ export type TableAccess = 'read' | 'write';
 export interface TableGrant {
   readonly accessor: string;
   readonly model: string;
-  readonly access: TableAccess;
   readonly reason: string;
 }
 

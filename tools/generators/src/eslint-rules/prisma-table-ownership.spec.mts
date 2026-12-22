@@ -11,14 +11,13 @@ const MODULE_CLIENT = '../../../../generated/prisma/client';
 const APP_CLIENT = '../../../generated/prisma/client';
 
 const BASE_GRANTS: readonly TableGrant[] = [
-  { accessor: 'modules/organizations', model: 'User', access: 'read', reason: 'fixture' },
-  { accessor: 'apps/scheduler', model: 'User', access: 'write', reason: 'fixture' },
+  { accessor: 'modules/organizations', model: 'User', reason: 'fixture' },
+  { accessor: 'apps/scheduler', model: 'User', reason: 'fixture' },
 ];
 
 const MEMBERSHIP_GRANT: TableGrant = {
   accessor: 'modules/users',
   model: 'Member',
-  access: 'read',
   reason: 'fixture',
 };
 
@@ -82,7 +81,7 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
       code: moduleCode("return db.user.findUnique({ where: { id: 'u' } });"),
       filename: ORGANIZATIONS_FILE,
     },
-    { code: appCode('return db.user.deleteMany({});'), filename: SCHEDULER_FILE },
+    { code: appCode('return db.user.findMany();'), filename: SCHEDULER_FILE },
     {
       code: moduleCode('return db.$queryRaw`SELECT "id" FROM "users"`;'),
       filename: USERS_FILE,
@@ -143,44 +142,54 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
     {
       code: moduleCode('const { member } = tx; return member.findMany();'),
       filename: USERS_FILE,
-      errors: [{ messageId: 'foreignDelegate' }],
+      errors: [{ messageId: 'foreignWrite' }],
+    },
+    {
+      code: moduleCode('return db.member.deleteMany({});'),
+      filename: USERS_FILE,
+      errors: [{ messageId: 'foreignWrite' }],
+    },
+    {
+      code: appCode('return db.user.deleteMany({});'),
+      filename: SCHEDULER_FILE,
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode('const { user } = db; return user.findMany();'),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode("return db.user.create({ data: { email: 'a@b.c' } });"),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode("return db.user['update']({ where: { id: 'u' }, data: { name: 'n' } });"),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode('const users = db.user; return users.deleteMany({});'),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode('const users = db.user; return users.findMany();'),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode("return db.$executeRawUnsafe('TRUNCATE users');"),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode(
         "return db.$executeRaw`UPDATE users u SET name = o.name FROM organizations o WHERE o.id = 'o'`;",
       ),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode('return db.$queryRaw`SELECT 1 FROM members m, "feature_flags" f`;'),
@@ -237,19 +246,19 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
         'return db.$executeRawUnsafe(\'DELETE FROM "members" WHERE "role" = $1\', \'x\');',
       ),
       filename: SCHEDULER_FILE,
-      errors: [{ messageId: 'foreignRawTable' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode('return db.$executeRaw`DELETE FROM "users"`;'),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: moduleCode(
         "return db.$queryRawUnsafe('DELETE FROM users WHERE id = $1 RETURNING id', 'u');",
       ),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'readOnlyGrant' }],
+      errors: [{ messageId: 'foreignWrite' }],
     },
     {
       code: appCode(
@@ -349,14 +358,14 @@ ruleTester.run(
           "return db.user.create({ data: { email: 'a@b.c', memberships: { create: [{ organizationId: 'o' }] } } });",
         ),
         filename: USERS_FILE,
-        errors: [{ messageId: 'readOnlyGrant' }],
+        errors: [{ messageId: 'foreignWrite' }],
       },
       {
         code: moduleCode(
           "return db.user.update({ where: { id: 'u' }, data: { memberships: { create: [{ organizationId: 'o' }] } } });",
         ),
         filename: USERS_FILE,
-        errors: [{ messageId: 'readOnlyGrant' }],
+        errors: [{ messageId: 'foreignWrite' }],
       },
     ],
   },

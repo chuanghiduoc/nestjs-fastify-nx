@@ -15,13 +15,13 @@ import {
 
 describe('envFlag', () => {
   it('defaults to the given value when unset', () => {
-    const schema = z.object({ FLAG: envFlag(true) });
+    const schema = z.object({ FLAG: envFlag('true') });
     expect(schema.parse({}).FLAG).toBe(true);
-    expect(z.object({ FLAG: envFlag(false) }).parse({}).FLAG).toBe(false);
+    expect(z.object({ FLAG: envFlag('false') }).parse({}).FLAG).toBe(false);
   });
 
   it('only treats the literal string "true" as true', () => {
-    const schema = z.object({ FLAG: envFlag(false) });
+    const schema = z.object({ FLAG: envFlag('false') });
     expect(schema.parse({ FLAG: 'true' }).FLAG).toBe(true);
     expect(schema.parse({ FLAG: 'false' }).FLAG).toBe(false);
     expect(schema.parse({ FLAG: 'yes' }).FLAG).toBe(false);

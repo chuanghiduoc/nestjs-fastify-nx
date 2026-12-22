@@ -44,8 +44,13 @@ describe('TABLE_GRANTS', () => {
       expect(models.has(grant.model), grant.model).toBe(true);
       expect(grant.accessor).toMatch(/^(modules|infra|apps)\//);
       expect(folderExists(grant.accessor), grant.accessor).toBe(true);
-      expect(['read', 'write']).toContain(grant.access);
       expect(grant.reason.trim()).not.toBe('');
+    }
+  });
+
+  it('has no way to grant a write, because only the owner writes a table', () => {
+    for (const grant of TABLE_GRANTS) {
+      expect(Object.keys(grant).sort(), grant.accessor).toEqual(['accessor', 'model', 'reason']);
     }
   });
 

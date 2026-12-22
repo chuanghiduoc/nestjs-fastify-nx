@@ -151,7 +151,7 @@ export class BetterAuthGuard implements CanActivate {
   ): Promise<{ organizationId?: string; teamId?: string; memberRole?: string }> {
     if (!activeScope.activeOrganizationId) return {};
 
-    const membership = await this.prisma.db.member.findUnique({
+    const membership = await this.prisma.writeTarget().member.findUnique({
       where: {
         organizationId_userId: {
           organizationId: activeScope.activeOrganizationId,
@@ -165,7 +165,7 @@ export class BetterAuthGuard implements CanActivate {
     const { organizationId, role: memberRole } = membership;
     if (!activeScope.activeTeamId) return { organizationId, memberRole };
 
-    const teamMembership = await this.prisma.db.teamMember.findFirst({
+    const teamMembership = await this.prisma.writeTarget().teamMember.findFirst({
       where: {
         teamId: activeScope.activeTeamId,
         userId,

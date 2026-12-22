@@ -71,6 +71,13 @@ const DATABASE = [
   },
 ];
 
+const DATABASE_IN_COMPOSITION = [
+  {
+    name: '@nestjs-fastify-nx/infra/database',
+    message: 'A composition lib does not use the database. Dispatch to the context that owns it.',
+  },
+];
+
 const OUTER_LAYERS = {
   regex: String.raw`^\.{1,2}/(?:.*/)?(?:infrastructure|presentation)(?:/|$)`,
   message: 'The application layer depends on ports, not on infrastructure or presentation.',
@@ -92,7 +99,10 @@ const DOMAIN_LAYERS = {
   message: 'The domain layer does not depend on another layer.',
 };
 
-const CONVENTIONS = [
+const PARAMETER_OWNERS = ':matches(:function, TSMethodSignature, TSEmptyBodyFunctionExpression)';
+const BOOLEAN_FLAG = `${PARAMETER_OWNERS} > Identifier.params[typeAnnotation.typeAnnotation.type="TSBooleanKeyword"]`;
+const DEFAULTED_BOOLEAN_FLAG = `${PARAMETER_OWNERS} > AssignmentPattern.params[right.raw=/^(true|false)$/]`;
+const CLIENT_OWNER_CONVENTIONS = [
   {
     selector:
       'NewExpression[callee.name="ParseUUIDPipe"]:not(:has(Property[key.name="version"] > Literal[value="7"]))',
@@ -124,11 +134,26 @@ const CONVENTIONS = [
     selector: 'MethodDefinition[kind="constructor"] TSTypeReference > Identifier[name=/Handler$/]',
     message: 'Dispatch through CommandBus or QueryBus. Never inject a handler.',
   },
-];
-const MODULE_CONVENTIONS = [
-  ...CONVENTIONS,
   {
-    selector: 'MemberExpression[object.property.name="prisma"][property.name=/^(db|dbRead)$/]',
+    selector: `:matches(${BOOLEAN_FLAG}, ${DEFAULTED_BOOLEAN_FLAG})`,
+    message:
+      'A boolean flag selects between two operations. Write two functions, or name the states.',
+  },
+  {
+    selector: 'MemberExpression[property.name=/^.(execute|query)RawUnsafe$/]',
+    message:
+      'SQL from a string permits injection. Use the tagged template $executeRaw or $queryRaw.',
+  },
+  {
+    selector: 'MemberExpression[object.name="Prisma"][property.name="raw"]',
+    message: 'Prisma.raw() puts an unescaped string in the SQL. Use a tagged template.',
+  },
+];
+const CONVENTIONS = [
+  ...CLIENT_OWNER_CONVENTIONS,
+  {
+    selector:
+      'MemberExpression[property.name=/^(db|dbRead)$/]:matches([object.name="prisma"], [object.property.name="prisma"]):not(CallExpression > .arguments)',
     message:
       'The raw client ignores the active transaction. Use writeTarget(), readTarget() or transaction().',
   },
@@ -196,6 +221,9 @@ export const architectureRules = defineConfig([
     },
   },
   restrict('conventions', PRODUCTION_FILES, { syntax: CONVENTIONS }),
+  restrict('client-owner', ['libs/infra/src/database/**/*.ts'], {
+    syntax: CLIENT_OWNER_CONVENTIONS,
+  }),
   restrict('infra', ['libs/infra/src/**/*.ts'], {
     ignores: ['**/*.controller.ts'],
     paths: DECORATORS,
@@ -204,7 +232,6 @@ export const architectureRules = defineConfig([
   restrict('operation', [`${MODULES}/**/*.ts`], {
     paths: [...DECORATORS, ...HTTP, ...DIRECT_DELIVERY],
     patterns: [OUTER_LAYERS],
-    syntax: MODULE_CONVENTIONS,
   }),
   restrict('domain', [`${MODULES}/*/domain/**/*.ts`], {
     paths: [],
@@ -230,13 +257,14 @@ export const architectureRules = defineConfig([
   ),
   restrict('module', [`${MODULES}/**/*.module.ts`], {
     paths: DECORATORS,
-    syntax: [...MODULE_CONVENTIONS, PRIVATE_EXPORTS],
+    syntax: [...CONVENTIONS, PRIVATE_EXPORTS],
   }),
   restrict('barrel', [`${MODULES}/*/index.ts`], {
     paths: DECORATORS,
-    syntax: [...MODULE_CONVENTIONS, PRIVATE_BARREL_EXPORTS],
+    syntax: [...CONVENTIONS, PRIVATE_BARREL_EXPORTS],
   }),
-  restrict('composition', ['libs/composition/*/src/{domain,application}/**/*.ts'], {
+  restrict('composition', ['libs/composition/*/src/**/*.ts'], { paths: DATABASE_IN_COMPOSITION }),
+  restrict('composition-layers', ['libs/composition/*/src/{domain,application}/**/*.ts'], {
     syntax: [NO_LAYER_HERE],
   }),
 ]);

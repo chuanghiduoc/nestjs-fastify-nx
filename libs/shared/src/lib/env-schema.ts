@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { stripEmptyEnvStrings } from './env-readers';
 
-export function envFlag(defaultValue: boolean) {
+export function envFlag(defaultValue: 'true' | 'false') {
   return z
     .string()
-    .default(defaultValue ? 'true' : 'false')
+    .default(defaultValue)
     .transform((v) => v === 'true');
 }
 
@@ -25,7 +25,7 @@ export function databaseEnvShape(applicationName: string) {
     // only — never params, which can carry PII/secrets). See PrismaService.
     DATABASE_SLOW_QUERY_MS: z.coerce.number().int().min(1).default(200),
     // Dev-only full query logging (incl. params) at debug level. PrismaService ignores it in production.
-    DATABASE_LOG_QUERIES: envFlag(false),
+    DATABASE_LOG_QUERIES: envFlag('false'),
   };
 }
 
@@ -67,7 +67,7 @@ export function storageEnvShape() {
 
 export function otelEnvShape(serviceName: string) {
   return {
-    OTEL_ENABLED: envFlag(false),
+    OTEL_ENABLED: envFlag('false'),
     OTEL_SERVICE_NAME: z.string().default(serviceName),
     OTEL_SERVICE_NAMESPACE: z.string().default('app'),
     OTEL_SERVICE_VERSION: z.string().default('0.0.0'),
@@ -77,12 +77,12 @@ export function otelEnvShape(serviceName: string) {
     // Trust inbound W3C traceparent/baggage. Keep false on a public edge so clients can't inject or
     // collide trace ids / force sampling; set true only behind a trusted mesh/gateway that owns the
     // root span. Read by startTracing() via process.env; declared here for .env.example parity.
-    OTEL_TRUST_INBOUND_TRACEPARENT: envFlag(false),
+    OTEL_TRUST_INBOUND_TRACEPARENT: envFlag('false'),
     // Push OTLP metrics from this process. Keep false in the API — @prometheus-io/client (/metrics) is
     // the metrics source of truth, so enabling both would double-count. Enable only in processes with
     // no Prometheus scrape endpoint (worker, scheduler). Read by startTracing() via process.env.
-    OTEL_METRICS_EXPORT_ENABLED: envFlag(false),
-    OTEL_DEBUG: envFlag(false),
+    OTEL_METRICS_EXPORT_ENABLED: envFlag('false'),
+    OTEL_DEBUG: envFlag('false'),
   };
 }
 
@@ -107,9 +107,9 @@ export function mailEnvShape() {
     MAIL_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     MAIL_USER: z.string().default(''),
     MAIL_PASSWORD: z.string().default(''),
-    MAIL_IGNORE_TLS: envFlag(true),
-    MAIL_SECURE: envFlag(false),
-    MAIL_REQUIRE_TLS: envFlag(false),
+    MAIL_IGNORE_TLS: envFlag('true'),
+    MAIL_SECURE: envFlag('false'),
+    MAIL_REQUIRE_TLS: envFlag('false'),
     MAIL_DEFAULT_EMAIL: z.email().default('noreply@example.com'),
     MAIL_DEFAULT_NAME: z.string().default('No Reply'),
   };

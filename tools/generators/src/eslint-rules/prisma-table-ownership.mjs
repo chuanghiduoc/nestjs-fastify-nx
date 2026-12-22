@@ -313,13 +313,13 @@ function delegateAccessMode(memberNode) {
 
 const messages = {
   foreignDelegate:
-    '"{{accessor}}" reads or writes table "{{model}}", which "{{owner}}" owns. Add a named grant to TABLE_GRANTS in tools/generators/src/eslint-rules/table-ownership.map.mjs, or ask the owner through its context.',
+    '"{{accessor}}" reads table "{{model}}", which "{{owner}}" owns. Add a named grant to TABLE_GRANTS in tools/generators/src/eslint-rules/table-ownership.map.mjs, or ask the owner through its context.',
   foreignRelation:
     '"{{accessor}}" traverses relation "{{field}}" into table "{{model}}", which "{{owner}}" owns. Add a named grant to TABLE_GRANTS in tools/generators/src/eslint-rules/table-ownership.map.mjs, or ask the owner through its context.',
   foreignRawTable:
-    '"{{accessor}}" uses table "{{table}}" in raw SQL, which "{{owner}}" owns. Add a named grant to TABLE_GRANTS in tools/generators/src/eslint-rules/table-ownership.map.mjs, or ask the owner through its context.',
-  readOnlyGrant:
-    '"{{accessor}}" writes table "{{model}}" through a read-only grant. Writes stay with the owner "{{owner}}" unless the grant says "write".',
+    '"{{accessor}}" reads table "{{table}}" in raw SQL, which "{{owner}}" owns. Add a named grant to TABLE_GRANTS in tools/generators/src/eslint-rules/table-ownership.map.mjs, or ask the owner through its context.',
+  foreignWrite:
+    '"{{accessor}}" writes table "{{model}}" or passes its delegate on. Only the owner "{{owner}}" writes this table, and no grant can permit it. Send a command to the owner, or publish a domain event that the owner handles.',
 };
 
 export function createTableOwnershipRule({ models, owners, grants }) {
@@ -334,10 +334,9 @@ export function createTableOwnershipRule({ models, owners, grants }) {
   function violationOf(accessor, model, mode) {
     const owner = ownerOf(model);
     if (owner === accessor) return undefined;
-    const grant = grants.find((entry) => entry.accessor === accessor && entry.model === model);
-    if (!grant) return { owner, readOnly: false };
-    if (mode === 'write' && grant.access !== 'write') return { owner, readOnly: true };
-    return undefined;
+    if (mode === 'write') return { owner, isWrite: true };
+    const granted = grants.some((entry) => entry.accessor === accessor && entry.model === model);
+    return granted ? undefined : { owner, isWrite: false };
   }
 
   return {
@@ -365,7 +364,7 @@ export function createTableOwnershipRule({ models, owners, grants }) {
         const data = { accessor, model, owner: violation.owner, ...foreign.data };
         context.report({
           node,
-          messageId: violation.readOnly ? 'readOnlyGrant' : foreign.messageId,
+          messageId: violation.isWrite ? 'foreignWrite' : foreign.messageId,
           data,
         });
       }

@@ -23,68 +23,52 @@ export const TABLE_GRANTS = [
   {
     accessor: 'modules/organizations',
     model: 'User',
-    access: 'read',
     reason: 'ListMembers joins the account to search by name or email and to sort by its creation.',
   },
   {
     accessor: 'infra/auth',
-    model: 'ApiKey',
-    access: 'write',
-    reason: 'ApiKeyGuard resolves a presented key by its hash and stamps its last use.',
-  },
-  {
-    accessor: 'infra/auth',
     model: 'User',
-    access: 'read',
     reason: 'The Better Auth hooks refuse an account that is not active.',
   },
   {
     accessor: 'infra/auth',
     model: 'Member',
-    access: 'read',
     reason: 'BetterAuthGuard reads the active membership of the caller.',
   },
   {
     accessor: 'infra/auth',
     model: 'Team',
-    access: 'read',
     reason: 'BetterAuthGuard matches the active team to the active organization.',
   },
   {
     accessor: 'infra/auth',
     model: 'TeamMember',
-    access: 'read',
     reason: 'BetterAuthGuard confirms the active team of the caller.',
   },
   {
     accessor: 'infra/authorization',
     model: 'Member',
-    access: 'read',
     reason: 'PostgresPbacAdapter resolves the role of a principal.',
   },
   {
     accessor: 'infra/authorization',
     model: 'OrganizationRole',
-    access: 'read',
     reason: 'PostgresPbacAdapter resolves the permissions of custom roles.',
   },
   {
     accessor: 'apps/api',
     model: 'OutboxEvent',
-    access: 'read',
     reason:
       'OutboxLagCollector reads the oldest pending row and counts parked rows for the outbox gauges.',
   },
   {
     accessor: 'modules/upload',
     model: 'User',
-    access: 'read',
     reason: 'The orphan sweep anti-joins users to find files whose uploader no longer exists.',
   },
   {
     accessor: 'modules/upload',
     model: 'Organization',
-    access: 'read',
     reason: 'The orphan sweep anti-joins organizations to find files of deleted tenants.',
   },
 ];
