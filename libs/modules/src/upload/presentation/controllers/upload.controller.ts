@@ -98,7 +98,11 @@ export class UploadController {
   })
   @ApiCreatedResponse({ type: StoredFileDto })
   @ApiCommonErrors({ payloadTooLarge: true })
-  @ApiOperation({ summary: 'Upload one file through the backend.' })
+  @ApiOperation({
+    summary: 'Upload one file through the backend.',
+    description:
+      'The response has no download URL, because an `Idempotency-Key` can replay it after a signed URL expires. Read the URL from `GET /upload/{id}`.',
+  })
   async upload(
     @CurrentUser() user: AuthenticatedSession,
     @Req() request: FastifyRequest,
@@ -125,7 +129,11 @@ export class UploadController {
     description: 'Batch result. Not paginated.',
   })
   @ApiCommonErrors({ payloadTooLarge: true })
-  @ApiOperation({ summary: 'Upload multiple files through the backend as one batch.' })
+  @ApiOperation({
+    summary: 'Upload multiple files through the backend as one batch.',
+    description:
+      'The response has no download URL, because an `Idempotency-Key` can replay it after a signed URL expires. Read the URL from `GET /upload/{id}`.',
+  })
   async uploadBatch(
     @CurrentUser() user: AuthenticatedSession,
     @Req() request: FastifyRequest,

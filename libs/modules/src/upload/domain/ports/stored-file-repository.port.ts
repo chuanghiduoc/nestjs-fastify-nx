@@ -1,6 +1,6 @@
 import type { StoredFile, StoredFileProps } from '../entities/stored-file.entity';
 import type { MalwareScanOutcome } from '../malware-scan-outcome';
-import type { StoredFileStatus } from '../stored-file-status';
+import type { NextStoredFileStatus, StoredFileStatus } from '../stored-file-status';
 
 export const STORED_FILE_REPOSITORY = Symbol('STORED_FILE_REPOSITORY');
 
@@ -24,16 +24,16 @@ export interface StoredFileRepositoryPort {
    * another execution already moved it, which is what makes a duplicate confirm or a retried verify
    * job a safe no-op instead of a double side effect.
    */
-  transition(
+  transition<From extends StoredFileStatus>(
     id: string,
-    from: StoredFileStatus,
-    to: StoredFileStatus,
+    from: From,
+    to: NextStoredFileStatus<From>,
     fields?: StoredFileTransitionFields,
   ): Promise<boolean>;
-  transitionByKey(
+  transitionByKey<From extends StoredFileStatus>(
     key: string,
-    from: StoredFileStatus,
-    to: StoredFileStatus,
+    from: From,
+    to: NextStoredFileStatus<From>,
     fields?: StoredFileTransitionFields,
   ): Promise<boolean>;
   deleteIfStatus(id: string, status: StoredFileStatus): Promise<void>;

@@ -124,6 +124,26 @@ describe('Idempotency E2E', () => {
     expect(second.body.id).toBe(first.body.id);
   });
 
+  it('replays a multipart upload without a signed URL that could have expired', async () => {
+    const key = freshKey();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const upload = () =>
+      request(ctx.app.getHttpServer())
+        .post('/api/v1/upload')
+        .set('Cookie', cookie)
+        .set('Idempotency-Key', key)
+        .attach('file', png, { filename: 'a.png', contentType: 'image/png' });
+
+    const first = await upload().expect(201);
+    const second = await upload().expect(201);
+
+    expect(second.headers['idempotent-replayed']).toBe('true');
+    expect(second.body).toEqual(first.body);
+    expect(first.body.status).toBe('READY');
+    expect(first.body.url).toBeUndefined();
+    expect(await ctx.prisma.db.storedFile.count()).toBe(1);
+  });
+
   it('does not engage without an Idempotency-Key header', async () => {
     const first = await request(ctx.app.getHttpServer())
       .post('/api/v1/upload/presign')

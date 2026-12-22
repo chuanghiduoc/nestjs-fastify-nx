@@ -81,7 +81,7 @@ export class UploadFilesHandler implements ICommandHandler<UploadFilesCommand, S
     );
     return Promise.all(
       prepared.map(({ props }) =>
-        this.publication.result(StoredFile.create({ ...props, status }), options.correlationId),
+        this.publication.accepted(StoredFile.create({ ...props, status }), options.correlationId),
       ),
     );
   }

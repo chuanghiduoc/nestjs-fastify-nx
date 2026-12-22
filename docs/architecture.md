@@ -225,8 +225,8 @@ contexts (e.g. an admin dashboard that lists users _and_ audit logs), it lives
 in a **composition lib** tagged `scope:composition`. Flow is one-way:
 composition → modules. A feature module can never import a composition lib.
 
-This is the rule that the `admin` module follows: it imports `UsersModule` and
-exposes admin-only routes, but `users` knows nothing about it.
+This is the rule that the `admin` composition lib follows: it imports `OrganizationsModule`,
+dispatches its queries and exposes admin-only routes, but `organizations` knows nothing about it.
 
 ### Test files
 

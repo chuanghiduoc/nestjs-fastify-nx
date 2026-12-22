@@ -27,6 +27,11 @@ export class UploadPublicationService {
     return this.describe(file, url);
   }
 
+  async accepted(file: StoredFile, correlationId?: string): Promise<StoredFileResult> {
+    await this.requestVerification(file, correlationId);
+    return this.describe(file, undefined);
+  }
+
   async current(file: StoredFile): Promise<StoredFileResult> {
     return this.describe(file, await this.downloadUrl(file));
   }

@@ -1,8 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { Prisma } from '@nestjs-fastify-nx/infra/database';
+import {
+  keysetAfter,
+  takePage,
+  type CursorPageSlice,
+  type DecodedCursor,
+} from '@nestjs-fastify-nx/shared';
 import { Term, type TermType } from './term.entity';
-import type { TermAcceptanceRecord, TermRepositoryPort } from './term-repository.port';
+import type { TermAcceptanceRecord, TermPage, TermRepositoryPort } from './term-repository.port';
 import { termVersionTaken } from './term-errors';
 
 type TermRow = {
@@ -19,24 +25,35 @@ function toEntity(row: TermRow): Term {
   return Term.reconstitute({ ...row, type: row.type as TermType });
 }
 
+function publishedBefore({ createdAt: publishedAt, id }: DecodedCursor): Prisma.TermWhereInput {
+  return {
+    publishedAt: { lte: publishedAt },
+    OR: [{ publishedAt: { lt: publishedAt } }, { publishedAt, id: { lt: id } }],
+  };
+}
+
 @Injectable()
 export class PrismaTermRepository implements TermRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findPublished(): Promise<Term[]> {
+  async findPublished({ startingAfter, limit }: TermPage): Promise<CursorPageSlice<Term>> {
     const rows = await this.prisma.readTarget().term.findMany({
-      where: { publishedAt: { not: null } },
-      orderBy: [{ type: 'asc' }, { publishedAt: 'desc' }],
+      where: startingAfter ? publishedBefore(startingAfter) : { publishedAt: { not: null } },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
-    return rows.map(toEntity);
+    const { items, hasMore } = takePage(rows, limit);
+    return { items: items.map(toEntity), hasMore };
   }
 
-  async findDrafts(): Promise<Term[]> {
+  async findDrafts({ startingAfter, limit }: TermPage): Promise<CursorPageSlice<Term>> {
     const rows = await this.prisma.writeTarget().term.findMany({
-      where: { publishedAt: null },
+      where: { publishedAt: null, ...(startingAfter && keysetAfter(startingAfter)) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
-    return rows.map(toEntity);
+    const { items, hasMore } = takePage(rows, limit);
+    return { items: items.map(toEntity), hasMore };
   }
 
   async findLatestPublished(type: TermType): Promise<Term | null> {

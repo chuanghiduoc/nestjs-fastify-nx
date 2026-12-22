@@ -124,7 +124,11 @@ describe('PrismaStoredFileRepository lifecycle (integration)', () => {
       ),
     ).toBe(false);
     expect(
-      await repository.transition(readyId, STORED_FILE_STATUS.READY, STORED_FILE_STATUS.REJECTED),
+      await repository.transition(
+        readyId,
+        STORED_FILE_STATUS.FINALIZING,
+        STORED_FILE_STATUS.REJECTED,
+      ),
     ).toBe(false);
 
     const rows = await prisma.db.storedFile.findMany({

@@ -20,7 +20,8 @@ export class StoredFileDto implements StoredFileResult {
   key!: string;
 
   @ApiPropertyOptional({
-    description: 'Signed download URL, present when the file is READY.',
+    description:
+      'Signed download URL that expires. Present when the file is READY, except in the response of `POST /upload` and `POST /upload/batch`: read it from `GET /upload/{id}`.',
     example:
       'https://cdn.example.com/files/019dd1a5-9235-70db-8d57-54ef901d8185/019dd1a6-102a-7b25-a5a3-54b298b81864.png',
     format: 'uri',

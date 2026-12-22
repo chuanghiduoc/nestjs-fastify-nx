@@ -73,10 +73,11 @@ describe('PrismaTermRepository (integration)', () => {
       content: 'body',
     });
     await repository.create(term);
-    expect((await repository.findDrafts()).map((draft) => draft.id)).toEqual([term.id]);
+    const page = { limit: 10 };
+    expect((await repository.findDrafts(page)).items.map((draft) => draft.id)).toEqual([term.id]);
 
     await repository.publish(term.id, new Date());
-    expect(await repository.findDrafts()).toEqual([]);
+    expect(await repository.findDrafts(page)).toEqual({ items: [], hasMore: false });
   });
 
   it('resolves the latest published version deterministically on the id tiebreaker', async () => {
@@ -171,9 +172,26 @@ describe('PrismaTermRepository (integration)', () => {
     await repository.create(draft);
     await repository.publish(published.id, new Date());
 
-    const result = await repository.findPublished();
+    const result = await repository.findPublished({ limit: 10 });
 
-    expect(result.map((term) => term.id)).toEqual([published.id]);
+    expect(result.items.map((term) => term.id)).toEqual([published.id]);
+  });
+
+  it('pages through published terms that share one publication time without a gap', async () => {
+    const publishedAt = new Date('2026-04-01T00:00:00.000Z');
+    const ids = ['v1', 'v2', 'v3'].map(() => generateId());
+    for (const [index, id] of ids.entries()) {
+      const type = TERM_TYPE.TERMS_OF_SERVICE;
+      await repository.create(Term.create({ id, type, version: `v${index}`, content: 'body' }));
+      await repository.publish(id, publishedAt);
+    }
+
+    const first = await repository.findPublished({ limit: 2 });
+    const startingAfter = { createdAt: publishedAt, id: first.items[1].id };
+    const second = await repository.findPublished({ limit: 2, startingAfter });
+
+    expect([first.hasMore, second.hasMore]).toEqual([true, false]);
+    expect([...first.items, ...second.items].map(({ id }) => id).sort()).toEqual([...ids].sort());
   });
 
   it('survives the account being deleted (SetNull keeps the acceptance)', async () => {

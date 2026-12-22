@@ -87,6 +87,9 @@ Confirmed objects are tracked in `stored_files`: `FINALIZING` before the S3 copy
 `MALWARE_SCANNER_ENABLED=true` — `VERIFYING` after durable BullMQ enqueue and `READY` or
 `REJECTED` in the worker. With scanning off (the default), confirm checks the magic bytes inline
 and returns `READY` with a download URL in the same response, so a client needs no polling.
+`POST /api/v1/upload` and `/upload/batch` return no download URL: an `Idempotency-Key` can replay
+their response for 24 hours, but a signed URL expires in one hour. Read the URL from
+`GET /api/v1/upload/{id}`.
 
 With `STORAGE_DRIVER=local` the same three calls work unchanged: the presigned policy points at
 `POST /api/v1/storage/local/uploads` (a multipart form, fields first and the `file` part last,

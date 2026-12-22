@@ -1,5 +1,6 @@
+import { paginateNewestFirst, type CursorPageSlice } from '@nestjs-fastify-nx/shared';
 import { Term, type TermType } from './term.entity';
-import type { TermAcceptanceRecord, TermRepositoryPort } from './term-repository.port';
+import type { TermAcceptanceRecord, TermPage, TermRepositoryPort } from './term-repository.port';
 
 export class InMemoryTermRepository implements TermRepositoryPort {
   private readonly terms = new Map<string, Term>();
@@ -9,12 +10,17 @@ export class InMemoryTermRepository implements TermRepositoryPort {
     this.terms.set(term.id, term);
   }
 
-  findPublished(): Promise<Term[]> {
-    return Promise.resolve([...this.terms.values()].filter((term) => term.isPublished));
+  findPublished(page: TermPage): Promise<CursorPageSlice<Term>> {
+    const published = [...this.terms.values()].flatMap((term) =>
+      term.publishedAt ? [{ id: term.id, createdAt: term.publishedAt, term }] : [],
+    );
+    const { items, hasMore } = paginateNewestFirst(published, page);
+    return Promise.resolve({ items: items.map(({ term }) => term), hasMore });
   }
 
-  findDrafts(): Promise<Term[]> {
-    return Promise.resolve([...this.terms.values()].filter((term) => !term.isPublished));
+  findDrafts(page: TermPage): Promise<CursorPageSlice<Term>> {
+    const drafts = [...this.terms.values()].filter((term) => !term.isPublished);
+    return Promise.resolve(paginateNewestFirst(drafts, page));
   }
 
   findLatestPublished(type: TermType): Promise<Term | null> {

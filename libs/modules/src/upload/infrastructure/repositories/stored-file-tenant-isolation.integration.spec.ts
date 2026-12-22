@@ -182,15 +182,16 @@ describe('stored_files tenant isolation (integration)', () => {
     });
 
     it('cannot transition another organization row', async () => {
+      await admin.query(`UPDATE stored_files SET status = 'VERIFYING' WHERE "key" = 'files/b'`);
       const changed = await asOrganization(ORG_A, () =>
-        repository.transitionByKey('files/b', 'READY', 'REJECTED'),
+        repository.transitionByKey('files/b', 'VERIFYING', 'REJECTED'),
       );
       expect(changed).toBe(false);
 
       const { rows } = await admin.query('SELECT status FROM stored_files WHERE "key" = $1', [
         'files/b',
       ]);
-      expect(rows[0].status).toBe('READY');
+      expect(rows[0].status).toBe('VERIFYING');
     });
 
     it('lets a background job publish only a file of its own organization', async () => {
