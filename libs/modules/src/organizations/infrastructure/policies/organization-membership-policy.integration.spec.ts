@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { I18nService } from 'nestjs-i18n';
 import {
   createMigratedTestDatabase,
@@ -179,6 +179,65 @@ describe('Better Auth member role guard (integration)', () => {
     expect(await memberRole(organizationId, colleague.userId)).toBe(
       `${SYSTEM_ROLES.MEMBER},${ANALYST_ROLE}`,
     );
+  });
+
+  describe('two owners without other members', () => {
+    const SECOND_OWNER_EMAIL = 'second-owner@roles.test';
+
+    async function countWaitingForLock(): Promise<number> {
+      const [row] = await admin.db.$queryRaw<{ waiting: number }[]>`
+        SELECT count(*)::int AS waiting
+          FROM pg_stat_activity
+         WHERE datname = current_database()
+           AND wait_event_type = 'Lock'`;
+      return row?.waiting ?? 0;
+    }
+
+    async function overlap(start: () => Promise<unknown>[]) {
+      const { outcomes } = await admin.db.$transaction(async (tx) => {
+        await tx.$executeRaw`
+          SELECT 1 FROM "members" WHERE "organizationId" = ${organizationId}::uuid FOR UPDATE`;
+        const requests = start();
+        const settled = Promise.allSettled(requests);
+        await vi.waitFor(async () => expect(await countWaitingForLock()).toBe(requests.length), {
+          timeout: 10_000,
+        });
+        return { outcomes: settled };
+      });
+      return outcomes;
+    }
+
+    const leave = ({ headers }: { headers: Headers }) =>
+      auth.api.leaveOrganization({ headers, body: { organizationId } });
+    const remove = ({ headers }: { headers: Headers }, memberIdOrEmail: string) =>
+      auth.api.removeMember({ headers, body: { organizationId, memberIdOrEmail } });
+
+    it.each([
+      {
+        departure: 'both leave',
+        start: (second: { headers: Headers }) => [leave(owner), leave(second)],
+      },
+      {
+        departure: 'each removes the other',
+        start: (second: { headers: Headers }) => [
+          remove(owner, SECOND_OWNER_EMAIL),
+          remove(second, 'owner@roles.test'),
+        ],
+      },
+    ])('keeps one of them when $departure at the same time', async ({ start }) => {
+      const second = await signUp(SECOND_OWNER_EMAIL);
+      await admin.db.member.create({
+        data: { organizationId, userId: second.userId, role: SYSTEM_ROLES.OWNER },
+      });
+
+      const outcomes = await overlap(() => start(second));
+
+      expect(outcomes.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(outcomes.find(({ status }) => status === 'rejected')).toMatchObject({
+        reason: { statusCode: 400 },
+      });
+      expect(await admin.db.member.count({ where: { organizationId } })).toBe(1);
+    });
   });
 
   describe('account deletion', () => {

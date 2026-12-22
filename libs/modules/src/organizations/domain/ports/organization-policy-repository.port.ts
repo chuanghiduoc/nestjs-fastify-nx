@@ -20,6 +20,7 @@ export interface OrganizationPolicyRepositoryPort {
   countRoles(organizationId: string, roles: readonly string[]): Promise<number>;
   lockInvitation(invitation: InvitationLock): Promise<void>;
   lockRole(organizationId: string, reference: RoleReference): Promise<string | null>;
+  lockMemberRemoval(organizationId: string): Promise<void>;
   hasPendingInvitation(organizationId: string, role: string): Promise<boolean>;
   isLastOwnerOfOthers(userId: string): Promise<boolean>;
   deleteMemberships(userId: string): Promise<void>;

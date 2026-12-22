@@ -29,6 +29,7 @@ export interface OrganizationPolicy {
   assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void>;
   assertCanRetireRole(actor: OrganizationActor, role: OrganizationRoleReference): Promise<void>;
   assertRolesDefined(organizationId: string, rawRole: string): Promise<void>;
+  serializeMemberRemoval(actor: OrganizationActor): Promise<void>;
   assertCanDeleteAccount(userId: string): Promise<void>;
   releaseMemberships(userId: string): Promise<void>;
   refusalOf(error: unknown): DomainException | undefined;
