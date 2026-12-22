@@ -42,12 +42,25 @@ describe('scheduler AppModule (integration)', () => {
   let scheduler: TestingModule;
   let prisma: PrismaService;
 
+  const auditPartitions = () =>
+    prisma.db.$queryRaw<{ name: string }[]>`
+      SELECT inhrelid::regclass::text AS name
+        FROM pg_inherits
+       WHERE inhparent = 'audit_logs'::regclass`;
+
+  async function dropAuditPartitions(): Promise<void> {
+    await prisma.db.$executeRaw`
+      SELECT public.drop_expired_audit_log_partitions((NOW() + INTERVAL '1 year')::date)`;
+    await expect(auditPartitions()).resolves.toEqual([]);
+  }
+
   beforeAll(async () => {
     database = await createMigratedTestDatabase();
     vi.stubEnv('DB_PASSWORD_FILE', '');
     vi.stubEnv('DATABASE_URL', database.url);
     prisma = new PrismaService();
     await prisma.onModuleInit();
+    await dropAuditPartitions();
     vi.stubEnv('DATABASE_URL', schedulerRoleUrl(database.url));
     vi.stubEnv('DATABASE_DIRECT_URL', '');
     vi.stubEnv('REDIS_QUEUE_HOST', '127.0.0.1');
@@ -155,6 +168,10 @@ describe('scheduler AppModule (integration)', () => {
     for (const { run } of jobs) await run();
     return jobs.map(({ name }) => name);
   }
+
+  it('creates the missing audit partitions when the scheduler starts', async () => {
+    await expect(auditPartitions()).resolves.toHaveLength(3);
+  });
 
   it('runs every scheduled job with the privileges of the scheduler role', async () => {
     const { outboxEventId } = await seedExpiredRows();

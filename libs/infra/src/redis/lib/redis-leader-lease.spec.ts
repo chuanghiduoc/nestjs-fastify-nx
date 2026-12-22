@@ -4,7 +4,6 @@ import { LEASE_TTL_MS, RedisLeaderLease } from './redis-leader-lease';
 
 function redisMock() {
   return {
-    set: vi.fn(),
     eval: vi.fn(),
     on: vi.fn(),
     off: vi.fn(),
@@ -18,26 +17,26 @@ describe('RedisLeaderLease', () => {
     expect(new RedisLeaderLease({ redis: redisMock(), key: 'k' }).isLeader()).toBe(false);
   });
 
-  it('becomes leader when the NX lease is acquired', async () => {
+  it('becomes leader when the lease is acquired', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const lease = new RedisLeaderLease({ redis, key: 'bull:scheduler:leader' });
 
     await lease.tick();
 
     expect(lease.isLeader()).toBe(true);
-    expect(redis.set).toHaveBeenCalledWith(
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
       'bull:scheduler:leader',
       expect.any(String),
-      'PX',
-      expect.any(Number),
-      'NX',
+      expect.any(String),
     );
   });
 
   it('stays a follower when another replica already holds the lease', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce(null as never);
+    vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
     const lease = new RedisLeaderLease({ redis, key: 'k' });
 
     await lease.tick();
@@ -48,7 +47,7 @@ describe('RedisLeaderLease', () => {
   it('does not stack a new tick while the previous one is still in flight', async () => {
     const redis = redisMock();
     let release: (value: unknown) => void = () => undefined;
-    vi.mocked(redis.set).mockReturnValueOnce(
+    vi.mocked(redis.eval).mockReturnValueOnce(
       new Promise((resolve) => {
         release = resolve;
       }) as never,
@@ -59,41 +58,40 @@ describe('RedisLeaderLease', () => {
     const second = lease.tick();
     await Promise.resolve();
 
-    expect(redis.set).toHaveBeenCalledTimes(1);
+    expect(redis.eval).toHaveBeenCalledTimes(1);
 
-    release(null);
+    release(0);
     await Promise.all([first, second]);
   });
 
   it('renews via compare-and-extend while leader, without re-acquiring', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const lease = new RedisLeaderLease({ redis, key: 'k' });
     await lease.tick();
 
-    vi.mocked(redis.set).mockClear();
+    vi.mocked(redis.eval).mockClear();
     vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     await lease.tick();
 
-    expect(redis.eval).toHaveBeenCalledWith(
+    expect(redis.eval).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('pexpire'),
       1,
       'k',
       expect.any(String),
       expect.any(String),
     );
-    expect(redis.set).not.toHaveBeenCalled();
     expect(lease.isLeader()).toBe(true);
   });
 
   it('relinquishes leadership when the renew shows the lease was lost', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const lease = new RedisLeaderLease({ redis, key: 'k' });
     await lease.tick();
 
     vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
-    vi.mocked(redis.set).mockResolvedValueOnce(null as never);
+    vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
     await lease.tick();
 
     expect(lease.isLeader()).toBe(false);
@@ -101,7 +99,7 @@ describe('RedisLeaderLease', () => {
 
   it('fails closed (drops leadership) when Redis errors', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const onError = vi.fn();
     const lease = new RedisLeaderLease({ redis, key: 'k', onError });
     await lease.tick();
@@ -117,7 +115,7 @@ describe('RedisLeaderLease', () => {
     vi.useFakeTimers();
     try {
       const redis = redisMock();
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       const lease = new RedisLeaderLease({ redis, key: 'k' });
       await lease.tick();
 
@@ -136,7 +134,7 @@ describe('RedisLeaderLease', () => {
 
   it('releases only its own lease on stop', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce('OK');
+    vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
     const lease = new RedisLeaderLease({ redis, key: 'k' });
     await lease.tick();
 
@@ -154,13 +152,13 @@ describe('RedisLeaderLease', () => {
 
   it('does not attempt a release when it never held the lease', async () => {
     const redis = redisMock();
-    vi.mocked(redis.set).mockResolvedValueOnce(null as never);
+    vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
     const lease = new RedisLeaderLease({ redis, key: 'k' });
     await lease.tick();
 
     await lease.stop();
 
-    expect(redis.eval).not.toHaveBeenCalled();
+    expect(redis.eval).toHaveBeenCalledOnce();
   });
 
   describe('stop racing an in-flight tick', () => {
@@ -174,18 +172,18 @@ describe('RedisLeaderLease', () => {
 
     it('releases a lease acquired by a tick that completed after stop', async () => {
       const redis = redisMock();
-      const acquire = deferred<'OK'>();
-      vi.mocked(redis.set).mockReturnValueOnce(acquire.promise as never);
+      const acquire = deferred<number>();
+      vi.mocked(redis.eval).mockReturnValueOnce(acquire.promise as never);
       vi.mocked(redis.eval).mockResolvedValue(1 as never);
       const lease = new RedisLeaderLease({ redis, key: 'k' });
 
       const ticking = lease.tick();
       const stopping = lease.stop();
-      acquire.resolve('OK');
+      acquire.resolve(1);
       await Promise.all([ticking, stopping]);
 
-      expect(redis.eval).toHaveBeenCalledTimes(1);
-      expect(redis.eval).toHaveBeenCalledWith(
+      expect(redis.eval).toHaveBeenCalledTimes(2);
+      expect(redis.eval).toHaveBeenLastCalledWith(
         expect.stringContaining('del'),
         1,
         'k',
@@ -196,7 +194,7 @@ describe('RedisLeaderLease', () => {
 
     it('waits for an in-flight renew before releasing so the release cannot be overtaken', async () => {
       const redis = redisMock();
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       const lease = new RedisLeaderLease({ redis, key: 'k' });
       await lease.tick();
 
@@ -210,9 +208,9 @@ describe('RedisLeaderLease', () => {
       await Promise.all([ticking, stopping]);
 
       const calls = vi.mocked(redis.eval).mock.calls.map((call) => String(call[0]));
-      expect(calls).toHaveLength(2);
-      expect(calls[0]).toContain('pexpire');
-      expect(calls[1]).toContain('del');
+      expect(calls).toHaveLength(3);
+      expect(calls[1]).toContain('pexpire');
+      expect(calls[2]).toContain('del');
       expect(lease.isLeader()).toBe(false);
     });
 
@@ -223,7 +221,6 @@ describe('RedisLeaderLease', () => {
 
       await lease.tick();
 
-      expect(redis.set).not.toHaveBeenCalled();
       expect(redis.eval).not.toHaveBeenCalled();
       expect(lease.isLeader()).toBe(false);
     });
@@ -235,12 +232,12 @@ describe('RedisLeaderLease', () => {
       const onLeadershipLost = vi.fn();
       const lease = new RedisLeaderLease({ redis, key: 'k', onLeadershipLost });
 
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       await lease.tick();
       expect(onLeadershipLost).not.toHaveBeenCalled();
 
       vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
-      vi.mocked(redis.set).mockResolvedValueOnce(null as never);
+      vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
       await lease.tick();
 
       expect(onLeadershipLost).toHaveBeenCalledOnce();
@@ -251,7 +248,7 @@ describe('RedisLeaderLease', () => {
       const onLeadershipLost = vi.fn();
       const lease = new RedisLeaderLease({ redis, key: 'k', onLeadershipLost });
 
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       await lease.tick();
       vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       await lease.tick();
@@ -264,7 +261,7 @@ describe('RedisLeaderLease', () => {
       const onLeadershipLost = vi.fn();
       const lease = new RedisLeaderLease({ redis, key: 'k', onLeadershipLost });
 
-      vi.mocked(redis.set).mockResolvedValue(null as never);
+      vi.mocked(redis.eval).mockResolvedValue(0 as never);
       await lease.tick();
       await lease.tick();
 
@@ -275,7 +272,7 @@ describe('RedisLeaderLease', () => {
       const redis = redisMock();
       const onLeadershipLost = vi.fn();
       const lease = new RedisLeaderLease({ redis, key: 'k', onLeadershipLost });
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       await lease.tick();
 
       vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
@@ -295,11 +292,11 @@ describe('RedisLeaderLease', () => {
         },
         onError,
       });
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       await lease.tick();
 
       vi.mocked(redis.eval).mockResolvedValueOnce(0 as never);
-      vi.mocked(redis.set).mockResolvedValueOnce('OK');
+      vi.mocked(redis.eval).mockResolvedValueOnce(1 as never);
       await expect(lease.tick()).resolves.toBeUndefined();
 
       expect(onError).toHaveBeenCalledWith(

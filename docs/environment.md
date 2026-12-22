@@ -48,7 +48,7 @@ Copy `.env.example` to `.env` and fill in the values.
 | `WS_CONNECTION_LIMIT_PER_IP` | `50`                 | No       | Maximum active WebSocket leases per resolved client IP                                                                                                                       |
 | `WS_SESSION_REVALIDATE_MS`   | `60000`              | No       | Recheck active sessions and renew socket leases; max 5 minutes                                                                                                               |
 
-Queue producers and raw commands have a two-second connection, socket and command timeout. They reconnect in the background but never buffer work for replay while Redis is offline. The worker and scheduler open their command clients eagerly; command errors go to the caller, not to a raw reconnect log. Leader election runs as soon as the command client is ready, at startup and after each reconnect, and then every ten seconds. Producer-only options are applied to a copy of the connection settings so blocking workers and QueueEvents keep BullMQ's normal startup and version checks. If graceful close fails or times out during shutdown (including offline OpenAPI export), owned producers fall back to a bounded disconnect.
+Queue producers and raw commands have a two-second connection, socket and command timeout. They reconnect in the background but never buffer work for replay while Redis is offline. The worker and scheduler open their command clients eagerly; command errors go to the caller, not to a raw reconnect log. Leader election runs as soon as the command client is ready, at startup and after each reconnect, and then every ten seconds. A leader that loses one renewal takes its own lease back on the next election. Producer-only options are applied to a copy of the connection settings so blocking workers and QueueEvents keep BullMQ's normal startup and version checks. If graceful close fails or times out during shutdown (including offline OpenAPI export), owned producers fall back to a bounded disconnect.
 
 ## Storage (S3-compatible)
 
@@ -321,7 +321,7 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 
 | Variable                               | Default | Description                                                                                      |
 | -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions kept before DROP                                                 |
+| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions kept before the daily DROP (04:30 UTC)                           |
 | `DLQ_ALERT_THRESHOLD`                  | `10`    | Alert threshold per dead-letter queue                                                            |
 | `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change before an inactive user is purged                              |
 | `USER_PURGE_BATCH_SIZE`                | `500`   | Users deleted per cleanup batch                                                                  |

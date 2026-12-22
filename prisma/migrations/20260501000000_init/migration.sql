@@ -345,6 +345,7 @@ CREATE INDEX "api_keys_createdById_idx" ON "api_keys"("createdById");
 
 CREATE INDEX "notifications_org_user_createdAt_id_desc_idx" ON "notifications"("organizationId", "userId", "createdAt" DESC, "id" DESC);
 CREATE INDEX "notifications_userId_readAt_idx" ON "notifications"("userId", "readAt");
+CREATE INDEX "notifications_read_createdAt_idx" ON "notifications"("createdAt") WHERE ("readAt" IS NOT NULL);
 
 CREATE UNIQUE INDEX "feature_flags_organizationId_key_key" ON "feature_flags"("organizationId", "key");
 CREATE INDEX "feature_flags_org_createdAt_id_desc_idx" ON "feature_flags"("organizationId", "createdAt" DESC, "id" DESC);
