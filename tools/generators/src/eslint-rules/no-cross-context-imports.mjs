@@ -45,7 +45,7 @@ function findRootIndex(segments, root) {
   );
 }
 
-export function findEdgeCycle(edges) {
+function findEdgeCycle(edges) {
   const finished = new Set();
   function visit(node, path) {
     const start = path.indexOf(node);
@@ -64,6 +64,14 @@ export function findEdgeCycle(edges) {
   }
   return undefined;
 }
+
+export function assertAcyclic(edges) {
+  const cycle = findEdgeCycle(edges);
+  if (cycle) throw new Error(`Import edges must stay acyclic: ${cycle.join(' -> ')}`);
+}
+
+assertAcyclic(CONTRACT_EDGES);
+assertAcyclic(INFRA_EDGES);
 
 function folderAtRoot(segments, group) {
   const rootIndex = findRootIndex(segments, group.root);

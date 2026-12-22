@@ -83,7 +83,7 @@ const DATABASE_IN_COMPOSITION = [
 ];
 
 const OUTER_LAYERS = {
-  regex: String.raw`^\.{1,2}/(?:.*/)?(?:infrastructure|presentation)(?:/|$)`,
+  regex: String.raw`^\.{1,2}/(?:.*/)?(?:(?:infrastructure|presentation)(?:/|$)|prisma-)`,
   message: 'The application layer depends on ports, not on infrastructure or presentation.',
 };
 const ADAPTERS = {
@@ -106,6 +106,10 @@ const DOMAIN_LAYERS = {
 const SLOW_CLIENTS = {
   regex: String.raw`^(?:axios|undici|nodemailer|@nestjs/axios|@aws-sdk/.+|(?:node:)?https?|@nestjs-fastify-nx/infra/(?:storage|mail))$`,
   message: 'A listener holds a slot of the outbox relay. Add a job to a queue for slow work.',
+};
+const HTTP_CLIENTS = {
+  ...SLOW_CLIENTS,
+  message: 'Only an adapter in infrastructure/ calls an external service. Inject a port.',
 };
 const STORAGE_TOKENS = {
   name: '@nestjs-fastify-nx/core',
@@ -134,12 +138,13 @@ const FRAMEWORKS = {
 
 const PARAMETER_OWNERS = ':matches(:function, TSMethodSignature, TSEmptyBodyFunctionExpression)';
 const BOOLEAN_FLAG = `${PARAMETER_OWNERS} > Identifier.params[typeAnnotation.typeAnnotation.type="TSBooleanKeyword"]`;
+const OPTIONAL_BOOLEAN_FLAG = `${PARAMETER_OWNERS} > Identifier.params > TSTypeAnnotation > TSUnionType > TSBooleanKeyword`;
 const DEFAULTED_BOOLEAN_FLAG = `${PARAMETER_OWNERS} > AssignmentPattern.params[right.raw=/^(true|false)$/]`;
 const ACCESS_DECLARATION =
   ':has(> Decorator[expression.callee.name=/^(Public|Roles|RequirePermission|AnySignedInCaller)$/])';
 const ROUTE =
   ':has(> Decorator[expression.callee.name=/^(Get|Post|Put|Patch|Delete|Head|Options|All|Query|Mutation|Subscription)$/])';
-const CLIENT_OWNER_CONVENTIONS = [
+const CONVENTIONS = [
   {
     selector: `ClassDeclaration:not(${ACCESS_DECLARATION}) > ClassBody > MethodDefinition${ROUTE}:not(${ACCESS_DECLARATION})`,
     message:
@@ -160,6 +165,10 @@ const CLIENT_OWNER_CONVENTIONS = [
     message: "Validate an id parameter with new ParseUUIDPipe({ version: '7' }).",
   },
   {
+    selector: 'Decorator CallExpression[callee.name="Param"][arguments.length=0]',
+    message: "Read each path parameter by name: @Param('id', new ParseUUIDPipe({ version: '7' })).",
+  },
+  {
     selector: 'Identifier[name=/^(ClassSerializerInterceptor|Exclude|Expose)$/]',
     message: 'Map to a DTO that does not declare the sensitive field.',
   },
@@ -177,7 +186,7 @@ const CLIENT_OWNER_CONVENTIONS = [
     message: 'Dispatch through CommandBus or QueryBus. Never inject a handler.',
   },
   {
-    selector: `:matches(${BOOLEAN_FLAG}, ${DEFAULTED_BOOLEAN_FLAG})`,
+    selector: `:matches(${BOOLEAN_FLAG}, ${OPTIONAL_BOOLEAN_FLAG}, ${DEFAULTED_BOOLEAN_FLAG})`,
     message:
       'A boolean flag selects between two operations. Write two functions, or name the states.',
   },
@@ -201,31 +210,58 @@ const CLIENT_OWNER_CONVENTIONS = [
     message: 'Log the context as fields, then throw the original error.',
   },
   {
-    selector: 'MemberExpression[object.name="Prisma"][property.name="raw"]',
-    message: 'Prisma.raw() puts an unescaped string in the SQL. Use a tagged template.',
+    selector: 'MemberExpression[object.name="Prisma"][property.name=/^(raw|sql|join|empty)$/]',
+    message:
+      'Lint reads the tables of a statement from one template. Write the full SQL in $queryRaw or $executeRaw, and use = ANY(${ids}) for a list.',
+  },
+  {
+    selector: 'CallExpression[callee.property.name=/^.(execute|query)Raw$/]',
+    message:
+      'Lint reads the tables of a statement from one template. Use $queryRaw and $executeRaw as a template tag.',
   },
 ];
-const CONVENTIONS = [
-  ...CLIENT_OWNER_CONVENTIONS,
+const CRON_OUTSIDE_A_TASK = {
+  selector: 'Decorator[expression.callee.name="Cron"]',
+  message:
+    'Each replica runs this cron. Put it in apps/scheduler/src/app/tasks/<name>.task.ts, behind LeaderJobRunner.',
+};
+const TIMER_IN_SCHEDULER = {
+  selector: 'Decorator[expression.callee.name=/^(Interval|Timeout)$/]',
+  message: 'A scheduled job uses @Cron in a task file, behind LeaderJobRunner.',
+};
+const DYNAMIC_IMPORT = {
+  selector: 'ImportExpression',
+  message: 'The import rules do not read a dynamic import. Use a static import.',
+};
+const API_CONVENTIONS = [...CONVENTIONS, CRON_OUTSIDE_A_TASK];
+const DEFAULT_CONVENTIONS = [...API_CONVENTIONS, DYNAMIC_IMPORT];
+const PRIVATE_NAME = '/(Handler|Repository|_REPOSITORY(_PORT)?)$/';
+const PRIVATE_EXPORTS = [
+  {
+    selector: `Property[key.name="exports"] Identifier[name=${PRIVATE_NAME}]`,
+    message:
+      'Handlers and repositories are private to their context. Publish a port in contract/ or a domain event instead.',
+  },
   {
     selector:
-      'MemberExpression[property.name=/^(db|dbRead)$/]:matches([object.name="prisma"], [object.property.name="prisma"]):not(CallExpression > .arguments)',
-    message:
-      'The raw client ignores the active transaction. Use writeTarget(), readTarget() or transaction().',
+      'Property[key.name="exports"]:matches(:not([value.type="ArrayExpression"]), :has(SpreadElement))',
+    message: 'List each export of a module by name, so lint can read it.',
   },
 ];
-const PRIVATE_EXPORTS = {
-  selector: 'Property[key.name="exports"] Identifier[name=/_REPOSITORY(_PORT)?$/]',
-  message:
-    'A repository is private to its context. Publish a port in contract/ or a domain event instead.',
-};
-const PRIVATE_BARREL_EXPORTS = {
-  selector: 'ExportSpecifier[exported.name=/(Handler|Repository|_REPOSITORY(_PORT)?)$/]',
-  message: 'Handlers and repositories are private to their context.',
-};
+const PRIVATE_BARREL_EXPORTS = [
+  {
+    selector: `ExportSpecifier:matches([local.name=${PRIVATE_NAME}], [exported.name=${PRIVATE_NAME}])`,
+    message: 'Handlers and repositories are private to their context.',
+  },
+  {
+    selector: 'ExportAllDeclaration',
+    message: 'A barrel names each export. A wildcard publishes private files.',
+  },
+];
 const HTTP_CALL = {
-  selector: 'CallExpression[callee.name="fetch"]',
-  message: SLOW_CLIENTS.message,
+  selector:
+    'CallExpression:matches([callee.name="fetch"], [callee.object.name="globalThis"][callee.property.name="fetch"])',
+  message: HTTP_CLIENTS.message,
 };
 const NO_LAYER_HERE = {
   selector: 'Program',
@@ -280,34 +316,33 @@ export const architectureRules = defineConfig([
       'no-param-reassign': 'error',
     },
   },
-  restrict('conventions', PRODUCTION_FILES, { syntax: CONVENTIONS }),
-  restrict('client-owner', ['libs/infra/src/database/**/*.ts'], {
-    syntax: CLIENT_OWNER_CONVENTIONS,
+  restrict('conventions', PRODUCTION_FILES, { syntax: DEFAULT_CONVENTIONS }),
+  restrict('scheduler', ['apps/scheduler/src/**/*.ts'], {
+    syntax: [...DEFAULT_CONVENTIONS, TIMER_IN_SCHEDULER],
   }),
   restrict('infra', ['libs/infra/src/**/*.ts'], { paths: DECORATORS }),
   restrict('shared', ['libs/shared/src/**/*.ts'], { paths: [], patterns: [FRAMEWORKS] }),
   restrict('app', ['apps/{worker,scheduler,migration}/src/**/*.ts'], {
     paths: [...DECORATORS, ...HTTP],
   }),
-  restrict('api', ['apps/api/src/**/*.ts'], { paths: [CLASS_VALIDATOR] }),
+  restrict('api', ['apps/api/src/**/*.ts'], { paths: [CLASS_VALIDATOR], syntax: API_CONVENTIONS }),
   restrict('api-dto', ['apps/api/src/**/dto/**/*.ts', 'apps/api/src/**/*.dto.ts'], { paths: [] }),
   restrict('scheduled-task', ['apps/scheduler/src/app/tasks/**/*.ts'], {
     paths: [...DECORATORS, ...HTTP, ...DATA_CLIENTS_IN_TASK, STORAGE_IN_TASK],
     patterns: [INFRA_CLIENTS_IN_TASK],
   }),
+  restrict('cron', ['apps/scheduler/src/app/tasks/*.task.ts'], {
+    syntax: [...CONVENTIONS, DYNAMIC_IMPORT, TIMER_IN_SCHEDULER],
+  }),
   restrict('core', ['libs/core/src/**/*.ts'], { paths: [...DECORATORS, ...HTTP] }),
   restrict('operation', [`${MODULES}/**/*.ts`], {
     paths: [...DECORATORS, ...HTTP, ...DIRECT_DELIVERY],
-    patterns: [OUTER_LAYERS],
+    patterns: [OUTER_LAYERS, HTTP_CLIENTS],
+    syntax: [...DEFAULT_CONVENTIONS, HTTP_CALL],
   }),
   restrict('domain', [`${MODULES}/*/domain/**/*.ts`], {
     paths: [],
     patterns: [DOMAIN_PACKAGES, DOMAIN_LAYERS],
-  }),
-  restrict('listener', [`${MODULES}/**/*.listener.ts`], {
-    paths: [...DECORATORS, ...HTTP, STORAGE_IN_LISTENER],
-    patterns: [OUTER_LAYERS, SLOW_CLIENTS],
-    syntax: [...CONVENTIONS, HTTP_CALL],
   }),
   restrict(
     'adapter',
@@ -316,25 +351,37 @@ export const architectureRules = defineConfig([
       `${MODULES}/*/prisma-*.ts`,
       `${MODULES}/*/*.dispatcher.ts`,
     ],
-    { paths: [...DECORATORS, ...HTTP], patterns: [PRESENTATION] },
+    {
+      paths: [...DECORATORS, ...HTTP],
+      patterns: [PRESENTATION],
+      syntax: DEFAULT_CONVENTIONS,
+    },
   ),
   restrict(
     'presentation',
     [`${MODULES}/*/presentation/**/*.ts`, `${MODULES}/*/*.controller.ts`, `${MODULES}/*/*.dto.ts`],
-    { paths: [...DATABASE, ...DIRECT_DELIVERY], patterns: [ADAPTERS] },
+    { paths: [...DATABASE, ...DIRECT_DELIVERY], patterns: [ADAPTERS, HTTP_CLIENTS] },
   ),
   restrict(
     'controller',
     [`${MODULES}/*/presentation/controllers/**/*.ts`, `${MODULES}/*/*.controller.ts`],
-    { paths: [...DATABASE, ...DIRECT_DELIVERY, CLASS_VALIDATOR], patterns: [ADAPTERS] },
+    {
+      paths: [...DATABASE, ...DIRECT_DELIVERY, CLASS_VALIDATOR],
+      patterns: [ADAPTERS, HTTP_CLIENTS],
+    },
   ),
+  restrict('listener', [`${MODULES}/**/*.listener.ts`], {
+    paths: [...DECORATORS, ...HTTP, STORAGE_IN_LISTENER],
+    patterns: [OUTER_LAYERS, SLOW_CLIENTS],
+    syntax: [...DEFAULT_CONVENTIONS, { ...HTTP_CALL, message: SLOW_CLIENTS.message }],
+  }),
   restrict('module', [`${MODULES}/**/*.module.ts`], {
     paths: DECORATORS,
-    syntax: [...CONVENTIONS, PRIVATE_EXPORTS],
+    syntax: [...DEFAULT_CONVENTIONS, ...PRIVATE_EXPORTS],
   }),
   restrict('barrel', [`${MODULES}/*/index.ts`], {
     paths: DECORATORS,
-    syntax: [...CONVENTIONS, PRIVATE_BARREL_EXPORTS],
+    syntax: [...DEFAULT_CONVENTIONS, ...PRIVATE_BARREL_EXPORTS],
   }),
   restrict('composition', ['libs/composition/*/src/**/*.ts'], { paths: DATABASE_IN_COMPOSITION }),
   restrict('composition-controller', ['libs/composition/*/src/**/*.controller.ts'], {

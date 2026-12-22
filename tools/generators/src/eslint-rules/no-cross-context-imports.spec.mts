@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { RuleTester } from 'eslint';
 import tseslint from 'typescript-eslint';
-import rule, { CONTRACT_EDGES, INFRA_EDGES, findEdgeCycle } from './no-cross-context-imports.mjs';
+import rule, { CONTRACT_EDGES, assertAcyclic } from './no-cross-context-imports.mjs';
 
 const ruleTester = new RuleTester({
   languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
@@ -251,20 +251,16 @@ ruleTester.run('libs-groups/no-cross-context-imports (published contracts)', rul
 });
 
 describe('contract edges', () => {
-  it('declares an acyclic contract edge map', () => {
-    expect(findEdgeCycle(CONTRACT_EDGES)).toBeUndefined();
+  it('stop lint when the edges form a cycle', () => {
+    expect(() => assertAcyclic({ a: ['b'], b: ['c'], c: ['a'] })).toThrow('a -> b -> c -> a');
   });
 
-  it('declares acyclic infra folder edges', () => {
-    expect(findEdgeCycle(INFRA_EDGES)).toBeUndefined();
+  it('stop lint when a context depends on itself', () => {
+    expect(() => assertAcyclic({ a: ['a'] })).toThrow('a -> a');
   });
 
-  it('finds a cycle in a cyclic edge map', () => {
-    expect(findEdgeCycle({ a: ['b'], b: ['c'], c: ['a'] })).toEqual(['a', 'b', 'c', 'a']);
-  });
-
-  it('finds a self edge', () => {
-    expect(findEdgeCycle({ a: ['a'] })).toEqual(['a', 'a']);
+  it('accept two paths to the same context', () => {
+    expect(() => assertAcyclic({ a: ['b', 'c'], b: ['d'], c: ['d'] })).not.toThrow();
   });
 
   it('points every contract edge at a context that publishes a contract', () => {

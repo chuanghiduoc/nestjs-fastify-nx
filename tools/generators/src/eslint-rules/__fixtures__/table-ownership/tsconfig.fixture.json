@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["generated/**/*.ts"]
+  "include": ["generated/**/*.ts", "ports.ts"]
 }
