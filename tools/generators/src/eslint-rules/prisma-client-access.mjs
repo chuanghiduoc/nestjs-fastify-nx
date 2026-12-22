@@ -8,6 +8,7 @@ import {
   rawSqlText,
   typesOf,
 } from './prisma-access.mjs';
+import { createRelationFinder, findVariable } from './prisma-relations.mjs';
 import {
   assertTenantTablesAreProtected,
   loadPrismaSchema,
@@ -23,11 +24,7 @@ const TENANT_SCOPES = new Set(['runTenantScoped', 'withTenantContext']);
 const models = loadPrismaSchema();
 const tenantTables = loadTenantTables();
 assertTenantTablesAreProtected(models, tenantTables, TABLES_WITHOUT_RLS);
-const tenantTableByDelegate = new Map(
-  [...models]
-    .filter(([, { table }]) => tenantTables.has(table))
-    .map(([model, { table }]) => [delegateNameOf(model), table]),
-);
+const modelByDelegate = new Map([...models.keys()].map((model) => [delegateNameOf(model), model]));
 
 function isHandedToBetterAuth(node) {
   const call = node.parent;
@@ -38,24 +35,19 @@ function isHandedToBetterAuth(node) {
   );
 }
 
-function variableOf(sourceCode, identifier) {
-  for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
-    const variable = scope.set.get(identifier.name);
-    if (variable) return variable;
-  }
-  return undefined;
-}
-
-function isClientOfTenantScope(sourceCode, receiver) {
-  if (receiver.type !== 'Identifier') return false;
-  const definition = variableOf(sourceCode, receiver)?.defs[0];
-  if (definition?.type !== 'Parameter') return false;
-  const call = definition.node.parent;
+function isCallbackOfTenantScope(node) {
+  const call = node.parent;
   return (
     call?.type === 'CallExpression' &&
     call.callee.type === 'MemberExpression' &&
     TENANT_SCOPES.has(memberName(call.callee))
   );
+}
+
+function isClientOfTenantScope(sourceCode, receiver) {
+  if (receiver?.type !== 'Identifier') return false;
+  const definition = findVariable(sourceCode.getScope(receiver), receiver.name)?.defs[0];
+  return definition?.type === 'Parameter' && isCallbackOfTenantScope(definition.node);
 }
 
 const messages = {
@@ -70,32 +62,60 @@ export default {
   create(context) {
     const { sourceCode } = context;
     const ownsTheClient = accessorOf(context.filename) === CLIENT_OWNER;
-    const { isPrismaClient } = typesOf(context, 'prisma-client-access');
+    const types = typesOf(context, 'prisma-client-access');
+    const { isPrismaClient } = types;
+    const { relationsOfCall } = createRelationFinder({ models, sourceCode, types });
 
     function checkRawClient(name, node) {
       if (ownsTheClient || !RAW_CLIENTS.has(name) || isHandedToBetterAuth(node)) return;
       if (isPrismaClient(node)) context.report({ node, messageId: 'rawClient' });
     }
 
-    function checkTenantTable(node, table) {
-      if (!isPrismaClient(node.object) || isClientOfTenantScope(sourceCode, node.object)) return;
-      context.report({ node, messageId: 'unscopedTenantTable', data: { table } });
+    function isUnscopedClient(node) {
+      return isPrismaClient(node) && !isClientOfTenantScope(sourceCode, node);
+    }
+
+    function reportTenantTables(node, tables) {
+      for (const table of new Set(tables)) {
+        if (!tenantTables.has(table)) continue;
+        context.report({ node, messageId: 'unscopedTenantTable', data: { table } });
+      }
+    }
+
+    function checkDelegate(node, model) {
+      if (!isUnscopedClient(node.object)) return;
+      const reached = [model, ...relationsOfCall(node).map(({ target }) => target)];
+      reportTenantTables(
+        node,
+        reached.map((name) => models.get(name).table),
+      );
+    }
+
+    function checkDestructuredDelegate(property) {
+      const model = modelByDelegate.get(propertyKeyName(property));
+      const pattern = property.parent;
+      if (!model || !isPrismaClient(pattern)) return;
+      const { parent } = pattern;
+      const isScoped =
+        parent.type === 'VariableDeclarator'
+          ? isClientOfTenantScope(sourceCode, parent.init)
+          : isCallbackOfTenantScope(parent);
+      if (!isScoped) reportTenantTables(property, [models.get(model).table]);
     }
 
     return {
       MemberExpression(node) {
         const name = memberName(node);
         checkRawClient(name, node);
-        const table = tenantTableByDelegate.get(name);
-        if (table) checkTenantTable(node, table);
+        const model = modelByDelegate.get(name);
+        if (model) checkDelegate(node, model);
         const rawMode = RAW_METHODS.get(name);
-        if (!rawMode) return;
-        for (const rawTable of rawSqlTables(rawSqlText(node), rawMode).keys()) {
-          if (tenantTables.has(rawTable)) checkTenantTable(node, rawTable);
-        }
+        if (!rawMode || !isUnscopedClient(node.object)) return;
+        reportTenantTables(node, rawSqlTables(rawSqlText(node), rawMode).keys());
       },
       'ObjectPattern > Property'(node) {
         checkRawClient(propertyKeyName(node), node.value);
+        checkDestructuredDelegate(node);
       },
     };
   },

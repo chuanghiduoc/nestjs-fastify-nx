@@ -1,5 +1,6 @@
 import type { FeatureFlagDelegate } from '../models/FeatureFlag';
 import type { MemberDelegate } from '../models/Member';
+import type { OrganizationDelegate } from '../models/Organization';
 import type { UserDelegate } from '../models/User';
 
 export interface PrismaClient {
@@ -11,4 +12,5 @@ export interface PrismaClient {
   get user(): UserDelegate;
   get member(): MemberDelegate;
   get featureFlag(): FeatureFlagDelegate;
+  get organization(): OrganizationDelegate;
 }

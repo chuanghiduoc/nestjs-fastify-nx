@@ -1,4 +1,5 @@
 import type { SelectSubset } from '../internal/prismaNamespace';
+import type { OrganizationInclude } from './Organization';
 import type { UserWhereInput } from './User';
 
 export type MemberWhereInput = {
@@ -17,9 +18,14 @@ export type MemberSelect = {
   role?: boolean;
 };
 
+export type MemberInclude = {
+  organization?: boolean | { include?: OrganizationInclude };
+};
+
 export type MemberFindManyArgs = {
   where?: MemberWhereInput;
   select?: MemberSelect;
+  include?: MemberInclude;
 };
 
 export type MemberCreateWithoutUserInput = {
