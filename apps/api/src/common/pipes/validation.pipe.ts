@@ -1,5 +1,6 @@
 import { HttpStatus, UnprocessableEntityException, ValidationPipe } from '@nestjs/common';
 import type { ValidationError, ValidationPipeOptions } from '@nestjs/common';
+import { z } from 'zod';
 import {
   ERROR_CODES,
   validatorToCode,
@@ -65,7 +66,7 @@ function flattenValidationErrors(
 // Numeric index uses bracket notation to avoid ambiguity with property names that look like numbers.
 function appendPath(parent: string, property: string): string {
   if (!parent) return property;
-  return /^\d+$/.test(property) ? `${parent}[${property}]` : `${parent}.${property}`;
+  return z.regexes.integer.test(property) ? `${parent}[${property}]` : `${parent}.${property}`;
 }
 
 function extractConstraintArgs(

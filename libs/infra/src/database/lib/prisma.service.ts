@@ -11,7 +11,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ClsService } from 'nestjs-cls';
-import { boolEnv, injectDatabasePassword, intEnv } from '@nestjs-fastify-nx/shared';
+import { boolEnv, injectDatabasePassword, intEnv, isPostgresUuid } from '@nestjs-fastify-nx/shared';
 import {
   DomainException,
   REQUEST_CONTEXT_KEYS,
@@ -20,7 +20,6 @@ import {
 import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 
 const TENANT_SETTING = 'app.current_org_id';
-const ORGANIZATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Derived from the $transaction overload to avoid importing @prisma/client/runtime internals.
 export type TransactionClient = Parameters<PrismaClient['$transaction']>[0] extends (
@@ -225,7 +224,7 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   }
 
   async runInOrganization<R>(organizationId: string, fn: () => Promise<R>): Promise<R> {
-    if (!ORGANIZATION_ID_PATTERN.test(organizationId)) {
+    if (!isPostgresUuid(organizationId)) {
       throw new Error('A tenant scope requires a valid organization id');
     }
     return this.tenantScope.run({ kind: 'organization', organizationId }, fn);

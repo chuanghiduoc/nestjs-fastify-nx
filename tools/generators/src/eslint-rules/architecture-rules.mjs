@@ -215,6 +215,16 @@ const CONVENTIONS = [
       'Lint reads the tables of a statement from one template. Write the full SQL in $queryRaw or $executeRaw, and use = ANY(${ids}) for a list.',
   },
   {
+    selector: 'Literal[regex.pattern=/^\\^\\[[^\\]]+\\]\\{8\\}-/]',
+    message:
+      'Do not write a regular expression for a UUID. Use ParseUUIDPipe, @IsUUID() or isPostgresUuid().',
+  },
+  {
+    selector: 'Literal[regex.pattern=/^\\^(-\\?)?(\\\\d|\\[0-9\\])\\+\\$$/]',
+    message:
+      'Do not write a regular expression for an integer. Use @IsInt(), z.coerce.number().int() or z.regexes.integer.',
+  },
+  {
     selector: 'CallExpression[callee.property.name=/^.(execute|query)Raw$/]',
     message:
       'Lint reads the tables of a statement from one template. Use $queryRaw and $executeRaw as a template tag.',

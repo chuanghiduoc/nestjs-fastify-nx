@@ -2,7 +2,10 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { FastifyRequest } from 'fastify';
 import { BlockList, isIP } from 'node:net';
+import { z } from 'zod';
 import type { EnvConfig } from '../../config/env.validation';
+
+const CIDR_BY_FAMILY = { ipv4: z.cidrv4(), ipv6: z.cidrv6() };
 
 // Fails closed on empty/invalid METRICS_ALLOW_CIDRS. Loopback is always allowed.
 @Injectable()
@@ -47,12 +50,8 @@ export class MetricsIpAllowGuard implements CanActivate {
       if (separator === -1) {
         this.allowlist.addAddress(address, type);
       } else {
-        const prefixText = rule.slice(separator + 1);
-        if (!/^\d+$/.test(prefixText)) return false;
-        const prefix = Number(prefixText);
-        const maxPrefix = family === 6 ? 128 : 32;
-        if (prefix > maxPrefix) return false;
-        this.allowlist.addSubnet(address, prefix, type);
+        if (!CIDR_BY_FAMILY[type].safeParse(rule).success) return false;
+        this.allowlist.addSubnet(address, Number(rule.slice(separator + 1)), type);
       }
       return true;
     } catch {

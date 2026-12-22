@@ -88,6 +88,14 @@ describe('MetricsIpAllowGuard', () => {
       expect(guard.canActivate(makeContext('10.0.0.1'))).toBe(false);
     });
 
+    it.each(['10.0.0.0/', '10.0.0.0/1e1', '10.0.0.0/-0', '10.0.0.0/08'])(
+      'does not open the endpoint for the malformed range %s',
+      (range) => {
+        const guard = makeGuard(range);
+        expect(guard.canActivate(makeContext('10.0.0.1'))).toBe(false);
+      },
+    );
+
     it('rejects non-numeric prefix /abc', () => {
       const guard = makeGuard('10.0.0.0/abc');
       expect(guard.canActivate(makeContext('10.0.0.1'))).toBe(false);

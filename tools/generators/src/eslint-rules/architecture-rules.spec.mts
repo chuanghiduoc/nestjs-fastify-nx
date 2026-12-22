@@ -380,6 +380,24 @@ const REJECTED: [string, string, string, string][] = [
   ],
   ['a negative total', `${CTX}/list-orders.ts`, 'const page = { totalCount: -1 };', SYNTAX],
   [
+    'a regular expression for a UUID',
+    `${CTX}/domain/entities/order.entity.ts`,
+    'const ORDER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;',
+    SYNTAX,
+  ],
+  [
+    'a regular expression for an integer',
+    'apps/api/src/orders.ts',
+    'const isQuantity = (value: string) => /^\\d+$/.test(value);',
+    SYNTAX,
+  ],
+  [
+    'a regular expression for a signed integer',
+    'libs/shared/src/lib/quantity.ts',
+    'const QUANTITY = /^-?[0-9]+$/;',
+    SYNTAX,
+  ],
+  [
     'a raw client in an app after the general rules',
     'apps/api/src/orders.ts',
     "class C { f(@Param('id') id: string) {} }",
@@ -580,6 +598,11 @@ const ACCEPTED: [string, string, string][] = [
     'a version 7 UUID pipe',
     `${CTX}/orders.controller.ts`,
     "class C { f(@Param('id', new ParseUUIDPipe({ version: '7' })) id: string) {} }",
+  ],
+  [
+    'a regular expression for a name of this system',
+    `${CTX}/domain/entities/order.entity.ts`,
+    'const ORDER_CODE = /^ord-[a-z]{3}-\\d+$/;',
   ],
   [
     'the request without the user',
