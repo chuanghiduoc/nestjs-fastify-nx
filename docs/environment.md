@@ -403,12 +403,12 @@ The workspace does not use Nx Cloud. CI keeps the local Nx cache in `.nx/` and r
 
 ## Docker images
 
-| Variable             | Default | Required | Description                                  |
-| -------------------- | ------- | -------- | -------------------------------------------- |
-| `APP_IMAGE`          | —       | Prod     | Immutable app image (api/worker/scheduler)   |
-| `MIGRATION_IMAGE`    | —       | Prod     | Immutable migration image reference          |
-| `API_PORT`           | `3000`  | No       | Host port mapped to the API container        |
-| `API_DEBUG_PORT`     | `9229`  | No       | Host port mapped to the Node inspector (dev) |
-| `API_REPLICAS`       | `1`     | No       | API replicas used by Swarm                   |
-| `WORKER_REPLICAS`    | `1`     | No       | Worker replicas used by Swarm                |
-| `SCHEDULER_REPLICAS` | `1`     | No       | Leader-elected scheduler replicas            |
+| Variable             | Default | Required | Description                                                                                       |
+| -------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `APP_IMAGE`          | —       | Prod     | Immutable app image (api/worker/scheduler)                                                        |
+| `MIGRATION_IMAGE`    | —       | Prod     | Immutable migration image reference                                                               |
+| `API_PORT`           | `3000`  | No       | Host port mapped to the API container                                                             |
+| `API_DEBUG_PORT`     | `9229`  | No       | Host port mapped to the Node inspector (dev)                                                      |
+| `API_REPLICAS`       | `1`     | No       | API replicas in the production and Swarm overlays. Keep `1` without Swarm: the host port is fixed |
+| `WORKER_REPLICAS`    | `1`     | No       | Worker replicas in the production and Swarm overlays                                              |
+| `SCHEDULER_REPLICAS` | `1`     | No       | Leader-elected scheduler replicas                                                                 |
