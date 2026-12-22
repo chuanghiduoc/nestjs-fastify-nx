@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyCookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import type Redis from 'ioredis';
 import type { ExecutionContext, NestInterceptor } from '@nestjs/common';
 import { lastValueFrom, of } from 'rxjs';
@@ -36,6 +37,12 @@ class FakeRedis {
     const record = JSON.parse(current.value) as { state: string; ownerToken?: string };
     if (record.state !== 'pending' || record.ownerToken !== args[0]) return 0;
 
+    if (args.length === 2) {
+      const expireAt = Date.now() + Number(args[1]);
+      if (expireAt >= current.expireAt) return 0;
+      this.store.set(key, { ...current, expireAt });
+      return 1;
+    }
     if (args.length >= 3) {
       this.store.set(key, { value: args[1], expireAt: Date.now() + Number(args[2]) });
       return 1;
@@ -51,6 +58,8 @@ class FakeRedis {
   }
 }
 
+const LOCK_TTL_SECONDS = 60;
+const PNG = Buffer.from('89504e470d0a1a0a0000000000000000', 'hex');
 const KEY_HEADER = { 'idempotency-key': 'key-1', 'content-type': 'application/json' };
 
 class RouteHandlers {
@@ -108,6 +117,7 @@ async function buildApp(redis: Redis): Promise<AppSetup> {
   let calls = 0;
   const app = Fastify({ ignoreTrailingSlash: true });
   await app.register(fastifyCookie);
+  await app.register(multipart);
 
   app.post('/api/v1/echo', async (req) => {
     calls += 1;
@@ -154,7 +164,7 @@ async function buildApp(redis: Redis): Promise<AppSetup> {
     registerIdempotency(app, {
       redis,
       ttlSeconds: 3600,
-      lockTtlSeconds: 60,
+      lockTtlSeconds: LOCK_TTL_SECONDS,
       onError: (message) => errors.push(message),
     }),
   );
@@ -474,6 +484,31 @@ describe('registerIdempotency', () => {
     expect(second.statusCode).toBe(409);
     expect(second.json().code).toBe('idempotency_key_conflict');
     expect(callCount()).toBe(1);
+  });
+
+  it('frees the key of a failed upload after the lock time, not after the upload time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { app, callCount } = await buildApp(redis);
+      const form = new FormData();
+      form.append('file', new Blob([PNG], { type: 'image/png' }), 'image.png');
+      const upload = () =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/fail',
+          headers: { 'idempotency-key': 'key-1' },
+          payload: form,
+        });
+
+      expect((await upload()).statusCode).toBe(500);
+      vi.setSystemTime(Date.now() + (LOCK_TTL_SECONDS - 1) * 1000);
+      expect((await upload()).statusCode).toBe(409);
+      vi.setSystemTime(Date.now() + 2000);
+      expect((await upload()).statusCode).toBe(500);
+      expect(callCount()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('runs a route again when its response can expire before the record does', async () => {

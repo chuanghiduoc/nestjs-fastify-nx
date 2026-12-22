@@ -254,7 +254,9 @@ Redis (cache DB 5) and replayed byte-for-byte on retries, with an
 stored: a retry after a success → `409` (`idempotency_key_consumed`). A Redis outage fails **open** (the write proceeds
 without protection). A 4xx response releases the lock so that the client can retry.
 A 5xx response keeps the key pending until `IDEMPOTENCY_LOCK_TTL_SECONDS` elapses, because
-the write can be committed already. Do not use this layer to deduplicate payments or
+the write can be committed already. A multipart upload holds the key for
+`UPLOAD_REQUEST_TIMEOUT_MS` + 30 seconds while it runs, and a 5xx response shortens that time to
+`IDEMPOTENCY_LOCK_TTL_SECONDS`. Do not use this layer to deduplicate payments or
 webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-timeout).
 
 | Variable                       | Default | Required | Description                                                                        |
