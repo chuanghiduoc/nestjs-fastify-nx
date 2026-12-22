@@ -22,7 +22,7 @@ const OTHER_USER_ID = '019dd1a5-9235-70db-8d57-54ef901d8186';
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_HEADER = Buffer.from([0xff, 0xd8, 0xff]);
-const SOURCE_KEY = `uploads/${USER_ID}/019dd1a6-102a-7b25-a5a3-54b298b81864.png`;
+const SOURCE_KEY = `uploads/${USER_ID}/${ORGANIZATION_ID}/019dd1a6-102a-7b25-a5a3-54b298b81864.png`;
 
 const LIMITS: UploadLimits = {
   bucket: 'uploads',
@@ -128,6 +128,15 @@ describe('ConfirmUploadHandler — organization of the presigned key', () => {
     ).rejects.toMatchObject({ kind: 'not_found' });
     expect(storage.head).not.toHaveBeenCalled();
     expect(files.findBySourceKey).not.toHaveBeenCalled();
+  });
+
+  it('rejects a key that names no organization', async () => {
+    const { handler, storage } = build();
+
+    await expect(handler.execute(command(`uploads/${USER_ID}/${FILE_NAME}`))).rejects.toMatchObject(
+      { kind: 'not_found' },
+    );
+    expect(storage.head).not.toHaveBeenCalled();
   });
 
   it('accepts a key that the active organization presigned', async () => {

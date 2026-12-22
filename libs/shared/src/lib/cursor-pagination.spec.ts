@@ -15,6 +15,14 @@ describe('cursor-pagination helpers', () => {
       expect(decoded.id).toBe(fixedId);
     });
 
+    it.each(['0001-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z'])(
+      'decodes %s, a limit of the range that PostgreSQL stores',
+      (time) => {
+        const decoded = decodeCursor(encodeCursor(new Date(time), fixedId));
+        expect(decoded?.createdAt).toEqual(new Date(time));
+      },
+    );
+
     it('produces a base64url string (no +, /, or = characters)', () => {
       const cursor = encodeCursor(fixedDate, fixedId);
       expect(cursor).not.toMatch(/[+/=]/);
@@ -34,6 +42,14 @@ describe('cursor-pagination helpers', () => {
     it('returns null when the date portion is invalid', () => {
       const bad = Buffer.from('not-a-date:' + fixedId).toString('base64url');
       expect(decodeCursor(bad)).toBeNull();
+    });
+
+    it.each([
+      '0000-12-31T23:59:59.999Z',
+      '-000001-01-01T00:00:00.000Z',
+      '+010000-01-01T00:00:00.000Z',
+    ])('returns null for %s, a time that PostgreSQL cannot store', (time) => {
+      expect(decodeCursor(encodeCursor(new Date(time), fixedId))).toBeNull();
     });
 
     it('returns null when the id portion is empty after Z: separator', () => {

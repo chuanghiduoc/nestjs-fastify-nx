@@ -46,7 +46,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {
     if (!includeRevoked) where.revokedAt = null;
     if (startingAfter) where.AND = [keysetAfter(startingAfter)];
 
-    const rows = await this.prisma.readTarget().apiKey.findMany({
+    const rows = await this.prisma.writeTarget().apiKey.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,

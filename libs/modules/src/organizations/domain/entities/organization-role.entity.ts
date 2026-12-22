@@ -1,5 +1,5 @@
 import { DomainException } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
   ALL_PERMISSIONS,
   isSystemRole,
@@ -88,18 +88,15 @@ function assertWithinActorGrant(
   const held = new Set<string>(grantedToActor);
   const escalating = permissions.filter((permission) => !held.has(permission));
   if (escalating.length > 0) {
-    throw new DomainException({
-      kind: 'forbidden',
-      code: ERROR_CODES.FORBIDDEN,
-      title: I18N_KEYS.common.forbidden,
-      violations: [
-        {
-          path: 'permissions',
-          code: 'permission_exceeds_grant',
-          message: `permissions exceed the caller's own grant: ${escalating.join(', ')}`,
-        },
-      ],
-    });
+    throw new DomainException(
+      fieldProblem({
+        kind: 'forbidden',
+        code: ERROR_CODES.ORGANIZATION_ROLE_EXCEEDS_GRANT,
+        messageKey: I18N_KEYS.errors.organizations.role_exceeds_grant,
+        path: 'permissions',
+        message: `permissions exceed the caller's own grant: ${escalating.join(', ')}`,
+      }),
+    );
   }
   return permissions;
 }

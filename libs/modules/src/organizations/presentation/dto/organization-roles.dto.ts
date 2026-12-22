@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -82,6 +82,7 @@ export class OrganizationRoleResponseDto {
 export class CreateTeamDto {
   @ApiProperty({ description: 'Team name, unique within the organization.', example: 'Platform' })
   @IsString()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @MinLength(1)
   @MaxLength(100)
   name!: string;

@@ -182,16 +182,28 @@ describe('S3StorageAdapter', () => {
       expect(body.destroyed).toBe(true);
     });
 
-    it('rejects an already cancelled upload before contacting S3', async () => {
+    it('rejects an already cancelled upload with its reason before contacting S3', async () => {
       const body = Readable.from([Buffer.from('payload')]);
-      const controller = new AbortController();
-      controller.abort();
+      const reason = new Error('client left');
       const send = mockSend(adapter);
       await expect(
-        adapter.uploadStream('key', body, { size: 7, signal: controller.signal }),
-      ).rejects.toBeInstanceOf(DomainException);
+        adapter.uploadStream('key', body, { size: 7, signal: AbortSignal.abort(reason) }),
+      ).rejects.toBe(reason);
       expect(send).not.toHaveBeenCalled();
       expect(body.destroyed).toBe(true);
+    });
+
+    it('reports the reason of a cancellation during the upload, not a storage failure', async () => {
+      const controller = new AbortController();
+      const reason = new Error('client left');
+      mockSend(adapter).mockImplementation(() => {
+        controller.abort(reason);
+        return Promise.reject(new Error('Request aborted'));
+      });
+      const body = Readable.from([Buffer.from('payload')]);
+      await expect(
+        adapter.uploadStream('key', body, { size: 7, signal: controller.signal }),
+      ).rejects.toBe(reason);
     });
   });
 

@@ -14,11 +14,7 @@ import {
 } from '@nestjs-fastify-nx/infra/auth';
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
-import {
-  ListAuditLogsCursorQuery,
-  type ListAuditLogsCursorResult,
-} from '../../application/queries/list-audit-logs-cursor';
-import type { AuditLogListItemDto } from '../../application/queries/list-audit-logs-cursor';
+import { ListAuditLogsCursorQuery } from '../../application/queries/list-audit-logs-cursor';
 import { ListAuditLogsCursorFilterDto } from '../dto/list-audit-logs-cursor-filter.dto';
 import { AuditLogResponseDto } from '../dto/audit-log-response.dto';
 
@@ -44,8 +40,8 @@ export class AuditLogsController {
   async list(
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListAuditLogsCursorFilterDto,
-  ): Promise<ListResponseDto<AuditLogListItemDto>> {
-    const result: ListAuditLogsCursorResult = await this.queryBus.execute(
+  ): Promise<ListResponseDto<AuditLogResponseDto>> {
+    const result = await this.queryBus.execute(
       new ListAuditLogsCursorQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         action: filter.action,

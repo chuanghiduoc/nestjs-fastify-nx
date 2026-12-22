@@ -54,7 +54,7 @@ import { AppController } from './app.controller';
     MessagingModule,
     StorageModule,
     // `users.registered` events are emitted by a Postgres AFTER INSERT trigger
-    // on `users` (see prisma/migrations/*_add_user_registered_outbox_trigger).
+    // on `users` (see prisma/migrations/20260501000000_init).
     // The trigger writes the outbox row inside the same transaction as the
     // user insert, so signup + event are atomic. The outbox relay then
     // dispatches to in-process listeners — no application-side hook needed.

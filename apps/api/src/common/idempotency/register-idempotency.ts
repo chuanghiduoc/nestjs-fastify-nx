@@ -162,6 +162,7 @@ async function replay(
 class IdempotencyGate {
   private readonly defaultStore: IdempotencyStore;
   private readonly multipartStore: IdempotencyStore;
+  private readonly lockTtlSeconds: number;
   private readonly reportError: (message: string) => void;
 
   constructor(options: IdempotencyOptions) {
@@ -169,6 +170,7 @@ class IdempotencyGate {
     const uploadRequestTimeoutMs =
       options.uploadRequestTimeoutMs ?? positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', 900_000);
     const multipartLockSeconds = Math.ceil(uploadRequestTimeoutMs / 1000) + 30;
+    this.lockTtlSeconds = lockTtlSeconds;
     this.defaultStore = new IdempotencyStore(redis, lockTtlSeconds, ttlSeconds);
     this.multipartStore = new IdempotencyStore(
       redis,
@@ -230,6 +232,8 @@ class IdempotencyGate {
       if (status >= 200 && status < 300) await this.completeSuccess(req, ctx, reply, payload);
       else if (status < HttpStatus.INTERNAL_SERVER_ERROR) {
         await this.storeFor(req).release(ctx.storeKey, ctx.ownerToken);
+      } else {
+        await this.storeFor(req).capLockTtl(ctx.storeKey, ctx.ownerToken, this.lockTtlSeconds);
       }
     } catch (err) {
       this.reportError(`idempotency finalize failed: ${safeErrorSummary(err)}`);

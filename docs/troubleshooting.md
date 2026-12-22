@@ -474,10 +474,10 @@ and security hardening steps.
 
 ### Audit logs missing for an action
 
-`AuditLog` rows are written by `AuditLogListener`, which subscribes to
-specific events. If an action you expected to be audited is missing, check
-that the producing aggregate publishes an event registered in the listener's
-event map (see `libs/modules/src/audit-log/application/listeners/audit-log.listener.ts`).
+`AuditLog` rows are written by `AuditLogListener`, which subscribes to a full stream for
+each context, such as `users.*`. If an action you expected to be audited is missing, check
+that the producing aggregate publishes an event, and that a stream in
+`libs/modules/src/audit-log/application/listeners/audited-event-streams.ts` matches its name.
 
 ## Inspecting slow queries
 

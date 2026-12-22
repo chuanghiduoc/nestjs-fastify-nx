@@ -1,5 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createMigratedTestDatabase, type TestDatabase } from '@nestjs-fastify-nx/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createMigratedTestDatabase,
+  DatabaseCleaner,
+  type TestDatabase,
+} from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { generateId } from '@nestjs-fastify-nx/shared';
 import { PrismaInvitationRepository } from './prisma-invitation.repository';
@@ -22,6 +26,46 @@ describe('PrismaInvitationRepository (integration)', () => {
   afterAll(async () => {
     await prisma?.onApplicationShutdown();
     await database?.drop();
+  });
+
+  beforeEach(async () => {
+    await new DatabaseCleaner(prisma.db).truncateAll();
+  });
+
+  it('lists invitations from the primary, not from a replica that is behind', async () => {
+    const staleReplica = await createMigratedTestDatabase();
+    vi.stubEnv('DATABASE_REPLICA_URL', staleReplica.url);
+    const routed = new PrismaService();
+    try {
+      await routed.onModuleInit();
+      const organizationId = generateId();
+      const inviterId = generateId();
+      await prisma.db.user.create({
+        data: { id: inviterId, name: 'Inviter', email: 'inviter@replica.local' },
+      });
+      await prisma.db.organization.create({
+        data: { id: organizationId, name: 'Replica', slug: 'replica' },
+      });
+      const { id } = await prisma.db.invitation.create({
+        data: {
+          organizationId,
+          inviterId,
+          email: 'guest@replica.local',
+          expiresAt: new Date(Date.now() + MINUTE_MS),
+        },
+      });
+
+      const page = await new PrismaInvitationRepository(routed).findAllCursor({
+        organizationId,
+        limit: 10,
+      });
+
+      expect(page.items.map((invitation) => invitation.id)).toEqual([id]);
+    } finally {
+      vi.unstubAllEnvs();
+      await routed.onApplicationShutdown();
+      await staleReplica.drop();
+    }
   });
 
   it('deletes expired invitations of every status past the retention window', async () => {

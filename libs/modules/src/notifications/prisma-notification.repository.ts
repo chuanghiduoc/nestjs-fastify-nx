@@ -66,7 +66,7 @@ export class PrismaNotificationRepository implements NotificationRepositoryPort 
   async countUnread(organizationId: string, userId: string): Promise<number> {
     return this.prisma.runTenantScoped(
       (client) => client.notification.count({ where: { organizationId, userId, readAt: null } }),
-      { readOnly: true },
+      { readOnly: false },
     );
   }
 

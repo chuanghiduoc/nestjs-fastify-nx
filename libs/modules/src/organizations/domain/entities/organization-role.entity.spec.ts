@@ -129,7 +129,7 @@ describe('OrganizationRole', () => {
     );
 
     expect(err).toBeInstanceOf(DomainException);
-    expect(err).toMatchObject({ kind: 'forbidden' });
+    expect(err).toMatchObject({ kind: 'forbidden', code: 'organization_role_exceeds_grant' });
   });
 
   it('accepts a permission set the actor fully holds', () => {
@@ -155,7 +155,7 @@ describe('OrganizationRole', () => {
       role.withPermissions([PERMISSIONS.ORGANIZATION_DELETE], [PERMISSIONS.AUDIT_LOG_READ]),
     );
 
-    expect(err).toMatchObject({ kind: 'forbidden' });
+    expect(err).toMatchObject({ kind: 'forbidden', code: 'organization_role_exceeds_grant' });
     expect(role.permissions).toEqual([PERMISSIONS.AUDIT_LOG_READ]);
   });
 });

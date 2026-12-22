@@ -118,8 +118,7 @@ export async function buildSwaggerDocument(app: INestApplication): Promise<OpenA
   const document = SwaggerModule.createDocument(app, buildDocumentConfig(), {
     operationIdFactory,
     // Only models referenced by $ref that Nest can't auto-discover: the problem-details shapes and
-    // the generic list envelope (composed via allOf in ApiPaginatedResponse). The offset PaginationDto
-    // is a query DTO (inlined per-endpoint), so registering it here would only emit a dead schema.
+    // the generic list envelope (composed via allOf in ApiPaginatedResponse).
     extraModels: [
       ProblemDetailsDto,
       ValidationProblemDetailsDto,

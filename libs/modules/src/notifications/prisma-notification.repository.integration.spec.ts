@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
@@ -6,6 +6,7 @@ import {
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { generateId } from '@nestjs-fastify-nx/shared';
 import { Notification } from './notification.entity';
 import { PrismaNotificationRepository } from './prisma-notification.repository';
 
@@ -70,6 +71,27 @@ describe('PrismaNotificationRepository (integration)', () => {
     await repository.create(entity);
 
     expect(await prisma.db.notification.count({ where: { organizationId: ORG_ID } })).toBe(1);
+  });
+
+  it('counts unread notifications on the primary, not on a replica that is behind', async () => {
+    const staleReplica = await createMigratedTestDatabase();
+    vi.stubEnv('DATABASE_REPLICA_URL', staleReplica.url);
+    const routed = new PrismaService();
+    try {
+      await routed.onModuleInit();
+      await repository.create(notification(generateId(), USER_ID));
+
+      const unread = await systemScoped(
+        routed,
+        new PrismaNotificationRepository(routed),
+      ).countUnread(ORG_ID, USER_ID);
+
+      expect(unread).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+      await routed.onApplicationShutdown();
+      await staleReplica.drop();
+    }
   });
 
   it('treats a recipient deleted before delivery as a no-op', async () => {

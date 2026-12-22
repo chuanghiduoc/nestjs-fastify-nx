@@ -1,15 +1,13 @@
 import { z } from 'zod';
 import type { ValidationErrorItemDto } from '@nestjs-fastify-nx/contracts';
+import { EARLIEST_STORABLE_TIME, LATEST_STORABLE_TIME } from '@nestjs-fastify-nx/shared';
 import { RULES, findSchemaErrors } from './auth-input-errors';
-
-const EARLIEST_TIME = new Date('0001-01-01T00:00:00.000Z');
-const LATEST_TIME = new Date('9999-12-31T23:59:59.999Z');
 
 const id = z.guid(RULES.isUuid);
 const storableTime = z.coerce
   .date<string>(RULES.isDate)
-  .min(EARLIEST_TIME, RULES.isDate)
-  .max(LATEST_TIME, RULES.isDate);
+  .min(EARLIEST_STORABLE_TIME, RULES.isDate)
+  .max(LATEST_STORABLE_TIME, RULES.isDate);
 const FIELD_VALUES = {
   id,
   userId: id,

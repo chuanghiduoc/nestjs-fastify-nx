@@ -53,6 +53,7 @@ export {
   type CursorPageSlice,
   type DecodedCursor,
 } from './lib/cursor-pagination';
+export { EARLIEST_STORABLE_TIME, LATEST_STORABLE_TIME } from './lib/storable-time';
 export { injectDatabasePassword } from './lib/db-password-file';
 export { withTimeout } from './lib/with-timeout';
 export { runBatchedPurge, type BatchedPurge, type PurgeLogger } from './lib/batched-purge';

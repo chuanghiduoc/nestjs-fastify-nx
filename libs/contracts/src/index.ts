@@ -1,12 +1,11 @@
 // contracts public API — integration event schemas, cross-module DTOs
 // Integration event types will be added here as modules need to communicate
 // across boundaries. Domain event base lives in @nestjs-fastify-nx/core.
-export { PaginationDto } from './lib/dto/pagination.dto';
 export { QueryBoolean } from './lib/dto/query-boolean';
+export { IsStorableTime } from './lib/dto/is-storable-time';
 export {
   ListResponseDto,
   CursorPaginationDto,
-  toListResponse,
   toCursorListResponse,
   toUnpaginatedListResponse,
 } from './lib/dto/list-response.dto';

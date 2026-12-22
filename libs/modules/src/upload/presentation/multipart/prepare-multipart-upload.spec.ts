@@ -232,6 +232,46 @@ describe('prepareMultipartUploads', () => {
     }
   });
 
+  it('reports a client that disconnects during the upload as a client error', async () => {
+    const entered = deferred();
+    const server = await app(entered.resolve);
+    const answered = new Promise<number>((resolve) => {
+      server.addHook('onSend', async (_request, reply) => resolve(reply.statusCode));
+    });
+    try {
+      const upload = await holdUpload(server, 'alice', payload('sample', [PNG]));
+      await entered.promise;
+      upload.cancel();
+      expect(await answered).toBe(400);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('cancels the storage stage with a client error when the client disconnects', async () => {
+    const received = deferred();
+    const server = Fastify();
+    await server.register(multipart);
+    const reason = new Promise<unknown>((resolve) => {
+      server.post('/', async (request, reply) => {
+        const [file] = await prepareMultipartUploads(request, reply);
+        file.signal.addEventListener('abort', () => resolve(file.signal.reason));
+        received.resolve();
+        await reason;
+      });
+    });
+    try {
+      const body = payload('sample', [PNG]);
+      const upload = await holdUpload(server, 'alice', body);
+      void upload.finish().catch(() => undefined);
+      await received.promise;
+      upload.cancel();
+      expect(await reason).toMatchObject({ status: 400 });
+    } finally {
+      await server.close();
+    }
+  });
+
   it('holds no slot for a client that disconnected before the handler ran', async () => {
     vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS', '1');
     vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER', '1');

@@ -10,7 +10,9 @@
     "object_not_found": "No object stored at that key",
     "size_out_of_range": "Object size is outside the allowed range (1..{max} bytes)",
     "magic_bytes_mismatch": "Magic bytes do not match the declared Content-Type",
-    "magic_bytes_unknown": "Object has no recognized binary signature"
+    "magic_bytes_unknown": "Object has no recognized binary signature",
+    "in_progress": "Upload confirmation is still in progress. Retry shortly.",
+    "source_changed": "The uploaded object changed during confirmation. Request a new upload."
   },
   "users": {
     "not_found": "User not found"
@@ -48,7 +50,12 @@
     "team_name_taken": "A team with this name already exists in the organization",
     "team_changed_concurrently": "The team changed while this request was applying an update. Read it again, then retry.",
     "invitation_not_found": "Invitation not found",
-    "invitation_not_pending": "Only a pending invitation can be canceled"
+    "invitation_not_pending": "Only a pending invitation can be canceled",
+    "role_exceeds_grant": "The role includes a permission that you do not hold",
+    "member_role_not_defined": "A role in this membership is no longer defined in the organization",
+    "owner_required": "Transfer ownership of every organization that still has other members before deleting this account",
+    "invalid_team_name": "Team name must be between 1 and 100 characters",
+    "invitation_single_team_only": "An invitation accepts one team"
   },
   "api_keys": {
     "not_found": "API key not found",
@@ -72,7 +79,8 @@
   "terms": {
     "not_found": "Term not found",
     "not_published": "That term version is not published",
-    "version_taken": "This version already exists for this term type"
+    "version_taken": "This version already exists for this term type",
+    "invalid_version": "Version must be 1-50 letters, digits, dot, hyphen or underscore, starting with a letter or digit"
   },
   "sessions": {
     "not_found": "Session not found"

@@ -10,7 +10,9 @@
     "object_not_found": "Không tìm thấy đối tượng tại key này",
     "size_out_of_range": "Kích thước nằm ngoài khoảng cho phép (1..{max} bytes)",
     "magic_bytes_mismatch": "Magic bytes không khớp với Content-Type khai báo",
-    "magic_bytes_unknown": "Đối tượng không có chữ ký nhị phân được nhận diện"
+    "magic_bytes_unknown": "Đối tượng không có chữ ký nhị phân được nhận diện",
+    "in_progress": "Tệp vẫn đang được xác nhận. Hãy thử lại sau giây lát.",
+    "source_changed": "Tệp đã tải lên bị thay đổi trong lúc xác nhận. Hãy yêu cầu một lượt tải lên mới."
   },
   "users": {
     "not_found": "Không tìm thấy người dùng"
@@ -48,7 +50,12 @@
     "team_name_taken": "Tổ chức đã có nhóm trùng tên này",
     "team_changed_concurrently": "Nhóm đã bị thay đổi trong lúc yêu cầu này đang cập nhật. Hãy tải lại rồi thử lại.",
     "invitation_not_found": "Không tìm thấy lời mời",
-    "invitation_not_pending": "Chỉ có thể huỷ lời mời đang ở trạng thái chờ"
+    "invitation_not_pending": "Chỉ có thể huỷ lời mời đang ở trạng thái chờ",
+    "role_exceeds_grant": "Vai trò có quyền mà bạn không nắm giữ",
+    "member_role_not_defined": "Thành viên này có vai trò không còn được định nghĩa trong tổ chức",
+    "owner_required": "Hãy chuyển quyền sở hữu mọi tổ chức còn thành viên khác trước khi xoá tài khoản này",
+    "invalid_team_name": "Tên nhóm phải có từ 1 đến 100 ký tự",
+    "invitation_single_team_only": "Mỗi lời mời chỉ nhận một nhóm"
   },
   "api_keys": {
     "not_found": "Không tìm thấy API key",
@@ -72,7 +79,8 @@
   "terms": {
     "not_found": "Không tìm thấy điều khoản",
     "not_published": "Phiên bản điều khoản này chưa được công bố",
-    "version_taken": "Phiên bản này đã tồn tại cho loại điều khoản đó"
+    "version_taken": "Phiên bản này đã tồn tại cho loại điều khoản đó",
+    "invalid_version": "Phiên bản phải gồm 1-50 ký tự chữ, số, dấu chấm, gạch ngang hoặc gạch dưới, bắt đầu bằng chữ hoặc số"
   },
   "sessions": {
     "not_found": "Không tìm thấy phiên đăng nhập"

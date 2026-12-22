@@ -238,6 +238,7 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnApplicatio
       );
       return { key, bucket, size: options.size };
     } catch (err) {
+      options.signal?.throwIfAborted();
       throw this.failure(FAILURES.upload, { key }, err);
     } finally {
       body.destroy();

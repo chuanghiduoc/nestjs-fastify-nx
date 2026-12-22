@@ -497,8 +497,8 @@ reserved for true jump-to-page UX and documented on the controller that uses it.
 
 Pagination conventions:
 
-- **Page-based** (`PaginationDto`): query `page` + `pageSize`; response carries
-  matching `page` + `pageSize` + `totalCount`.
+- **Page-based**: query `page` + `pageSize`; response carries matching `page` + `pageSize` +
+  `totalCount`. No endpoint uses it, so `libs/contracts` has no request DTO for it.
 - **Cursor-based** (`CursorPaginationDto`, preferred for high-volume endpoints):
   query `limit` + `startingAfter` (forward-only); response carries `hasMore`
   and omits `page` / `pageSize` / `totalCount`.
@@ -670,18 +670,29 @@ flowchart TD
 | Outbox relay (`OutboxRelayService`)         | The claim transaction (`FOR UPDATE SKIP LOCKED`) and the mark-processed write must see the latest rows.                                                                                                 |
 | Command handlers (`prisma.transaction(fn)`) | Aggregate write + outbox row must commit atomically on the primary.                                                                                                                                     |
 | `PrismaUserRepository.findById`             | Serves `/users/me` immediately after sign-up — routing to a replica would surface a 404 on any non-zero replication lag. Point-lookup cost on primary is negligible vs. the read-your-writes guarantee. |
+| `PrismaSessionRepository.findAllCursor`     | A caller who revoked a session must not see it again as live.                                                                                                                                           |
+| `PrismaApiKeyRepository.findAllCursor`      | A revoked key must not show as live.                                                                                                                                                                    |
+| `PrismaInvitationRepository.findAllCursor`  | A canceled invitation must not show as pending.                                                                                                                                                         |
+| `PrismaNotificationRepository.countUnread`  | The badge must not count a notification that the caller marked as read.                                                                                                                                 |
 
 ### What uses `dbRead` (replica, falls back to primary)
 
-| Consumer                               | Notes                                          |
-| -------------------------------------- | ---------------------------------------------- |
-| `PrismaMemberRepository.findAllCursor` | Member list — stale by a few ms is acceptable. |
+| Consumer                                         | Notes                                                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `PrismaMemberRepository.findAllCursor`           | Member list. A result that is some milliseconds old is acceptable.                               |
+| `PrismaOrganizationRoleRepository.findAllCursor` | Role list.                                                                                       |
+| `PrismaTeamRepository.findAllCursor`             | Team list.                                                                                       |
+| `PrismaFeatureFlagRepository.findAllCursor`      | Flag list. `GET /feature-flags/evaluate` reads the primary.                                      |
+| `PrismaAuditLogRepository.findAllCursor`         | Audit list.                                                                                      |
+| `PrismaNotificationRepository.findAllCursor`     | Notification list. The unread count reads the primary.                                           |
+| `PrismaTermRepository`                           | Published terms, the latest version, and the acceptances of the caller. Drafts read the primary. |
 
 ### Read-your-writes pattern
 
 Single-row PK/UK lookups (`findById`) stay on the primary so a
 caller reading immediately after a write on the same request always observes
-the latest row. List/aggregate queries (`findAllCursor`) ride the replica. When
+the latest row. List/aggregate queries (`findAllCursor`) ride the replica, unless they
+show the result of a revocation (see the table of the primary). When
 introducing a new finder, ask "could a request write then read this row in the
 same handler?" — if yes, use `writeTarget()`; if no, `readTarget()`.
 

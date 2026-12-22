@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -95,6 +95,35 @@ describe('PrismaApiKeyRepository (integration)', () => {
     expect(row.prefix).toBe(entity.prefix);
     expect(row.scopes).toEqual([PERMISSIONS.FEATURE_FLAG_READ]);
     expect(JSON.stringify(row)).not.toContain(raw);
+  });
+
+  it('lists keys from the primary, not from a replica that is behind', async () => {
+    const staleReplica = await createMigratedTestDatabase();
+    vi.stubEnv('DATABASE_REPLICA_URL', staleReplica.url);
+    const routed = new PrismaService();
+    try {
+      await routed.onModuleInit();
+      const { entity } = ApiKey.issue({
+        organizationId: ORG_A,
+        name: 'CI bot',
+        scopes: [PERMISSIONS.FEATURE_FLAG_READ],
+        createdById: USER_ID,
+        grantedToIssuer: [PERMISSIONS.FEATURE_FLAG_READ],
+      });
+      await repository.create(entity);
+
+      const page = await new PrismaApiKeyRepository(routed).findAllCursor({
+        organizationId: ORG_A,
+        limit: 10,
+        includeRevoked: false,
+      });
+
+      expect(page.items.map(({ id }) => id)).toEqual([entity.id]);
+    } finally {
+      vi.unstubAllEnvs();
+      await routed.onApplicationShutdown();
+      await staleReplica.drop();
+    }
   });
 
   describe('issuance while the issuer leaves', () => {
