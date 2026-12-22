@@ -31,19 +31,19 @@ const fail = (msg: string, err: unknown): never => {
   process.exit(1);
 };
 
+function stderrText(err: unknown): string | undefined {
+  const stderr = (err as { stderr?: unknown }).stderr;
+  if (typeof stderr === 'string') return stderr;
+  return stderr instanceof Buffer ? stderr.toString('utf8') : undefined;
+}
+
 function run(command: string, label: string): void {
   log(`▶ ${label}`);
   try {
     const stdout = execSync(command, { stdio: ['inherit', 'pipe', 'pipe'] });
     if (stdout.length > 0) process.stdout.write(stdout);
   } catch (err) {
-    const stderr = (err as { stderr?: unknown }).stderr;
-    const text =
-      stderr instanceof Buffer && stderr.length > 0
-        ? stderr.toString('utf8')
-        : typeof stderr === 'string'
-          ? stderr
-          : undefined;
+    const text = stderrText(err);
     if (text) {
       process.stderr.write(text);
       throw new Error(`${(err as Error).message}\n${text}`, { cause: err });
@@ -74,13 +74,21 @@ async function bootstrap(): Promise<void> {
 
   try {
     await runWithRetry(
-      'node_modules/.bin/prisma migrate deploy',
-      'prisma migrate deploy',
-      boundedIntEnv('MIGRATION_MAX_ATTEMPTS', 10, 1, 100),
-      boundedIntEnv('MIGRATION_RETRY_DELAY_MS', 1_500, 100, 60_000),
-      run,
-      log,
-      isRetryableDeployError,
+      {
+        command: 'node_modules/.bin/prisma migrate deploy',
+        label: 'prisma migrate deploy',
+        run,
+        log,
+      },
+      {
+        attempts: boundedIntEnv('MIGRATION_MAX_ATTEMPTS', { fallback: 10, min: 1, max: 100 }),
+        delayMs: boundedIntEnv('MIGRATION_RETRY_DELAY_MS', {
+          fallback: 1_500,
+          min: 100,
+          max: 60_000,
+        }),
+        isRetryable: isRetryableDeployError,
+      },
     );
   } catch (err) {
     fail('prisma migrate deploy failed after retries', err);

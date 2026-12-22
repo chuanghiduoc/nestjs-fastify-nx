@@ -74,6 +74,7 @@ export {
 } from './lib/cursor-pagination';
 export { injectDatabasePassword } from './lib/db-password-file';
 export { withTimeout } from './lib/with-timeout';
+export { runBatchedPurge, type BatchedPurge, type PurgeLogger } from './lib/batched-purge';
 export { STORED_FILE_STATUS, type StoredFileStatus } from './lib/stored-file-status';
 export {
   PLATFORM_ROLES,
@@ -92,6 +93,7 @@ export {
   isSystemRole,
   resourceTypeOf,
   groupPermissionsByResource,
+  parseMemberRoles,
   parsePermissionStatements,
   serializePermissionStatements,
   type ParsedPermissionStatements,

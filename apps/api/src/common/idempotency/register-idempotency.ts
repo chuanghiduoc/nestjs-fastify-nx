@@ -7,9 +7,14 @@ import { prepareMultipartUploads } from '@nestjs-fastify-nx/modules/upload';
 import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import type { AuthenticatedSession, AuthenticatedApiKey } from '@nestjs-fastify-nx/infra/auth';
-import { sendProblem } from '../filters/problem-details.helper';
+import { sendProblem, type SendProblemArgs } from '../filters/problem-details.helper';
 import { ensureRequestIds } from '../logging/request-id';
-import { IdempotencyStore, type AcquireResult } from './idempotency-store';
+import {
+  IdempotencyStore,
+  type AcquireResult,
+  type CompletedIdempotencyRecord,
+  type IdempotencyRecord,
+} from './idempotency-store';
 
 export interface IdempotencyOptions {
   readonly redis: Redis;
@@ -56,13 +61,18 @@ function isSecretBearing(req: FastifyRequest): boolean {
   return SECRET_BEARING_REQUESTS.has(`${req.method} ${req.routeOptions.url}`);
 }
 
+function compareByKey([left]: [string, unknown], [right]: [string, unknown]): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value === null || typeof value !== 'object') return value;
 
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .sort(compareByKey)
       .map(([key, entry]) => [key, canonicalize(entry)]),
   );
 }
@@ -109,34 +119,72 @@ function shouldHandle(req: FastifyRequest): boolean {
   );
 }
 
-// Adds the idempotency hooks directly to the root Fastify instance (NOT via register(), whose
-// encapsulation would scope the hooks away from Nest's root-registered routes). Register this
-// BEFORE @fastify/compress so the onSend hook stores the uncompressed JSON body.
-// Install the returned interceptor globally on Nest; it owns acquisition/replay after guards.
-export function registerIdempotency(
-  fastify: FastifyInstance,
-  options: IdempotencyOptions,
-): NestInterceptor {
-  const defaultStore = new IdempotencyStore(
-    options.redis,
-    options.lockTtlSeconds,
-    options.ttlSeconds,
-  );
-  const uploadRequestTimeoutMs =
-    options.uploadRequestTimeoutMs ?? positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', 900_000);
-  const multipartStore = new IdempotencyStore(
-    options.redis,
-    Math.max(options.lockTtlSeconds, Math.ceil(uploadRequestTimeoutMs / 1000) + 30),
-    options.ttlSeconds,
-  );
-  const reportError = options.onError ?? ((): void => undefined);
+function refusalOf(record: IdempotencyRecord, fingerprint: string): SendProblemArgs | undefined {
+  if (record.state === 'pending') {
+    return {
+      status: HttpStatus.CONFLICT,
+      code: ERROR_CODES.IDEMPOTENCY_KEY_CONFLICT,
+      detail: 'A request with this Idempotency-Key is still being processed. Retry shortly.',
+    };
+  }
+  if (record.fingerprint !== fingerprint) {
+    return {
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+      code: ERROR_CODES.IDEMPOTENCY_KEY_MISMATCH,
+      detail: 'This Idempotency-Key was already used with a different request payload.',
+    };
+  }
+  if (record.withheld) {
+    return {
+      status: HttpStatus.CONFLICT,
+      code: ERROR_CODES.IDEMPOTENCY_KEY_CONSUMED,
+      detail:
+        'The request with this Idempotency-Key succeeded. Its response holds a secret that is shown only once.',
+    };
+  }
+  return undefined;
+}
 
-  const acquire = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+async function replay(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  record: Pick<CompletedIdempotencyRecord, 'status' | 'contentType' | 'body'>,
+): Promise<void> {
+  // Replay only after all Nest guards have accepted this request.
+  const { requestId, correlationId } = ensureRequestIds(req.raw, req.headers);
+  await reply
+    .status(record.status ?? 200)
+    .header('content-type', record.contentType ?? 'application/json')
+    .header(REPLAYED_HEADER, 'true')
+    .header('x-request-id', requestId)
+    .header('x-correlation-id', correlationId)
+    .send(record.body);
+}
+
+class IdempotencyGate {
+  private readonly defaultStore: IdempotencyStore;
+  private readonly multipartStore: IdempotencyStore;
+  private readonly reportError: (message: string) => void;
+
+  constructor(options: IdempotencyOptions) {
+    const { redis, lockTtlSeconds, ttlSeconds } = options;
+    const uploadRequestTimeoutMs =
+      options.uploadRequestTimeoutMs ?? positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', 900_000);
+    const multipartLockSeconds = Math.ceil(uploadRequestTimeoutMs / 1000) + 30;
+    this.defaultStore = new IdempotencyStore(redis, lockTtlSeconds, ttlSeconds);
+    this.multipartStore = new IdempotencyStore(
+      redis,
+      Math.max(lockTtlSeconds, multipartLockSeconds),
+      ttlSeconds,
+    );
+    this.reportError = options.onError ?? ((): void => undefined);
+  }
+
+  async acquire(req: RequestWithIdempotency, reply: FastifyReply): Promise<void> {
     if (!shouldHandle(req)) return;
     const principal = extractPrincipal(req);
     if (!principal) return;
 
-    const store = req.isMultipart?.() ? multipartStore : defaultStore;
     const key = req.headers[IDEMPOTENCY_HEADER] as string;
     if (key.length === 0 || key.length > MAX_KEY_LENGTH) {
       await sendProblem(req, reply, {
@@ -149,116 +197,144 @@ export function registerIdempotency(
 
     const storeKey = `idem:${sha256(JSON.stringify([principal, key]))}`;
     const fingerprint = await buildFingerprint(req, reply);
-
-    let result: AcquireResult;
-    try {
-      result = await store.acquire(storeKey, fingerprint);
-    } catch (err) {
-      // Fail-open: a Redis outage must not take down writes. Duplicate protection lapses for the
-      // outage window only — mirrors the throttler's fail-open posture.
-      reportError(`idempotency acquire failed: ${(err as Error).message}`);
-      return;
-    }
-
+    const result = await this.tryAcquire(req, storeKey, fingerprint);
+    if (!result) return;
     if (result.acquired) {
-      const ownerToken = result.ownerToken;
-      (req as RequestWithIdempotency).idempotency = {
-        storeKey,
-        fingerprint,
-        ownerToken,
-        secretBearing: isSecretBearing(req),
-        completeLate: async (status, value, contentType) => {
-          if (status < 200 || status >= 300) return;
-          // Same capture contract as the onSend hook (replayableBody): undefined => non-capturable
-          // (Buffer/stream) — leave the record pending until TTL rather than store a wrong body.
-          const body = serializeReplayBody(value);
-          if (body === undefined) return;
-          const response = { status, contentType: contentType ?? 'application/json', body };
-          try {
-            await store.complete(storeKey, ownerToken, {
-              fingerprint,
-              ...(isSecretBearing(req) ? WITHHELD_RESPONSE : response),
-            });
-          } catch (err) {
-            try {
-              reportError(`idempotency late-complete failed: ${(err as Error).message}`);
-            } catch {
-              // Never let the error reporter's own failure escape completeLate (interceptor voids it).
-            }
-          }
-        },
-      };
+      const { ownerToken } = result;
+      req.idempotency = this.createContext(req, { storeKey, fingerprint, ownerToken });
       return;
     }
 
-    const record = result.record;
-    if (record.state === 'pending') {
-      await sendProblem(req, reply, {
-        status: HttpStatus.CONFLICT,
-        code: ERROR_CODES.IDEMPOTENCY_KEY_CONFLICT,
-        detail: 'A request with this Idempotency-Key is still being processed. Retry shortly.',
-      });
-      return;
-    }
+    const refusal = refusalOf(result.record, fingerprint);
+    if (refusal) await sendProblem(req, reply, refusal);
+    else await replay(req, reply, result.record as CompletedIdempotencyRecord);
+  }
 
-    if (record.fingerprint !== fingerprint) {
-      await sendProblem(req, reply, {
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-        code: ERROR_CODES.IDEMPOTENCY_KEY_MISMATCH,
-        detail: 'This Idempotency-Key was already used with a different request payload.',
-      });
-      return;
-    }
-
-    if (record.withheld) {
-      await sendProblem(req, reply, {
-        status: HttpStatus.CONFLICT,
-        code: ERROR_CODES.IDEMPOTENCY_KEY_CONSUMED,
-        detail:
-          'The request with this Idempotency-Key succeeded. Its response holds a secret that is shown only once.',
-      });
-      return;
-    }
-
-    // Replay only after all Nest guards have accepted this request.
-    const { requestId, correlationId } = ensureRequestIds(req.raw, req.headers);
-    await reply
-      .status(record.status ?? 200)
-      .header('content-type', record.contentType ?? 'application/json')
-      .header(REPLAYED_HEADER, 'true')
-      .header('x-request-id', requestId)
-      .header('x-correlation-id', correlationId)
-      .send(record.body);
-  };
-
-  fastify.addHook('onSend', async (req, reply, payload) => {
-    const ctx = (req as RequestWithIdempotency).idempotency;
-    if (!ctx) return payload;
-
+  async finalize(
+    req: RequestWithIdempotency,
+    reply: FastifyReply,
+    payload: unknown,
+  ): Promise<void> {
+    const ctx = req.idempotency;
+    if (!ctx) return;
+    const status = reply.statusCode;
     try {
-      await finalizeIdempotentResponse(
-        req.isMultipart?.() ? multipartStore : defaultStore,
-        ctx,
-        reply,
-        payload,
-        reportError,
-      );
+      if (status >= 200 && status < 300) await this.completeSuccess(req, ctx, reply, payload);
+      else if (status < HttpStatus.INTERNAL_SERVER_ERROR) {
+        await this.storeFor(req).release(ctx.storeKey, ctx.ownerToken);
+      }
     } catch (err) {
-      reportError(`idempotency finalize failed: ${(err as Error).message}`);
+      this.reportError(`idempotency finalize failed: ${(err as Error).message}`);
     }
+  }
 
-    return payload;
-  });
-
-  const abandonUndispatched = async (req: RequestWithIdempotency): Promise<void> => {
+  async abandonUndispatched(req: RequestWithIdempotency): Promise<void> {
     const ctx = req.idempotency;
     if (!ctx) return;
     req.idempotency = undefined;
-    const store = req.isMultipart?.() ? multipartStore : defaultStore;
-    await store.release(ctx.storeKey, ctx.ownerToken).catch((err: unknown) => {
-      reportError(`idempotency release failed: ${(err as Error).message}`);
+    try {
+      await this.storeFor(req).release(ctx.storeKey, ctx.ownerToken);
+    } catch (err) {
+      this.reportError(`idempotency release failed: ${(err as Error).message}`);
+    }
+  }
+
+  private storeFor(req: FastifyRequest): IdempotencyStore {
+    return req.isMultipart?.() ? this.multipartStore : this.defaultStore;
+  }
+
+  private async tryAcquire(
+    req: FastifyRequest,
+    storeKey: string,
+    fingerprint: string,
+  ): Promise<AcquireResult | undefined> {
+    try {
+      return await this.storeFor(req).acquire(storeKey, fingerprint);
+    } catch (err) {
+      // Fail-open: a Redis outage must not take down writes. Duplicate protection lapses for the
+      // outage window only — mirrors the throttler's fail-open posture.
+      this.reportError(`idempotency acquire failed: ${(err as Error).message}`);
+      return undefined;
+    }
+  }
+
+  private createContext(
+    req: FastifyRequest,
+    lock: Pick<IdempotencyContext, 'storeKey' | 'fingerprint' | 'ownerToken'>,
+  ): IdempotencyContext {
+    const store = this.storeFor(req);
+    const secretBearing = isSecretBearing(req);
+    return {
+      ...lock,
+      secretBearing,
+      completeLate: async (status, value, contentType) => {
+        if (status < 200 || status >= 300) return;
+        // Same capture contract as the onSend hook (replayableBody): undefined => non-capturable
+        // (Buffer/stream) — leave the record pending until TTL rather than store a wrong body.
+        const body = serializeReplayBody(value);
+        if (body === undefined) return;
+        const response = { status, contentType: contentType ?? 'application/json', body };
+        try {
+          await store.complete(lock.storeKey, lock.ownerToken, {
+            fingerprint: lock.fingerprint,
+            ...(secretBearing ? WITHHELD_RESPONSE : response),
+          });
+        } catch (err) {
+          this.reportLateFailure(err);
+        }
+      },
+    };
+  }
+
+  private reportLateFailure(err: unknown): void {
+    try {
+      this.reportError(`idempotency late-complete failed: ${(err as Error).message}`);
+    } catch {
+      // Never let the error reporter's own failure escape completeLate (interceptor voids it).
+    }
+  }
+
+  private async completeSuccess(
+    req: FastifyRequest,
+    ctx: IdempotencyContext,
+    reply: FastifyReply,
+    payload: unknown,
+  ): Promise<void> {
+    const status = reply.statusCode;
+    const body = replayableBody(payload);
+    if (body === undefined) {
+      // Streams/Buffers can't be captured for byte-exact replay without consuming them. Leave
+      // the record pending so a duplicate gets 409 rather than re-executing the mutation.
+      this.reportError(
+        `idempotency cannot replay a non-text ${status} body; leaving key pending until TTL`,
+      );
+      return;
+    }
+    const contentType = String(reply.getHeader('content-type') ?? 'application/json');
+    const completed = await this.storeFor(req).complete(ctx.storeKey, ctx.ownerToken, {
+      fingerprint: ctx.fingerprint,
+      ...(ctx.secretBearing ? WITHHELD_RESPONSE : { status, contentType, body }),
     });
-  };
+    if (!completed) {
+      this.reportError('idempotency completion skipped because request no longer owns the lock');
+    }
+  }
+}
+
+// Adds the idempotency hooks directly to the root Fastify instance (NOT via register(), whose
+// encapsulation would scope the hooks away from Nest's root-registered routes). Register this
+// BEFORE @fastify/compress so the onSend hook stores the uncompressed JSON body.
+// Install the returned interceptor globally on Nest; it owns acquisition/replay after guards.
+export function registerIdempotency(
+  fastify: FastifyInstance,
+  options: IdempotencyOptions,
+): NestInterceptor {
+  const gate = new IdempotencyGate(options);
+
+  fastify.addHook('onSend', async (req, reply, payload) => {
+    await gate.finalize(req, reply, payload);
+    return payload;
+  });
 
   return {
     async intercept(context, next) {
@@ -266,58 +342,12 @@ export function registerIdempotency(
       const http = context.switchToHttp();
       const reply = http.getResponse<FastifyReply>();
       const request = http.getRequest<RequestWithIdempotency>();
-      await acquire(request, reply);
+      await gate.acquire(request, reply);
       if (!reply.sent) return next.handle();
-      await abandonUndispatched(request);
+      await gate.abandonUndispatched(request);
       return of(undefined);
     },
   };
-}
-
-async function finalizeIdempotentResponse(
-  store: IdempotencyStore,
-  ctx: IdempotencyContext,
-  reply: FastifyReply,
-  payload: unknown,
-  reportError: (message: string) => void,
-): Promise<void> {
-  const status = reply.statusCode;
-  const isSuccess = status >= 200 && status < 300;
-  if (isSuccess) {
-    await completeSuccessRecord(store, ctx, reply, payload, status, reportError);
-    return;
-  }
-  if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
-    return;
-  }
-  await store.release(ctx.storeKey, ctx.ownerToken);
-}
-
-async function completeSuccessRecord(
-  store: IdempotencyStore,
-  ctx: IdempotencyContext,
-  reply: FastifyReply,
-  payload: unknown,
-  status: number,
-  reportError: (message: string) => void,
-): Promise<void> {
-  const body = replayableBody(payload);
-  if (body === undefined) {
-    // Streams/Buffers can't be captured for byte-exact replay without consuming them. Leave
-    // the record pending so a duplicate gets 409 rather than re-executing the mutation.
-    reportError(
-      `idempotency cannot replay a non-text ${status} body; leaving key pending until TTL`,
-    );
-    return;
-  }
-  const contentType = String(reply.getHeader('content-type') ?? 'application/json');
-  const completed = await store.complete(ctx.storeKey, ctx.ownerToken, {
-    fingerprint: ctx.fingerprint,
-    ...(ctx.secretBearing ? WITHHELD_RESPONSE : { status, contentType, body }),
-  });
-  if (!completed) {
-    reportError('idempotency completion skipped because request no longer owns the lock');
-  }
 }
 
 // An empty body (204 and friends) replays as an empty string. Anything not already text is not

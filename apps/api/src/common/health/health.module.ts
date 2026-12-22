@@ -4,6 +4,7 @@ import { TerminusModule } from '@nestjs/terminus';
 import { PrismaReplicationLagHealthIndicator } from '@nestjs-fastify-nx/infra/database';
 import { MetricsIpAllowGuard } from '../metrics/metrics-ip-allow.guard';
 import { HealthController } from './health.controller';
+import { CoreHealthProbes, DeepHealthProbes } from './health-probes';
 import { PrismaHealthIndicator } from './prisma-health.indicator';
 import { RedisCacheHealthIndicator, RedisQueueHealthIndicator } from './redis.health';
 import { BullMqHealthIndicator } from './bullmq-health.indicator';
@@ -13,6 +14,8 @@ import { PgBouncerHealthIndicator } from './pgbouncer-health.indicator';
   imports: [TerminusModule, ConfigModule],
   controllers: [HealthController],
   providers: [
+    CoreHealthProbes,
+    DeepHealthProbes,
     PrismaHealthIndicator,
     RedisCacheHealthIndicator,
     RedisQueueHealthIndicator,

@@ -15,10 +15,10 @@ import {
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import {
-  ListUsersCursorFilterDto,
-  ListUsersCursorQuery,
+  ListMembersFilterDto,
+  ListMembersQuery,
   UserListItemResponseDto,
-} from '@nestjs-fastify-nx/modules/users';
+} from '@nestjs-fastify-nx/modules/organizations';
 
 const ADMIN_USERS_PATH = '/api/v1/admin/users';
 
@@ -45,10 +45,10 @@ export class AdminUsersController {
   })
   async list(
     @CurrentUser() user: AuthenticatedSession,
-    @Query() filter: ListUsersCursorFilterDto,
+    @Query() filter: ListMembersFilterDto,
   ): Promise<ListResponseDto<UserListItemResponseDto>> {
     const result = await this.queryBus.execute(
-      new ListUsersCursorQuery(requireOrganizationId(user), filter.limit, {
+      new ListMembersQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         role: filter.role,
         status: filter.status,

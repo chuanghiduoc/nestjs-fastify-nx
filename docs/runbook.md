@@ -477,7 +477,7 @@ leader-gated; quantile queries across replicas are fine.
 
 **Root cause:** The upload flow is presign -> browser POST -> confirm. A client can abandon staging, or the API can crash between S3 finalization and its HTTP response. Final objects can also outlive a user unless ownership is tracked durably.
 
-**Mitigation in code:** presign writes staging under `uploads/`. Confirm creates a `stored_files` row before copying the exact ETag-checked version to a fresh `files/` key; with `MALWARE_SCANNER_ENABLED=true` the row advances to `VERIFYING` and a verification job is durably enqueued, while the default `false` verifies magic bytes inline and returns `READY`. Retrying after a lost response recovers the same database record and final object. `StoredFileCleanupTask` claims stale/rejected rows with optimistic concurrency before deleting S3 data, and removes committed files whose user no longer exists. Abandoned staging remains bounded by the lifecycle rule below.
+**Mitigation in code:** presign writes staging under `uploads/`. Confirm creates a `stored_files` row before copying the exact ETag-checked version to a fresh `files/` key; with `MALWARE_SCANNER_ENABLED=true` the row advances to `VERIFYING` and a verification job is durably enqueued, while the default `false` verifies magic bytes inline and returns `READY`. Retrying after a lost response recovers the same database record and final object. The hourly file cleanup (`ReclaimStaleUploadsHandler` in `modules/upload`) claims stale/rejected rows with optimistic concurrency before deleting S3 data. The daily orphan sweep (`ReclaimOrphanedUploadsHandler`) removes the files of a deleted organization and all files of a deleted user, also the files that this user added to an organization that still exists. Abandoned staging remains bounded by the lifecycle rule below.
 
 A copy timeout does not prove that the write failed. Keep the reserved row even when the destination cannot be checked: the lifecycle rule does not cover `files/`. A retry checks the reserved object's size and content type (its ETag can change under encryption). If missing, it refreshes the reservation and repeats the conditional copy to the same key only for the original staging ETag. If the staged object was replaced, the retry returns a permanent 409 `upload_source_changed`, and the client must request a new presigned upload. Stale cleanup leaves soft-deleted pending files for the retention purge, while rejected files still follow quarantine cleanup.
 
@@ -512,7 +512,7 @@ abandoned staging grows forever (apply via `aws s3api put-bucket-lifecycle-confi
 
 **Symptom:** `outbox_events` table keeps growing even though events are being processed normally. `processedAt IS NOT NULL` row count climbs unbounded.
 
-**Root cause:** The outbox relay sets `processedAt` but never deletes rows. The daily purge cron (`OutboxCleanupTask`, 03:15 UTC) removes processed rows older than `OUTBOX_RETENTION_DAYS` (default 7). If the scheduler is down or the cron keeps erroring, rows accumulate.
+**Root cause:** The outbox relay sets `processedAt` but never deletes rows. The daily purge cron (03:15 UTC, `OutboxRetentionService` in `infra/messaging`) removes processed rows older than `OUTBOX_RETENTION_DAYS` (default 7). If the scheduler is down or the cron keeps erroring, rows accumulate.
 
 **Diagnostic:**
 
@@ -567,7 +567,7 @@ SQL
 
 1. Confirm the scheduler container is running: `docker compose ps scheduler`.
 2. Check logs for purge errors: `docker compose logs scheduler --tail=200 | grep -E "purge|error"`.
-3. If the cron has been silently failing (e.g. Prisma `$executeRawUnsafe` auth error), fix the root cause and redeploy the scheduler.
+3. If the cron has been silently failing (for example `permission denied for table outbox_events`), fix the root cause and redeploy the scheduler.
 4. If the backlog is very large (millions of rows), raise `OUTBOX_PURGE_MAX_BATCHES` temporarily — the default cap of `200 × 1000 = 200k rows/run` may not drain the backlog in a single nightly run. Set `OUTBOX_PURGE_MAX_BATCHES=5000` and redeploy the scheduler, then revert after the backlog is clear.
 
 **Monitoring:**

@@ -53,7 +53,14 @@ function build() {
   return { handler, storage, files, scanner, close };
 }
 
-const command = () => new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1');
+const command = (finalAttempt = false) =>
+  new VerifyUploadCommand({
+    key: KEY,
+    declaredContentType: 'image/png',
+    bucket: 'uploads',
+    correlationId: 'corr-1',
+    finalAttempt,
+  });
 
 describe('VerifyUploadHandler', () => {
   it.each(['clean', 'infected', 'unscannable', 'incomplete'])(
@@ -154,9 +161,7 @@ describe('VerifyUploadHandler', () => {
     const { handler, storage, scanner, files } = build();
     scanner.scan.mockResolvedValue('timed_out');
 
-    await expect(
-      handler.execute(new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1', true)),
-    ).resolves.toBe('rejected');
+    await expect(handler.execute(command(true))).resolves.toBe('rejected');
     expect(files.transitionByKey).toHaveBeenCalledWith(
       KEY,
       STORED_FILE_STATUS.VERIFYING,
@@ -170,9 +175,7 @@ describe('VerifyUploadHandler', () => {
     const { handler, storage, scanner, files } = build();
     scanner.scan.mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:3310'));
 
-    await expect(
-      handler.execute(new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1', true)),
-    ).rejects.toThrow('ECONNREFUSED');
+    await expect(handler.execute(command(true))).rejects.toThrow('ECONNREFUSED');
     expect(files.transitionByKey).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
   });
@@ -187,9 +190,7 @@ describe('VerifyUploadHandler', () => {
       }),
     );
 
-    await expect(
-      handler.execute(new VerifyUploadCommand(KEY, 'image/png', 'uploads', 'corr-1', true)),
-    ).rejects.toMatchObject({ kind: 'unavailable' });
+    await expect(handler.execute(command(true))).rejects.toMatchObject({ kind: 'unavailable' });
     expect(files.transitionByKey).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
   });

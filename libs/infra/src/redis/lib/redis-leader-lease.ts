@@ -79,7 +79,7 @@ export class RedisLeaderLease {
       // before a successor can take over.
       this.options.onError?.(`leader lease release failed: ${safeErrorSummary(err)}`);
     } finally {
-      this.setLeader(false);
+      this.loseLeadership();
     }
   }
 
@@ -112,7 +112,7 @@ export class RedisLeaderLease {
           this.leaseDeadline = requestedAt + LEASE_TTL_MS;
           return;
         }
-        this.setLeader(false);
+        this.loseLeadership();
       }
 
       const acquireRequestedAt = performance.now();
@@ -128,11 +128,12 @@ export class RedisLeaderLease {
         return;
       }
       this.leaseDeadline = acquireRequestedAt + LEASE_TTL_MS;
-      this.setLeader(acquired === 'OK');
+      if (acquired === 'OK') this.leader = true;
+      else this.loseLeadership();
     } catch (err) {
       // Fail closed: drop leadership so a healthy replica takes over and we never double-write
       // while Redis is flaky. A gap during an outage beats an N× overcount.
-      this.setLeader(false);
+      this.loseLeadership();
       this.options.onError?.(`leader election tick failed: ${safeErrorSummary(err)}`);
     }
   }
@@ -141,10 +142,9 @@ export class RedisLeaderLease {
     await this.options.redis.eval(RELEASE_SCRIPT, 1, this.options.key, this.token);
   }
 
-  private setLeader(next: boolean): void {
-    const lost = this.leader && !next;
-    this.leader = next;
-    if (!lost) return;
+  private loseLeadership(): void {
+    if (!this.leader) return;
+    this.leader = false;
     try {
       this.options.onLeadershipLost?.();
     } catch (err) {

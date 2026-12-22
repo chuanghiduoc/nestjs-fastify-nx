@@ -24,4 +24,5 @@ export interface NotificationRepositoryPort {
   markRead(organizationId: string, userId: string, id: string, readAt: Date): Promise<boolean>;
   markAllRead(organizationId: string, userId: string, readAt: Date): Promise<number>;
   exists(organizationId: string, userId: string, id: string): Promise<boolean>;
+  deleteReadOlderThan(retentionDays: number, limit: number): Promise<number>;
 }

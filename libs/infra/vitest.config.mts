@@ -9,6 +9,6 @@ export default defineVitestConfig({
   coverageExclude: [
     'src/authorization/lib/postgres-pbac.adapter.ts',
     'src/authorization/lib/authorization.module.ts',
-    'src/authorization/lib/authorization-conformance.ts',
+    'src/authorization/testing/authorization-conformance.ts',
   ],
 });

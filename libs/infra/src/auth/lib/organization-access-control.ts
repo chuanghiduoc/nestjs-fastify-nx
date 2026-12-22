@@ -56,6 +56,20 @@ function roleFor(role: SystemRole) {
   } as never);
 }
 
+function grantsOf(granted: Readonly<Record<string, readonly string[]>>): string[] {
+  return Object.entries(granted).flatMap(([resource, actions]) =>
+    actions.map((action) => `${resource}:${action}`),
+  );
+}
+
+export function grantsOfSystemRole(role: SystemRole): string[] {
+  return grantsOf(organizationRoles[role].statements);
+}
+
+export function grantsOfCustomRole(permission: string): string[] {
+  return grantsOf(withAuthActions(JSON.parse(permission) as Record<string, string[]>));
+}
+
 export const organizationRoles = {
   [SYSTEM_ROLES.OWNER]: roleFor(SYSTEM_ROLES.OWNER),
   [SYSTEM_ROLES.ADMIN]: roleFor(SYSTEM_ROLES.ADMIN),

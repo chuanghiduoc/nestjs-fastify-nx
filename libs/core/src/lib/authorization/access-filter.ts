@@ -52,7 +52,10 @@ function narrow<TWhere extends Record<string, unknown>>(
 ): TWhere {
   const overlaps = Object.keys(constraint).some((field) => field in base);
   if (!overlaps) return { ...base, ...constraint };
-  const existing = base['AND'];
-  const conditions = existing === undefined ? [] : Array.isArray(existing) ? existing : [existing];
-  return { ...base, AND: [...(conditions as unknown[]), constraint] };
+  return { ...base, AND: [...conditionsOf(base['AND']), constraint] };
+}
+
+function conditionsOf(existing: unknown): readonly unknown[] {
+  if (existing === undefined) return [];
+  return Array.isArray(existing) ? (existing as unknown[]) : [existing];
 }

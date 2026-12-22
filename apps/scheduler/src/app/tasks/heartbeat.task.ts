@@ -17,7 +17,7 @@ export class HeartbeatTask {
     if (this.running) return;
     this.running = true;
     try {
-      await this.prisma.db.$queryRaw`SELECT 1`;
+      await this.prisma.writeTarget().$queryRaw`SELECT 1`;
       this.logger.debug('DB heartbeat OK');
     } catch (error) {
       this.logger.error({ err: error }, 'DB heartbeat failed');

@@ -48,18 +48,16 @@ function q(name: string): QueueMock {
 }
 
 import { DlqMonitorTask } from './dlq-monitor.task';
-import type { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
+import type { LeaderJobRunner } from '../leadership/leader-job.runner';
 
-function build(leader = true) {
+function build() {
   routeSpy.mockClear();
   queues.clear();
   const config = {
     get: vi.fn().mockReturnValue('x'),
   } as unknown as ConstructorParameters<typeof DlqMonitorTask>[0];
-  const leadership = {
-    isLeader: vi.fn().mockReturnValue(leader),
-  } as unknown as SchedulerLeaderService;
-  const task = new DlqMonitorTask(config, leadership);
+  const jobs = { run: (_label: string, job: () => Promise<unknown>) => job() };
+  const task = new DlqMonitorTask(config, jobs as unknown as LeaderJobRunner);
   return { task };
 }
 
@@ -175,21 +173,13 @@ describe('DlqMonitorTask.reconcile', () => {
     expect(entries.map((entry) => entry.remove.mock.calls.length)).toEqual([1, 0, 0]);
   });
 
-  it('does nothing on a follower replica', async () => {
-    const { task } = build(false);
-
-    await task.reconcile();
-
-    expect(routeSpy).not.toHaveBeenCalled();
-  });
-
   it('continues to the next queue when one source scan throws', async () => {
     const { task } = build();
     q('email-notification').getFailed.mockRejectedValue(new Error('redis down'));
     q('upload-verification').getFailed.mockResolvedValue([{ id: 'u1', failedReason: 'x' }]);
     q('upload-verification.dlq').getJob.mockResolvedValue(undefined);
 
-    await expect(task.reconcile()).resolves.toBeUndefined();
+    await task.reconcile();
 
     expect(routeSpy).toHaveBeenCalledWith(
       q('upload-verification'),

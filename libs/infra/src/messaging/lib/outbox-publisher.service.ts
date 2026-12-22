@@ -14,28 +14,23 @@ interface OutboxPayload extends Prisma.InputJsonObject {
 }
 
 // PrismaService propagates its interactive transaction through AsyncLocalStorage, so calls made
-// inside prisma.transaction(...) use that transaction client. Outside one, this is an event-only
-// durable write; producers changing aggregate state must use a trigger or PrismaService.transaction.
-export interface OutboxPublishOptions {
-  readonly eventOnly?: boolean;
-}
-
+// inside prisma.transaction(...) use that transaction client.
 @Injectable()
 export class OutboxPublisher implements EventPublisherPort {
   private readonly logger = new Logger(OutboxPublisher.name);
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async publish(event: DomainEvent, options?: OutboxPublishOptions): Promise<void> {
-    await this.persist([event], options);
+  async publish(event: DomainEvent): Promise<void> {
+    await this.persist([event]);
   }
 
-  async publishAll(events: DomainEvent[], options?: OutboxPublishOptions): Promise<void> {
+  async publishAll(events: DomainEvent[]): Promise<void> {
     if (events.length === 0) return;
-    await this.persist(events, options);
+    await this.persist(events);
   }
 
-  private async persist(events: DomainEvent[], options?: OutboxPublishOptions): Promise<void> {
+  private async persist(events: DomainEvent[]): Promise<void> {
     // The tenant is taken from the event, not from the ambient request context: a handler may
     // legitimately publish for an organization other than the caller's active one, and reading CLS
     // here would silently overwrite that with the wrong tenant.
@@ -47,17 +42,15 @@ export class OutboxPublisher implements EventPublisherPort {
       payload: this.serializePayload(event),
     }));
 
-    const transaction = this.prisma.currentTransaction;
-    if (!transaction && options?.eventOnly !== true) {
+    if (!this.prisma.currentTransaction) {
       throw new Error(
-        'Outbox writes must join the caller transaction; wrap this producer in prisma.transaction() ' +
-          'or pass { eventOnly: true } when the write is intentionally event-only',
+        'An outbox event must join the transaction of the state change that it reports. ' +
+          'Wrap both writes in prisma.transaction(). For work without a state change, add a job to a queue.',
       );
     }
 
     try {
-      const client = transaction ?? this.prisma.db;
-      await client.outboxEvent.createMany({ data: rows });
+      await this.prisma.writeTarget().outboxEvent.createMany({ data: rows });
     } catch (err) {
       this.logger.error({ err, eventCount: events.length }, 'Outbox persist failed');
       throw err;

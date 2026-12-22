@@ -6,6 +6,8 @@ import { DOMAIN_EVENTS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { z } from 'zod';
 import { EnsurePersonalOrganizationCommand } from '../../application/commands/ensure-personal-organization';
 import { EnsurePersonalOrganizationHandler } from '../../application/commands/ensure-personal-organization';
+import { UserDirectory } from '../../../users/application/user-directory';
+import { PrismaUserRepository } from '../../../users/infrastructure/repositories/prisma-user.repository';
 import { PrismaPersonalOrganizationRepository } from './prisma-personal-organization.repository';
 import {
   organizationCreatedPayloadSchema,
@@ -33,6 +35,7 @@ describe('personal organization provisioning (integration)', () => {
     cleaner = new DatabaseCleaner(prisma.db);
     handler = new EnsurePersonalOrganizationHandler(
       new PrismaPersonalOrganizationRepository(prisma),
+      new UserDirectory(new PrismaUserRepository(prisma)),
     );
   }, 90_000);
 

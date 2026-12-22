@@ -1,0 +1,50 @@
+import type { DomainException } from '@nestjs-fastify-nx/core';
+import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import type { AuthenticatedApiKey } from './api-key.types';
+
+export const AUTH_POLICIES = Symbol('AUTH_POLICIES');
+
+export interface AuthSessionPolicy {
+  resolveOrganizationId(userId: string): Promise<string>;
+}
+
+export interface OrganizationActor {
+  readonly organizationId: string;
+  readonly userId: string;
+}
+
+export interface InvitationRequest {
+  readonly email: string;
+  readonly roles: readonly string[];
+  readonly teamIds: readonly unknown[];
+}
+
+export interface OrganizationRoleReference {
+  readonly id?: string;
+  readonly name?: string;
+}
+
+export interface OrganizationPolicy {
+  assertCanInvite(actor: OrganizationActor, invitation: InvitationRequest): Promise<void>;
+  assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void>;
+  assertCanRetireRole(actor: OrganizationActor, role: OrganizationRoleReference): Promise<void>;
+  assertRolesDefined(organizationId: string, rawRole: string): Promise<void>;
+  assertCanDeleteAccount(userId: string): Promise<void>;
+  releaseMemberships(userId: string): Promise<void>;
+  refusalOf(error: unknown): DomainException | undefined;
+}
+
+export type OrganizationPolicyFactory = (client: PrismaClient) => OrganizationPolicy;
+
+export interface ApiKeyAuthenticator {
+  authenticate(presentedKey: string): Promise<AuthenticatedApiKey | null>;
+}
+
+export interface BetterAuthPolicies {
+  readonly session: AuthSessionPolicy;
+  readonly organization: OrganizationPolicyFactory;
+}
+
+export interface AuthPolicies extends BetterAuthPolicies {
+  readonly apiKeys: ApiKeyAuthenticator;
+}

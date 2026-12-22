@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
 import type { Logger } from 'nestjs-pino';
-import fastifyRateLimit from '@fastify/rate-limit';
-import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from 'fastify';
+import fastifyRateLimit, { type RateLimitPluginOptions } from '@fastify/rate-limit';
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
 import type { IncomingMessage } from 'node:http';
 import type Redis from 'ioredis';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
@@ -10,7 +10,11 @@ import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { redisFixedWindowIncr } from '../rate-limit/redis-fixed-window';
 import { clientNetworkKey } from './client-network';
 import { ensureRequestIds } from '../logging/request-id';
-import { buildProblemDetails, sendProblem } from '../filters/problem-details.helper';
+import {
+  buildProblemDetails,
+  sendProblem,
+  type SendProblemArgs,
+} from '../filters/problem-details.helper';
 
 export const STRICT_AUTH_PATHS = new Set([
   '/api/auth/sign-in/email',
@@ -84,6 +88,11 @@ export interface AuthRouteConfigs {
   readonly settleAuthAttempt: AuthAttemptSettler;
 }
 
+interface AccountLimiter {
+  readonly admit: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+  readonly settle: AuthAttemptSettler;
+}
+
 // Must register before betterAuthHandler — reply.hijack() bypasses NestJS ThrottlerGuard.
 export async function registerAuthRateLimits(
   fastify: FastifyInstance,
@@ -91,16 +100,36 @@ export async function registerAuthRateLimits(
   config: AuthRateLimitConfig,
   logger: Logger,
 ): Promise<AuthRouteConfigs> {
-  const {
-    authRateLimitMax,
-    authIpRateLimitMax,
-    authRateLimitWindowMs,
-    authRateLimitFailOpen,
-    authSessionRateLimitMax,
-    authSessionRateLimitWindowMs,
-  } = config;
+  await fastify.register(fastifyRateLimit, networkLimiterOptions(redis, config));
+  fastify.addHook('onRequest', refuseUnroutableRequest);
 
-  await fastify.register(fastifyRateLimit, {
+  // A second, account-wide bucket complements the per-IP route bucket. Without both, attackers
+  // can spray many accounts from one IP or distribute guesses for one account across many IPs.
+  // This bucket keys on the request's email, so it only augments credential paths that carry one
+  // (sign-in, sign-up, request-password-reset). reset-password submits only { token, newPassword }
+  // and is covered by the per-IP bucket alone — its token is unguessable, so that is sufficient.
+  const accountLimiter = createAccountLimiter(redis, config, logger);
+  fastify.addHook('preHandler', accountLimiter.admit);
+
+  return {
+    strictAuthRouteConfig: routeLimit(config.authIpRateLimitMax, config.authRateLimitWindowMs),
+    looseAuthRouteConfig: routeLimit(
+      config.authSessionRateLimitMax,
+      config.authSessionRateLimitWindowMs,
+    ),
+    settleAuthAttempt: accountLimiter.settle,
+  };
+}
+
+function routeLimit(max: number, timeWindow: number): RouteShorthandOptions {
+  return { config: { rateLimit: { max, timeWindow, keyGenerator: keyByClientNetwork } } };
+}
+
+function networkLimiterOptions(
+  redis: Redis,
+  { authRateLimitMax, authRateLimitWindowMs }: AuthRateLimitConfig,
+): RateLimitPluginOptions {
+  return {
     global: false,
     redis,
     // Fail open on a store error instead of letting @fastify/rate-limit rethrow it as a 500 — a
@@ -134,101 +163,91 @@ export async function registerAuthRateLimits(
       'x-ratelimit-reset': true,
       'retry-after': true,
     },
-  });
+  };
+}
 
-  // A second, account-wide bucket complements the per-IP route bucket. Without both, attackers
-  // can spray many accounts from one IP or distribute guesses for one account across many IPs.
-  // This bucket keys on the request's email, so it only augments credential paths that carry one
-  // (sign-in, sign-up, request-password-reset). reset-password submits only { token, newPassword }
-  // and is covered by the per-IP bucket alone — its token is unguessable, so that is sufficient.
+async function refuseUnroutableRequest(req: FastifyRequest, reply: FastifyReply) {
+  if (!req.routeOptions.url?.startsWith(AUTH_PREFIX)) return;
+  if (!describesItsOriginPlainly(req)) {
+    return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
+  }
+  if (req.url.startsWith(AUTH_PREFIX) && isCanonicalPath(req.url)) return;
+  return sendProblem(req, reply, { status: HttpStatus.NOT_FOUND });
+}
+
+const ACCOUNT_LIMITER_UNAVAILABLE: SendProblemArgs = {
+  status: HttpStatus.SERVICE_UNAVAILABLE,
+  detail: 'Authentication is temporarily unavailable. Retry shortly.',
+  headers: { 'retry-after': String(RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS) },
+};
+
+function createAccountLimiter(
+  redis: Redis,
+  { authRateLimitMax, authRateLimitWindowMs, authRateLimitFailOpen }: AuthRateLimitConfig,
+  logger: Logger,
+): AccountLimiter {
   const signInAttempts = new WeakMap<IncomingMessage, string>();
 
-  fastify.addHook('onRequest', async (req, reply) => {
-    if (!req.routeOptions.url?.startsWith(AUTH_PREFIX)) return;
-    if (!describesItsOriginPlainly(req)) {
-      return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
+  function refuseUncountedAttempt(req: FastifyRequest, reply: FastifyReply, err: unknown) {
+    if (authRateLimitFailOpen) {
+      logger.warn({ err }, 'Account rate-limit Redis error (fail-open)');
+      return;
     }
-    if (req.url.startsWith(AUTH_PREFIX) && isCanonicalPath(req.url)) return;
-    return sendProblem(req, reply, { status: HttpStatus.NOT_FOUND });
-  });
 
-  fastify.addHook('preHandler', async (req, reply) => {
-    // Match on the ROUTE Fastify resolved, not the raw URL: find-my-way percent-decodes before
-    // routing, so a raw-string check on req.url (`/sign-in/%65mail`) would miss a request that
-    // actually hit the strict credential route and let it skip the account-wide limiter.
-    const matchedRoute = req.routeOptions?.url;
-    if (!matchedRoute || !STRICT_AUTH_PATHS.has(matchedRoute)) return;
-    const body = req.body as Record<string, unknown> | undefined;
-    const rawEmail = body?.['email'];
-    if (rawEmail !== undefined && typeof rawEmail !== 'string') {
-      return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
-    }
-    const email = rawEmail?.trim().toLowerCase();
-    if (!email) return;
+    logger.error({ err }, 'Account rate-limit Redis error (fail-closed)');
+    return sendProblem(req, reply, ACCOUNT_LIMITER_UNAVAILABLE);
+  }
 
-    try {
-      const key = accountBucketKey(matchedRoute, email);
-      const { count, ttlMs } = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
-      if (count <= authRateLimitMax) {
+  return {
+    async admit(req, reply) {
+      // Match on the ROUTE Fastify resolved, not the raw URL: find-my-way percent-decodes before
+      // routing, so a raw-string check on req.url (`/sign-in/%65mail`) would miss a request that
+      // actually hit the strict credential route and let it skip the account-wide limiter.
+      const matchedRoute = req.routeOptions?.url;
+      if (!matchedRoute || !STRICT_AUTH_PATHS.has(matchedRoute)) return;
+      const rawEmail = (req.body as Record<string, unknown> | undefined)?.['email'];
+      if (rawEmail !== undefined && typeof rawEmail !== 'string') {
+        return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
+      }
+      const email = rawEmail?.trim().toLowerCase();
+      if (!email) return;
+
+      try {
+        const key = accountBucketKey(matchedRoute, email);
+        const { count, ttlMs } = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
+        if (count > authRateLimitMax) {
+          return sendProblem(req, reply, accountLimitExceeded(authRateLimitMax, ttlMs));
+        }
         if (matchedRoute === SIGN_IN_PATH) signInAttempts.set(req.raw, key);
         return;
+      } catch (err) {
+        return refuseUncountedAttempt(req, reply, err);
       }
+    },
 
-      const retryAfter = Math.max(1, Math.ceil(ttlMs / 1000));
-      return sendProblem(req, reply, {
-        status: HttpStatus.TOO_MANY_REQUESTS,
-        detail: `Rate limit exceeded. Try again in ${retryAfter} seconds.`,
-        headers: {
-          'retry-after': String(retryAfter),
-          'x-ratelimit-limit': String(authRateLimitMax),
-          'x-ratelimit-remaining': '0',
-          'x-ratelimit-reset': String(retryAfter),
-        },
-        extra: { retryAfter },
-      });
-    } catch (err) {
-      if (authRateLimitFailOpen) {
-        logger.warn({ err }, 'Account rate-limit Redis error (fail-open)');
-        return;
+    async settle(req, statusCode) {
+      const key = signInAttempts.get(req);
+      if (!key || statusCode !== HttpStatus.OK) return;
+      try {
+        await redis.del(key);
+      } catch (err) {
+        logger.warn({ err }, 'Account rate-limit reset failed');
       }
-
-      logger.error({ err }, 'Account rate-limit Redis error (fail-closed)');
-      return sendProblem(req, reply, {
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        detail: 'Authentication is temporarily unavailable. Retry shortly.',
-        headers: { 'retry-after': String(RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS) },
-      });
-    }
-  });
-
-  const strictAuthRouteConfig: RouteShorthandOptions = {
-    config: {
-      rateLimit: {
-        max: authIpRateLimitMax,
-        timeWindow: authRateLimitWindowMs,
-        keyGenerator: keyByClientNetwork,
-      },
     },
   };
-  const looseAuthRouteConfig: RouteShorthandOptions = {
-    config: {
-      rateLimit: {
-        max: authSessionRateLimitMax,
-        timeWindow: authSessionRateLimitWindowMs,
-        keyGenerator: keyByClientNetwork,
-      },
+}
+
+function accountLimitExceeded(limit: number, ttlMs: number): SendProblemArgs {
+  const retryAfter = Math.max(1, Math.ceil(ttlMs / 1000));
+  return {
+    status: HttpStatus.TOO_MANY_REQUESTS,
+    detail: `Rate limit exceeded. Try again in ${retryAfter} seconds.`,
+    headers: {
+      'retry-after': String(retryAfter),
+      'x-ratelimit-limit': String(limit),
+      'x-ratelimit-remaining': '0',
+      'x-ratelimit-reset': String(retryAfter),
     },
+    extra: { retryAfter },
   };
-
-  const settleAuthAttempt: AuthAttemptSettler = async (req, statusCode) => {
-    const key = signInAttempts.get(req);
-    if (!key || statusCode !== HttpStatus.OK) return;
-    try {
-      await redis.del(key);
-    } catch (err) {
-      logger.warn({ err }, 'Account rate-limit reset failed');
-    }
-  };
-
-  return { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt };
 }

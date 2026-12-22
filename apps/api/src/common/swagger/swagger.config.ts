@@ -71,9 +71,16 @@ function camelCase(input: string): string {
   return input.length === 0 ? input : input[0].toLowerCase() + input.slice(1);
 }
 
-export async function buildSwaggerDocument(app: INestApplication): Promise<OpenAPIObject> {
+// Lower-camelCase keeps Orval method names idiomatic: usersGetProfile, adminUsersList.
+function operationIdFactory(controllerKey: string, methodKey: string): string {
+  const controller = camelCase(controllerKey.replace(/Controller$/, ''));
+  const method = methodKey.charAt(0).toUpperCase() + methodKey.slice(1);
+  return `${controller}${method}`;
+}
+
+function buildDocumentConfig(): Omit<OpenAPIObject, 'paths'> {
   const sessionCookie = resolveSessionCookieName();
-  const builder = new DocumentBuilder()
+  return new DocumentBuilder()
     .setTitle(API_TITLE)
     .setDescription(buildDescription(sessionCookie))
     .setVersion(API_VERSION)
@@ -103,17 +110,13 @@ export async function buildSwaggerDocument(app: INestApplication): Promise<OpenA
         description: 'Organization API key.',
       },
       'apiKey',
-    );
+    )
+    .build();
+}
 
-  const config = builder.build();
-
-  const document = SwaggerModule.createDocument(app, config, {
-    // Lower-camelCase keeps Orval method names idiomatic: usersGetProfile, adminUsersList.
-    operationIdFactory: (controllerKey, methodKey) => {
-      const controller = camelCase(controllerKey.replace(/Controller$/, ''));
-      const method = methodKey.charAt(0).toUpperCase() + methodKey.slice(1);
-      return `${controller}${method}`;
-    },
+export async function buildSwaggerDocument(app: INestApplication): Promise<OpenAPIObject> {
+  const document = SwaggerModule.createDocument(app, buildDocumentConfig(), {
+    operationIdFactory,
     // Only models referenced by $ref that Nest can't auto-discover: the problem-details shapes and
     // the generic list envelope (composed via allOf in ApiPaginatedResponse). The offset PaginationDto
     // is a query DTO (inlined per-endpoint), so registering it here would only emit a dead schema.

@@ -2,20 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConfigService } from '@nestjs/config';
 import { LocalStorageAdapter, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
 import { LocalStagingExpiryTask } from './local-staging-expiry.task';
-import type { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
+import type { LeaderJobRunner } from '../leadership/leader-job.runner';
 import type { SchedulerEnvConfig } from '../../config/env.validation';
 
 const EXPIRY_DAYS = 2;
 const NOW = new Date('2026-10-23T12:00:00.000Z');
 
-function buildTask(opts: { storage: StoragePort; leader?: boolean }) {
+function buildTask(storage: StoragePort) {
   const config = {
     get: vi.fn().mockReturnValue(EXPIRY_DAYS),
   } as unknown as ConfigService<SchedulerEnvConfig, true>;
-  const leadership = {
-    isLeader: vi.fn().mockReturnValue(opts.leader ?? true),
-  } as unknown as SchedulerLeaderService;
-  return new LocalStagingExpiryTask(opts.storage, config, leadership);
+  const jobs = { run: (_label: string, job: () => Promise<unknown>) => job() };
+  return new LocalStagingExpiryTask(storage, config, jobs as unknown as LeaderJobRunner);
 }
 
 function localStorage(deleteObjectsOlderThan: ReturnType<typeof vi.fn>): LocalStorageAdapter {
@@ -30,7 +28,7 @@ describe('LocalStagingExpiryTask', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
 
     try {
-      await buildTask({ storage: localStorage(sweep) }).expire();
+      await buildTask(localStorage(sweep)).expire();
     } finally {
       vi.useRealTimers();
     }
@@ -41,24 +39,7 @@ describe('LocalStagingExpiryTask', () => {
     );
   });
 
-  it('does nothing on a follower', async () => {
-    const sweep = vi.fn();
-
-    await buildTask({ storage: localStorage(sweep), leader: false }).expire();
-
-    expect(sweep).not.toHaveBeenCalled();
-  });
-
   it('does nothing when storage is not the local driver', async () => {
-    await expect(buildTask({ storage: {} as StoragePort }).expire()).resolves.toBeUndefined();
-  });
-
-  it('logs and survives a failed sweep', async () => {
-    const sweep = vi.fn().mockRejectedValue(new Error('disk gone'));
-    const task = buildTask({ storage: localStorage(sweep) });
-
-    await expect(task.expire()).resolves.toBeUndefined();
-    await expect(task.expire()).resolves.toBeUndefined();
-    expect(sweep).toHaveBeenCalledTimes(2);
+    await expect(buildTask({} as StoragePort).expire()).resolves.toBeUndefined();
   });
 });

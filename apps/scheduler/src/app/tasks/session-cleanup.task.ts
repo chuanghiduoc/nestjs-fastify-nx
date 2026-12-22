@@ -1,36 +1,22 @@
 import { Injectable } from '@nestjs/common';
+import { CommandBus } from '@nestjs/cqrs';
 import { Cron } from '@nestjs/schedule';
-import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
-import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
-import { BatchedPurgeRunner, type BatchedPurgeConfig } from './batched-purge.runner';
-
-const PURGE_CONFIG: BatchedPurgeConfig = {
-  table: 'sessions',
-  column: 'expiresAt',
-  envPrefix: 'SESSION',
-  defaultBatchSize: 1_000,
-  defaultMaxBatches: 200,
-  label: 'Session purge',
-};
+import { PurgeExpiredSessionsCommand } from '@nestjs-fastify-nx/modules/sessions';
+import { LeaderJobRunner } from '../leadership/leader-job.runner';
 
 @Injectable()
 export class SessionCleanupTask {
-  private readonly graceDays = positiveIntEnv('SESSION_PURGE_GRACE_DAYS', 1);
-
   constructor(
-    private readonly leadership: SchedulerLeaderService,
-    private readonly purgeRunner: BatchedPurgeRunner,
+    private readonly jobs: LeaderJobRunner,
+    private readonly commands: CommandBus,
   ) {}
 
   // UTC-pinned to guard against host TZ drift; 03:30 sits between the outbox purge (03:15) and
   // verification purge (03:45).
   @Cron('30 3 * * *', { name: 'session-purge', timeZone: 'UTC' })
   async purgeExpiredSessions(): Promise<void> {
-    await this.purgeRunner.purgeIfLeader(
-      'session-purge',
-      this.leadership.isLeader(),
-      PURGE_CONFIG,
-      this.graceDays,
+    await this.jobs.run('Session purge', () =>
+      this.commands.execute(new PurgeExpiredSessionsCommand()),
     );
   }
 }

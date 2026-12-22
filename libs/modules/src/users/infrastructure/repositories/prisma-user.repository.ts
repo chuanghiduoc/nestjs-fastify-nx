@@ -1,15 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import { PrismaService, escapeLikePattern } from '@nestjs-fastify-nx/infra/database';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { Prisma } from '@nestjs-fastify-nx/infra/database';
-import { keysetAfter, takePage } from '@nestjs-fastify-nx/shared';
 import { User, UserRole, UserStatus } from '../../domain/entities/user.entity';
-import type {
-  FindAllCursorOptions,
-  FindAllCursorResult,
-  UserRepositoryPort,
-} from '../../domain/ports/user-repository.port';
+import type { UserRepositoryPort } from '../../domain/ports/user-repository.port';
 
 type UserRow = {
   id: string;
@@ -21,20 +16,7 @@ type UserRow = {
   status: string;
   createdAt: Date;
   updatedAt: Date;
-  memberships?: Array<{ role: string }>;
 };
-
-function holdsRole(role: string): Prisma.MemberWhereInput {
-  const escaped = escapeLikePattern(role);
-  return {
-    OR: [
-      { role },
-      { role: { startsWith: `${escaped},` } },
-      { role: { endsWith: `,${escaped}` } },
-      { role: { contains: `,${escaped},` } },
-    ],
-  };
-}
 
 @Injectable()
 export class PrismaUserRepository implements UserRepositoryPort {
@@ -44,10 +26,6 @@ export class PrismaUserRepository implements UserRepositoryPort {
 
   private get writer() {
     return this.prisma.writeTarget();
-  }
-
-  private get reader() {
-    return this.prisma.readTarget();
   }
 
   private mapToEntity(raw: UserRow): User {
@@ -136,39 +114,6 @@ export class PrismaUserRepository implements UserRepositoryPort {
       });
     } catch (err) {
       return this.handleError(err, 'save');
-    }
-  }
-
-  async findAllCursor(options: FindAllCursorOptions): Promise<FindAllCursorResult> {
-    const { organizationId, startingAfter, limit, role, status, search } = options;
-    const where: Prisma.UserWhereInput = {
-      memberships: { some: { organizationId, ...(role ? holdsRole(role) : {}) } },
-    };
-    if (status) where.status = status;
-    if (search) {
-      const escapedSearch = escapeLikePattern(search);
-      where.OR = [
-        { email: { contains: escapedSearch, mode: 'insensitive' } },
-        { name: { contains: escapedSearch, mode: 'insensitive' } },
-      ];
-    }
-    if (startingAfter) where.AND = [keysetAfter(startingAfter)];
-    try {
-      const rows = await this.reader.user.findMany({
-        where,
-        include: { memberships: { where: { organizationId }, select: { role: true } } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: limit + 1,
-      });
-      const { items: page, hasMore } = takePage(rows, limit);
-      const items = page.map((row) =>
-        Object.assign(this.mapToEntity(row), {
-          organizationRole: row.memberships?.[0]?.role ?? '',
-        }),
-      );
-      return { items, hasMore };
-    } catch (err) {
-      return this.handleError(err, 'findAllCursor');
     }
   }
 }

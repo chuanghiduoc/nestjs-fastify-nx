@@ -53,6 +53,10 @@ function summarizeBody(body: unknown): string {
   return keys.length > 10 ? `{${preview}, ...+${keys.length - 10}}` : `{${preview}}`;
 }
 
+function writeLine(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
 const NOISY_PATHS = ['/api/v1/health', '/metrics', '/api/health'];
 
 /**
@@ -68,7 +72,7 @@ export function registerDevRequestLogger(fastify: FastifyInstance): void {
 
     const timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
     const safeUrl = sanitizeUrlForLogging(req.url) ?? req.url;
-    console.log(`${colors.dim}${timestamp}${colors.reset} ${colorMethod(req.method)} ${safeUrl}`);
+    writeLine(`${colors.dim}${timestamp}${colors.reset} ${colorMethod(req.method)} ${safeUrl}`);
   }
 
   function logBodyFields(req: FastifyRequest): void {
@@ -76,7 +80,7 @@ export function registerDevRequestLogger(fastify: FastifyInstance): void {
     if (!['POST', 'PUT', 'PATCH'].includes(req.method)) return;
     if (!req.body) return;
 
-    console.log(`${colors.dim}            └─ body: ${summarizeBody(req.body)}${colors.reset}`);
+    writeLine(`${colors.dim}            └─ body: ${summarizeBody(req.body)}${colors.reset}`);
   }
 
   function logResponse(req: FastifyRequest, reply: FastifyReply): void {
@@ -85,7 +89,7 @@ export function registerDevRequestLogger(fastify: FastifyInstance): void {
     const start = requestTimes.get(req);
     const duration = start ? (performance.now() - start).toFixed(0) : '?';
 
-    console.log(
+    writeLine(
       `${colors.dim}            └─${colors.reset} ${colorStatus(reply.statusCode)} ` +
         `${colors.dim}in ${duration}ms${colors.reset}`,
     );

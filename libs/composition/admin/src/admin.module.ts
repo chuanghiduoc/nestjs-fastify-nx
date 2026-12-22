@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { UsersModule } from '@nestjs-fastify-nx/modules/users';
+import { OrganizationsModule } from '@nestjs-fastify-nx/modules/organizations';
 import { AdminUsersController } from './presentation/controllers/admin-users.controller';
 
 @Module({
-  imports: [UsersModule],
+  imports: [OrganizationsModule],
   controllers: [AdminUsersController],
 })
 export class AdminModule {}

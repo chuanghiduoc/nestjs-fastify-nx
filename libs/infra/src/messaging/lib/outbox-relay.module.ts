@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MessagingModule } from './messaging.module';
 import { OutboxRelayService } from './outbox-relay.service';
+import { OutboxRetentionService } from './outbox-retention.service';
 
 /**
  * Hosts the outbox relay polling loop. Imported only by the process that
@@ -13,7 +14,7 @@ import { OutboxRelayService } from './outbox-relay.service';
  */
 @Module({
   imports: [MessagingModule],
-  providers: [OutboxRelayService],
-  exports: [OutboxRelayService],
+  providers: [OutboxRelayService, OutboxRetentionService],
+  exports: [OutboxRelayService, OutboxRetentionService],
 })
 export class OutboxRelayModule {}

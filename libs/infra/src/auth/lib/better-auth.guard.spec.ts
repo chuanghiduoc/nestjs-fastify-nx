@@ -44,22 +44,21 @@ function makeCls(active = true): ClsService {
 }
 
 function makePrisma(options?: { member?: boolean; teamMember?: boolean }): PrismaService {
-  return {
-    db: {
-      member: {
-        findUnique: vi
-          .fn()
-          .mockResolvedValue(
-            options?.member === false ? null : { organizationId: 'org-1', role: 'owner,auditor' },
-          ),
-      },
-      teamMember: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue(options?.teamMember === false ? null : { teamId: 'team-1' }),
-      },
+  const client = {
+    member: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(
+          options?.member === false ? null : { organizationId: 'org-1', role: 'owner,auditor' },
+        ),
     },
-  } as unknown as PrismaService;
+    teamMember: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue(options?.teamMember === false ? null : { teamId: 'team-1' }),
+    },
+  };
+  return { writeTarget: () => client } as unknown as PrismaService;
 }
 
 describe('BetterAuthGuard', () => {

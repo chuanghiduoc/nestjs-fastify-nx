@@ -2,9 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 export function boundedIntEnv(
   name: string,
-  fallback: number,
-  min: number,
-  max: number,
+  { fallback, min, max }: { fallback: number; min: number; max: number },
   env: NodeJS.ProcessEnv = process.env,
 ): number {
   const value = Number(env[name]);
@@ -40,14 +38,22 @@ export function isRetryableDeployError(error: unknown): boolean {
   );
 }
 
+interface RetriedCommand {
+  readonly command: string;
+  readonly label: string;
+  readonly run: (command: string, label: string) => void;
+  readonly log?: (message: string) => void;
+}
+
+interface RetryPolicy {
+  readonly attempts: number;
+  readonly delayMs: number;
+  readonly isRetryable?: (error: unknown) => boolean;
+}
+
 export async function runWithRetry(
-  command: string,
-  label: string,
-  attempts: number,
-  delayMs: number,
-  run: (command: string, label: string) => void,
-  log: (message: string) => void = () => undefined,
-  isRetryable: (error: unknown) => boolean = () => true,
+  { command, label, run, log }: RetriedCommand,
+  { attempts, delayMs, isRetryable = () => true }: RetryPolicy,
 ): Promise<void> {
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
@@ -55,7 +61,7 @@ export async function runWithRetry(
       return;
     } catch (err) {
       if (attempt === attempts || !isRetryable(err)) throw err;
-      log(`${label} attempt ${attempt} failed — retrying in ${delayMs}ms`);
+      log?.(`${label} attempt ${attempt} failed — retrying in ${delayMs}ms`);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }

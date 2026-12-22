@@ -2,6 +2,7 @@
 import nxPlugin from '@nx/eslint-plugin';
 import tseslint from 'typescript-eslint';
 import { defineConfig } from 'eslint/config';
+import { architectureRules } from './tools/generators/src/eslint-rules/architecture-rules.mjs';
 import noCrossContextImports from './tools/generators/src/eslint-rules/no-cross-context-imports.mjs';
 import prismaTableOwnership from './tools/generators/src/eslint-rules/prisma-table-ownership.mjs';
 
@@ -107,6 +108,7 @@ export default defineConfig(
       // status number to an HttpStatus member is safe and idiomatic — pure noise, off.
       '@typescript-eslint/no-unsafe-enum-comparison': 'off',
       '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/prefer-readonly': 'error',
       // Deprecated API usage is tech debt with a known migration path — fail the build so it
       // never silently accumulates. Type-aware: reads @deprecated JSDoc from our own symbols and
       // library .d.ts alike (Zod, NestJS, Prisma, …). Relies on parserOptions.project above.
@@ -228,33 +230,6 @@ export default defineConfig(
     },
   },
 
-  // Application layer stays framework-agnostic (docs/code-standards.md → DTOs): a
-  // use-case must be reusable from REST, GraphQL, or a queue consumer, so HTTP/
-  // serialization decorators must not leak in. Presentation DTOs own those.
-  {
-    files: ['**/application/**/*.ts'],
-    ignores: ['**/*.spec.ts', '**/*.integration.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: '@nestjs/swagger',
-              message:
-                'Swagger decorators belong in presentation/dto only — the application layer must stay framework-agnostic.',
-            },
-            {
-              name: 'class-validator',
-              message:
-                'Application DTOs are pure TS — class-validator decorators belong in presentation/dto only.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-
   // Test files — relaxed: allow scope:testing imports
   {
     files: ['**/*.spec.ts', '**/*.integration.ts', '**/e2e/**/*.ts'],
@@ -324,7 +299,8 @@ export default defineConfig(
   },
 
   {
-    files: ['libs/modules/src/**/*.ts', 'apps/*/src/**/*.ts'],
+    basePath: import.meta.dirname,
+    files: ['libs/modules/src/**/*.ts', 'libs/infra/src/**/*.ts', 'apps/*/src/**/*.ts'],
     ignores: ['**/*.spec.ts', '**/*.test.ts', '**/*.integration.ts', '**/e2e/**'],
     plugins: {
       'libs-groups': libsGroupsPlugin,
@@ -334,38 +310,5 @@ export default defineConfig(
     },
   },
 
-  // Leaf contexts are flat folders: the application layer is the operation files themselves, so
-  // the framework-agnostic DTO rule keys on what a file IS (dto/controller/presentation) instead of
-  // the folder it sits in. Engine contexts keep their presentation/ folder — their
-  // application/dto/*.dto.ts files stay pure TS, so only leaf-root *.dto.ts, *.controller.ts and
-  // */presentation/** are exempt; module files are not.
-  {
-    files: ['libs/modules/src/**/*.ts', 'libs/infra/src/**/*.ts'],
-    ignores: [
-      '**/presentation/**',
-      'libs/modules/src/*/*.dto.ts',
-      '**/*.controller.ts',
-      '**/*.spec.ts',
-      '**/*.integration.ts',
-    ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: [
-            {
-              name: '@nestjs/swagger',
-              message:
-                'Swagger decorators belong under presentation/ (DTOs and controllers) - operation files, ports and modules stay framework-agnostic.',
-            },
-            {
-              name: 'class-validator',
-              message:
-                'class-validator belongs in DTO files only - operation files, ports and modules stay framework-agnostic.',
-            },
-          ],
-        },
-      ],
-    },
-  },
+  ...architectureRules,
 );

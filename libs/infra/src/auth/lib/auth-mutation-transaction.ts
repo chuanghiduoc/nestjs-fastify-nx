@@ -3,7 +3,11 @@ import { Logger } from '@nestjs/common';
 import { isAPIError } from 'better-auth/api';
 import type { PrismaClient, TransactionClient } from '@nestjs-fastify-nx/infra/database';
 
-class RejectedAuthResponse extends Error {}
+class RejectedAuthResponse extends Error {
+  constructor(readonly response: Response) {
+    super();
+  }
+}
 
 type AuthMutation = 'deletion' | 'organization';
 type DeferredWork = () => Promise<void>;
@@ -80,9 +84,39 @@ function withoutCookies(response: Response): Response {
   });
 }
 
-export function createAuthMutationTransactions(prisma: PrismaClient) {
-  const scope = new AsyncLocalStorage<MutationScope>();
-  const client = new Proxy(prisma, {
+type Settlement<T> =
+  | { readonly kind: 'failure'; readonly error: unknown }
+  | { readonly kind: 'response'; readonly result: T };
+
+async function settle<T>(
+  work: () => Promise<T>,
+  commitFailure?: CommitFailure,
+): Promise<Settlement<T>> {
+  let result: T;
+  try {
+    result = await work();
+  } catch (err) {
+    if (await commitFailure?.(err)) return { kind: 'failure', error: err };
+    throw err;
+  }
+  if (result instanceof Response && result.status >= 400 && !(await commitFailure?.(result))) {
+    throw new RejectedAuthResponse(withoutCookies(result));
+  }
+  return { kind: 'response', result };
+}
+
+async function runDeferred(deferred: readonly DeferredWork[]): Promise<void> {
+  for (const work of deferred) {
+    try {
+      await work();
+    } catch (err) {
+      logger.error({ err }, 'Work after the commit of an auth mutation failed');
+    }
+  }
+}
+
+function scopedClient(prisma: PrismaClient, scope: AsyncLocalStorage<MutationScope>): PrismaClient {
+  return new Proxy(prisma, {
     get(target, property) {
       const active = scope.getStore()?.client ?? target;
       const value: unknown = Reflect.get(active, property, active);
@@ -90,6 +124,10 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
       return bound;
     },
   });
+}
+
+export function createAuthMutationTransactions(prisma: PrismaClient) {
+  const scope = new AsyncLocalStorage<MutationScope>();
 
   async function afterCommit(work: DeferredWork): Promise<void> {
     const active = scope.getStore();
@@ -97,50 +135,22 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
     active.deferred.push(work);
   }
 
-  async function runDeferred(deferred: readonly DeferredWork[]): Promise<void> {
-    for (const work of deferred) {
-      try {
-        await work();
-      } catch (err) {
-        logger.error({ err }, 'Work after the commit of an auth mutation failed');
-      }
-    }
-  }
-
   async function run<T>(work: () => Promise<T>, commitFailure?: CommitFailure): Promise<T> {
     if (scope.getStore()) return work();
 
     const deferred: DeferredWork[] = [];
-    let rejected: { result: T } | undefined;
     try {
-      const outcome = await prisma.$transaction(async (tx) =>
-        scope.run({ client: tx, deferred }, async () => {
-          let result: T;
-          try {
-            result = await work();
-          } catch (err) {
-            if (await commitFailure?.(err)) return { kind: 'failure' as const, error: err };
-            throw err;
-          }
-          if (
-            result instanceof Response &&
-            result.status >= 400 &&
-            !(await commitFailure?.(result))
-          ) {
-            rejected = { result: withoutCookies(result) as T };
-            throw new RejectedAuthResponse();
-          }
-          return { kind: 'response' as const, result };
-        }),
+      const outcome = await prisma.$transaction((tx) =>
+        scope.run({ client: tx, deferred }, () => settle(work, commitFailure)),
       );
       if (outcome.kind === 'failure') throw outcome.error;
       await runDeferred(deferred);
       return outcome.result;
     } catch (err) {
-      if (err instanceof RejectedAuthResponse && rejected) return rejected.result;
+      if (err instanceof RejectedAuthResponse) return err.response as T;
       throw err;
     }
   }
 
-  return { client, run, afterCommit };
+  return { client: scopedClient(prisma, scope), run, afterCommit };
 }

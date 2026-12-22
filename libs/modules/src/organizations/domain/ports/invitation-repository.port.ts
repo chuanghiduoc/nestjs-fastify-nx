@@ -36,4 +36,5 @@ export interface InvitationRepositoryPort {
   findById(organizationId: string, id: string): Promise<InvitationRecord | null>;
   /** Compare-and-set from `pending` to `canceled`; false when the row was no longer pending. */
   cancelPending(organizationId: string, id: string): Promise<boolean>;
+  deleteExpired(retentionDays: number, limit: number): Promise<number>;
 }

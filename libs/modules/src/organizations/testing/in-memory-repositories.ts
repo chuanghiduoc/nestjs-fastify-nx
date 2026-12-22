@@ -1,4 +1,4 @@
-import { paginateNewestFirst } from '@nestjs-fastify-nx/shared';
+import { paginateNewestFirst, parseMemberRoles } from '@nestjs-fastify-nx/shared';
 import { OrganizationRole } from '../domain/entities/organization-role.entity';
 import { Team } from '../domain/entities/team.entity';
 import type {
@@ -20,9 +20,35 @@ import type {
   InvitationRepositoryPort,
 } from '../domain/ports/invitation-repository.port';
 import type {
+  FindMembersCursorOptions,
+  FindMembersCursorResult,
+  MemberRecord,
+  MemberRepositoryPort,
+} from '../domain/ports/member-repository.port';
+import type {
   OrganizationRepositoryPort,
   OrganizationSummary,
 } from '../domain/ports/organization-repository.port';
+
+const MS_PER_DAY = 86_400_000;
+
+export class InMemoryMemberRepository implements MemberRepositoryPort {
+  private readonly members = new Map<string, MemberRecord[]>();
+
+  seed(organizationId: string, member: MemberRecord): void {
+    this.members.set(organizationId, [...(this.members.get(organizationId) ?? []), member]);
+  }
+
+  findAllCursor(options: FindMembersCursorOptions): Promise<FindMembersCursorResult> {
+    const { organizationId, startingAfter, limit, role, status, search } = options;
+    const needle = search?.toLowerCase() ?? '';
+    const matching = (this.members.get(organizationId) ?? [])
+      .filter((member) => !role || parseMemberRoles(member.role).includes(role))
+      .filter((member) => !status || member.status === status)
+      .filter(({ email, name }) => `${email}\n${name}`.toLowerCase().includes(needle));
+    return Promise.resolve(paginateNewestFirst(matching, { startingAfter, limit }));
+  }
+}
 
 export class InMemoryOrganizationRoleRepository implements OrganizationRoleRepositoryPort {
   private readonly roles = new Map<string, OrganizationRole>();
@@ -172,6 +198,15 @@ export class InMemoryInvitationRepository implements InvitationRepositoryPort {
     if (!invitation || invitation.status !== 'pending') return false;
     this.invitations.set(id, { ...invitation, status: 'canceled' });
     return true;
+  }
+
+  deleteExpired(retentionDays: number, limit: number): Promise<number> {
+    const cutoff = Date.now() - retentionDays * MS_PER_DAY;
+    const expired = [...this.invitations.values()]
+      .filter((invitation) => invitation.expiresAt.getTime() < cutoff)
+      .slice(0, limit);
+    expired.forEach(({ id }) => this.invitations.delete(id));
+    return Promise.resolve(expired.length);
   }
 }
 

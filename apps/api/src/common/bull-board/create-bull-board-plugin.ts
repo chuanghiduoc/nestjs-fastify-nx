@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/nestjs';
 import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { FastifyAdapter } from '@bull-board/fastify';
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { timingSafeEqual } from 'node:crypto';
@@ -16,7 +16,11 @@ import {
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { QUEUE_NAMES, sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { clientNetworkKey } from '../auth-http/client-network';
-import { redisFixedWindowAdmit, type FixedWindowAdmission } from '../rate-limit/redis-fixed-window';
+import {
+  redisFixedWindowCharge,
+  redisFixedWindowPeek,
+  type FixedWindowAdmission,
+} from '../rate-limit/redis-fixed-window';
 import {
   buildProblemDetails,
   sendProblem,
@@ -69,11 +73,7 @@ export function createProblemDetailsErrorHandler(): (error: unknown) => {
         ? candidate.title
         : statusTitle(status);
     const rawDetail =
-      typeof candidate.detail === 'string'
-        ? candidate.detail
-        : typeof candidate.message === 'string'
-          ? candidate.message
-          : title;
+      [candidate.detail, candidate.message].find((text) => typeof text === 'string') ?? title;
 
     if (isServerError) {
       // The root onSend normalizer passes a well-formed Problem Details body straight through, so
@@ -131,16 +131,90 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-export async function admitAuthAttempt(
-  redis: Redis,
-  ip: string,
-  authenticated: boolean,
-): Promise<FixedWindowAdmission> {
-  return redisFixedWindowAdmit(
-    redis,
-    `${AUTH_FAILURE_KEY_PREFIX}${clientNetworkKey(ip)}`,
-    { windowMs: BULL_BOARD_AUTH_FAILURE_WINDOW_MS, max: BULL_BOARD_AUTH_FAILURE_MAX },
-    !authenticated,
+const AUTH_FAILURE_BUDGET = {
+  windowMs: BULL_BOARD_AUTH_FAILURE_WINDOW_MS,
+  max: BULL_BOARD_AUTH_FAILURE_MAX,
+};
+
+function authFailureKey(ip: string): string {
+  return `${AUTH_FAILURE_KEY_PREFIX}${clientNetworkKey(ip)}`;
+}
+
+export function admitAuthenticatedAttempt(redis: Redis, ip: string): Promise<FixedWindowAdmission> {
+  return redisFixedWindowPeek(redis, authFailureKey(ip), AUTH_FAILURE_BUDGET);
+}
+
+export function admitFailedAttempt(redis: Redis, ip: string): Promise<FixedWindowAdmission> {
+  return redisFixedWindowCharge(redis, authFailureKey(ip), AUTH_FAILURE_BUDGET);
+}
+
+function holdsOperatorCredentials(request: FastifyRequest, opts: BullBoardOptions): boolean {
+  const credentials = parseBasicAuth(request.headers['authorization']);
+  if (!credentials) return false;
+  // Both checks must run regardless of first result to stay constant-time.
+  const userOk = safeEqual(credentials.user, opts.user);
+  const passOk = safeEqual(credentials.password, opts.password);
+  return userOk && passOk;
+}
+
+function createAccessHook(opts: BullBoardOptions) {
+  return async function requireOperator(request: FastifyRequest, reply: FastifyReply) {
+    const authenticated = holdsOperatorCredentials(request, opts);
+    const admit = authenticated ? admitAuthenticatedAttempt : admitFailedAttempt;
+
+    let admission: FixedWindowAdmission;
+    try {
+      admission = await admit(opts.redis, request.ip);
+    } catch (err) {
+      // Fail closed: without a counter there is no ceiling on credential guessing, and on an admin
+      // surface that ceiling outweighs availability — unlike the public auth routes, where failing
+      // closed would deny every legitimate sign-in too.
+      logger.error(
+        { err, url: sanitizeUrlForLogging(request.url) },
+        'Bull Board auth throttle store unavailable',
+      );
+      return sendProblem(request, reply, {
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        detail: 'Bull Board is temporarily unavailable. Retry shortly.',
+        code: ERROR_CODES.SERVICE_UNAVAILABLE,
+        headers: { 'retry-after': '5' },
+      });
+    }
+
+    if (admission.blocked) {
+      const retryAfter = Math.max(1, Math.ceil(admission.ttlMs / 1000));
+      return sendProblem(request, reply, {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        detail: `Too many failed sign-in attempts. Try again in ${retryAfter} seconds.`,
+        code: ERROR_CODES.RATE_LIMITED,
+        headers: { 'retry-after': String(retryAfter) },
+      });
+    }
+    if (authenticated) return;
+
+    return sendProblem(request, reply, {
+      status: HttpStatus.UNAUTHORIZED,
+      detail: 'Valid Basic Auth credentials are required to access Bull Board.',
+      code: ERROR_CODES.UNAUTHORIZED,
+      headers: { 'WWW-Authenticate': 'Basic realm="Bull Board"' },
+    });
+  };
+}
+
+function createQueues(opts: BullBoardOptions): Queue[] {
+  const queueNames = Object.values(QUEUE_NAMES).flatMap((name) => [name, dlqNameFor(name)]);
+  return queueNames.map(
+    (name) =>
+      new Queue(name, {
+        ...QUEUE_PRODUCER_OPTIONS,
+        connection: {
+          ...QUEUE_COMMAND_OPTIONS,
+          host: opts.redisHost,
+          port: opts.redisPort,
+          password: opts.redisPassword,
+        },
+        prefix: opts.queuePrefix,
+      }),
   );
 }
 
@@ -149,20 +223,7 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
     const serverAdapter = new FastifyAdapter();
     serverAdapter.setBasePath(opts.basePath);
 
-    const queueNames = Object.values(QUEUE_NAMES).flatMap((name) => [name, dlqNameFor(name)]);
-    const rawQueues = queueNames.map(
-      (name) =>
-        new Queue(name, {
-          ...QUEUE_PRODUCER_OPTIONS,
-          connection: {
-            ...QUEUE_COMMAND_OPTIONS,
-            host: opts.redisHost,
-            port: opts.redisPort,
-            password: opts.redisPassword,
-          },
-          prefix: opts.queuePrefix,
-        }),
-    );
+    const rawQueues = createQueues(opts);
     const queues = rawQueues.map((q) => new BullMQAdapter(q));
 
     createBullBoard({ queues, serverAdapter });
@@ -181,53 +242,7 @@ export function createBullBoardPlugin(opts: BullBoardOptions) {
     // Fastify runs instance hooks before route hooks, so a plugin would only see requests this hook
     // already let through — throttling authenticated operators and never the guesser. Replies are
     // sent, not thrown, so the shape never depends on which error handler owns the enclosing scope.
-    fastify.addHook('onRequest', async (request, reply) => {
-      const credentials = parseBasicAuth(request.headers['authorization']);
-      let authenticated = false;
-      if (credentials) {
-        // Both checks must run regardless of first result to stay constant-time.
-        const userOk = safeEqual(credentials.user, opts.user);
-        const passOk = safeEqual(credentials.password, opts.password);
-        authenticated = userOk && passOk;
-      }
-
-      let admission: FixedWindowAdmission;
-      try {
-        admission = await admitAuthAttempt(opts.redis, request.ip, authenticated);
-      } catch (err) {
-        // Fail closed: without a counter there is no ceiling on credential guessing, and on an admin
-        // surface that ceiling outweighs availability — unlike the public auth routes, where failing
-        // closed would deny every legitimate sign-in too.
-        logger.error(
-          { err, url: sanitizeUrlForLogging(request.url) },
-          'Bull Board auth throttle store unavailable',
-        );
-        return sendProblem(request, reply, {
-          status: HttpStatus.SERVICE_UNAVAILABLE,
-          detail: 'Bull Board is temporarily unavailable. Retry shortly.',
-          code: ERROR_CODES.SERVICE_UNAVAILABLE,
-          headers: { 'retry-after': '5' },
-        });
-      }
-
-      if (admission.blocked) {
-        const retryAfter = Math.max(1, Math.ceil(admission.ttlMs / 1000));
-        return sendProblem(request, reply, {
-          status: HttpStatus.TOO_MANY_REQUESTS,
-          detail: `Too many failed sign-in attempts. Try again in ${retryAfter} seconds.`,
-          code: ERROR_CODES.RATE_LIMITED,
-          headers: { 'retry-after': String(retryAfter) },
-        });
-      }
-      if (authenticated) return;
-
-      return sendProblem(request, reply, {
-        status: HttpStatus.UNAUTHORIZED,
-        detail: 'Valid Basic Auth credentials are required to access Bull Board.',
-        code: ERROR_CODES.UNAUTHORIZED,
-        headers: { 'WWW-Authenticate': 'Basic realm="Bull Board"' },
-      });
-    });
+    fastify.addHook('onRequest', createAccessHook(opts));
 
     await fastify.register(serverAdapter.registerPlugin(), {
       prefix: opts.basePath,

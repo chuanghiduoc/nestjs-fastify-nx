@@ -165,4 +165,22 @@ describe('PrismaSessionRepository (integration)', () => {
     expect(await prisma.db.session.count({ where: { userId: USER_ID } })).toBe(1);
     expect(await prisma.db.session.count({ where: { id: other } })).toBe(1);
   });
+
+  it('deletes sessions past their grace period, one bounded batch at a time', async () => {
+    const graceMs = 86_400_000;
+    const expiredAt = (extraMs: number) => ({
+      expiresAt: new Date(Date.now() - graceMs - extraMs),
+    });
+    const withinGrace = '019dd1a5-9235-70db-8d57-540100000023';
+    await seedSession('019dd1a5-9235-70db-8d57-540100000021', USER_ID, expiredAt(60_000));
+    await seedSession('019dd1a5-9235-70db-8d57-540100000022', USER_ID, expiredAt(60_000));
+    await seedSession(withinGrace, USER_ID, expiredAt(-60_000));
+
+    expect(await repository.deleteExpired(1, 1)).toBe(1);
+    expect(await repository.deleteExpired(1, 10)).toBe(1);
+    expect(await repository.deleteExpired(1, 10)).toBe(0);
+    expect(await prisma.db.session.findMany({ select: { id: true } })).toEqual([
+      { id: withinGrace },
+    ]);
+  });
 }, 90_000);

@@ -3,8 +3,9 @@ import type { Redis } from 'ioredis';
 import {
   FIXED_WINDOW_ADMIT_SCRIPT,
   FIXED_WINDOW_INCR_SCRIPT,
-  redisFixedWindowAdmit,
+  redisFixedWindowCharge,
   redisFixedWindowIncr,
+  redisFixedWindowPeek,
 } from './redis-fixed-window';
 
 function makeRedis(evalResult: unknown): Redis {
@@ -39,14 +40,14 @@ describe('redisFixedWindowIncr', () => {
   });
 });
 
-describe('redisFixedWindowAdmit', () => {
+describe('fixed-window admission', () => {
   const budget = { windowMs: 60_000, max: 10 };
 
   it('passes the script, key, window, budget and charge flag to EVAL', async () => {
     const redis = makeRedis([0, 60_000]);
 
-    await redisFixedWindowAdmit(redis, 'k', budget, true);
-    await redisFixedWindowAdmit(redis, 'k', budget, false);
+    await redisFixedWindowCharge(redis, 'k', budget);
+    await redisFixedWindowPeek(redis, 'k', budget);
 
     expect(redis.eval).toHaveBeenNthCalledWith(
       1,
@@ -71,7 +72,7 @@ describe('redisFixedWindowAdmit', () => {
   it('reports an admitted attempt, clamping the TTL of a key that does not exist', async () => {
     const redis = makeRedis([0, -2]);
 
-    await expect(redisFixedWindowAdmit(redis, 'k', budget, false)).resolves.toEqual({
+    await expect(redisFixedWindowPeek(redis, 'k', budget)).resolves.toEqual({
       blocked: false,
       ttlMs: 0,
     });
@@ -80,7 +81,7 @@ describe('redisFixedWindowAdmit', () => {
   it('reports a spent budget with the time left, coercing string replies', async () => {
     const redis = makeRedis(['1', '45000']);
 
-    await expect(redisFixedWindowAdmit(redis, 'k', budget, true)).resolves.toEqual({
+    await expect(redisFixedWindowCharge(redis, 'k', budget)).resolves.toEqual({
       blocked: true,
       ttlMs: 45_000,
     });
@@ -89,7 +90,7 @@ describe('redisFixedWindowAdmit', () => {
   it('throws on a malformed reply instead of admitting the attempt', async () => {
     const redis = makeRedis(['nope', 1000]);
 
-    await expect(redisFixedWindowAdmit(redis, 'k', budget, true)).rejects.toThrow(
+    await expect(redisFixedWindowCharge(redis, 'k', budget)).rejects.toThrow(
       /Unexpected fixed-window admission reply/,
     );
   });

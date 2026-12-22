@@ -16,13 +16,6 @@ export class PrismaPersonalOrganizationRepository implements PersonalOrganizatio
     return membership?.organizationId ?? null;
   }
 
-  findUserIdentity(userId: string): Promise<{ name: string; email: string }> {
-    return this.prisma.writeTarget().user.findUniqueOrThrow({
-      where: { id: userId },
-      select: { name: true, email: true },
-    });
-  }
-
   async createIfAbsent(userId: string, name: string, slug: string): Promise<string> {
     const create = async (tx: TransactionClient): Promise<string> => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`;
@@ -45,6 +38,6 @@ export class PrismaPersonalOrganizationRepository implements PersonalOrganizatio
     };
 
     const transaction = this.prisma.currentTransaction;
-    return transaction ? create(transaction) : this.prisma.db.$transaction(create);
+    return transaction ? create(transaction) : this.prisma.transaction(create);
   }
 }

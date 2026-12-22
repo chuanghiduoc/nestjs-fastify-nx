@@ -8,7 +8,10 @@ import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { PostgresPbacAdapter } from './postgres-pbac.adapter';
-import { describeAuthorizationConformance, CONFORMANCE_IDS } from './authorization-conformance';
+import {
+  describeAuthorizationConformance,
+  CONFORMANCE_IDS,
+} from '../testing/authorization-conformance';
 
 const NO_PERMISSIONS = '{}';
 

@@ -21,7 +21,11 @@ export class PrismaHealthIndicator {
   async isHealthy(key: string): Promise<HealthIndicatorResult> {
     const indicator = this.healthIndicator.check(key);
     try {
-      await withTimeout(this.prisma.db.$queryRaw`SELECT 1`, PROBE_TIMEOUT_MS, 'Health probe');
+      await withTimeout(
+        this.prisma.writeTarget().$queryRaw`SELECT 1`,
+        PROBE_TIMEOUT_MS,
+        'Health probe',
+      );
       return indicator.up();
     } catch (error) {
       this.logger.warn({ err: error }, 'database readiness probe failed');

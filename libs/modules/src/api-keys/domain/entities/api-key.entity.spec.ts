@@ -89,4 +89,31 @@ describe('ApiKey', () => {
   it('rejects a name that is empty once trimmed', () => {
     expect(() => issue({ name: '   ' })).toThrow(DomainException);
   });
+
+  describe('isUsableAt', () => {
+    const now = new Date('2026-08-01T12:00:00.000Z');
+    const live = {
+      id: '019dd1a5-9235-70db-8d57-54ef90800003',
+      organizationId: ORG_ID,
+      name: 'CI bot',
+      prefix: 'sk_12345678',
+      keyHash: 'digest',
+      scopes: [PERMISSIONS.FEATURE_FLAG_READ],
+      createdById: USER_ID,
+      lastUsedAt: null,
+      expiresAt: null,
+      revokedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    it.each([
+      ['a key that never expires', {}, true],
+      ['a key one millisecond before its expiry', { expiresAt: new Date(+now + 1) }, true],
+      ['a key at the moment of its expiry', { expiresAt: now }, false],
+      ['a revoked key that never expires', { revokedAt: now }, false],
+    ])('answers for %s', (_case, overrides, usable) => {
+      expect(ApiKey.reconstitute({ ...live, ...overrides }).isUsableAt(now)).toBe(usable);
+    });
+  });
 });

@@ -149,6 +149,12 @@ export class ApiKey {
     return new ApiKey(raw);
   }
 
+  isUsableAt(now: Date): boolean {
+    const { expiresAt, revokedAt } = this.props;
+    if (revokedAt !== null) return false;
+    return expiresAt === null || expiresAt.getTime() > now.getTime();
+  }
+
   get id(): string {
     return this.props.id;
   }

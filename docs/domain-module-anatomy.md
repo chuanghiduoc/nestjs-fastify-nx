@@ -206,7 +206,6 @@ export const USER_REPOSITORY_PORT = Symbol('USER_REPOSITORY_PORT');
 export interface UserRepositoryPort {
   findById(id: string): Promise<User | null>;
   findByEmail(email: string): Promise<User | null>;
-  findAllCursor(options: FindAllCursorOptions): Promise<FindAllCursorResult>;
   save(user: User): Promise<void>;
 }
 ```
@@ -277,65 +276,67 @@ Single-item read (`users/application/queries/get-user-profile.ts`):
 
 ```typescript
 export interface UserProfileResult {
-  id: string; email: string; name: string; role: UserRole; status: UserStatus;
-  createdAt: Date; updatedAt: Date;
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  status: UserStatus;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export class GetUserProfileQuery extends Query<UserProfileResult> {
-  constructor(readonly userId: string) { super(); }
+  constructor(readonly userId: string) {
+    super();
+  }
 }
 
 @QueryHandler(GetUserProfileQuery)
-export class GetUserProfileHandler implements IQueryHandler<GetUserProfileQuery, UserProfileResult> {
+export class GetUserProfileHandler implements IQueryHandler<
+  GetUserProfileQuery,
+  UserProfileResult
+> {
   constructor(@Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort) {}
 
   async execute(query: GetUserProfileQuery): Promise<UserProfileResult> {
     const user = await this.users.findById(query.userId);
-    if (!user) {
-      // `title` is required for any kind other than 'validation': the default titles itself with a
-      // business-rule literal that only reads right there — and a literal is never translated,
-      // because the filter only translates dotted i18n keys.
-      throw new DomainException({
-        kind: 'not_found',
-        title: I18N_KEYS.common.not_found,
-        code: ERROR_CODES.USER_NOT_FOUND,
-        messageKey: I18N_KEYS.errors.users.not_found,
-        violations: [...],
-      });
-    }
-    return { id: user.id, email: user.email.toString(), name: user.name, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt };
+    if (!user) throw userNotFound();
+    return {
+      id: user.id,
+      email: user.email.toString(),
+      name: user.name,
+      role: user.role,
+      status: user.status,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
   }
 }
 ```
 
-Cursor-paginated list (`users/application/queries/list-users-cursor.ts`):
+Build the exception in a factory (`users/application/user-errors.ts`) with
+`fieldProblem(...)`. The function sets the `title` that matches the `kind`. The
+default title is correct for `validation` only.
+
+Cursor-paginated list (`organizations/application/queries/list-members.ts`):
 
 ```typescript
-export interface ListUsersCursorResult {
-  data: UserListItemDto[];
+export interface ListMembersResult {
+  data: MemberListItemDto[];
   hasMore: boolean;
   lastCursor: string | null;
 }
 
-export class ListUsersCursorQuery extends Query<ListUsersCursorResult> {
-  constructor(
-    readonly organizationId: string,
-    readonly limit: number,
-    readonly options: {
-      startingAfter?: string;
-      role?: string;
-      status?: string;
-      search?: string;
-    } = {},
-  ) {
+export class ListMembersQuery extends Query<ListMembersResult> {
+  constructor(organizationId: string, limit: number, filters: ListMembersFilters = {}) {
     super();
+    // assigns organizationId, limit, startingAfter, role, status and search
   }
 }
 ```
 
-The handler calls `users.findAllCursor(...)`, maps entities to
-`UserListItemDto`, and computes `lastCursor` via
-`encodeCursor(lastItem.createdAt, lastItem.id)` — see
+The handler calls `members.findAllCursor(...)`, maps records to
+`MemberListItemDto`, and computes `lastCursor` via `lastCursorOf(items)` — see
 [`architecture.md`](./architecture.md) for the cursor contract.
 
 **Rules**: domain-not-found is a `DomainException({ kind: 'not_found' })`, never a
@@ -347,19 +348,19 @@ status and renders RFC 9457 Problem Details. See [error-handling.md](./error-han
 A **pure TypeScript interface, no decorators**, declared in the operation
 file that produces it (leaf) or in `application/dto/<name>.dto.ts` when
 several engine operations share it (`organizations`'
-`application/dto/organization-role-application.dto.ts`, `users`'
-`application/dto/user-list-item.dto.ts`). Application code must stay
+`application/dto/organization-role-application.dto.ts` and
+`application/dto/member-list-item.dto.ts`). Application code must stay
 framework-agnostic — the same handler could run from REST, GraphQL, or a
 queue consumer.
 
 ```typescript
-// users/application/dto/user-list-item.dto.ts
-export interface UserListItemDto {
+// organizations/application/dto/member-list-item.dto.ts
+export interface MemberListItemDto {
   id: string;
   email: string;
   name: string;
-  role: UserRole;
-  status: UserStatus;
+  role: string;
+  status: UserStatusValue;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -410,7 +411,8 @@ here). BullMQ custom `jobId`s must never contain `:`.
 ### `prisma-<ctx>.repository.ts` — the Prisma adapter
 
 An `@Injectable()` implementing a repository port, talking to Prisma — the
-only file in the context importing `@nestjs-fastify-nx/infra/database`. Prisma
+only kind of file in the context that reads or writes a table. A command
+handler imports `PrismaService` only to open `prisma.transaction(...)`. Prisma
 types (`Prisma`, model rows) come from that same barrel, not from
 `@prisma/client` directly (the Prisma 7 `prisma-client` generator emits into
 the database lib and re-exports through its barrel). Create one per
@@ -439,18 +441,14 @@ export class PrismaUserRepository implements UserRepositoryPort {
     const raw = await this.prisma.writeTarget().user.findUnique({ where: { id } });
     return raw ? this.mapToEntity(raw as UserRow) : null;
   }
-
-  async findAllCursor(options: FindAllCursorOptions): Promise<FindAllCursorResult> {
-    // builds a Prisma `where`, reads from this.prisma.readTarget() (replica-tolerant), take: limit + 1
-  }
 }
 ```
 
 `this.prisma.writeTarget()` serves `findById`, `findByEmail`, `save` — the
 primary client, or the ambient transaction when `prisma.transaction(...)` is
-open. `this.prisma.readTarget()` serves `findAllCursor` — the replica when
-`DATABASE_REPLICA_URL` is set, falling back to the primary. Never call
-`prisma.db` / `prisma.dbRead` directly: those bypass the AsyncLocalStorage
+open. `this.prisma.readTarget()` serves the `findAllCursor` lists — the replica when
+`DATABASE_REPLICA_URL` is set, falling back to the primary. Lint refuses a query
+through `prisma.db` / `prisma.dbRead`: those bypass the AsyncLocalStorage
 transaction and silently lose outbox atomicity. See
 [`architecture.md`](./architecture.md) for the read-your-writes rule and
 `docs/contributor-gotchas.md` for the transaction accessor contract.
@@ -519,9 +517,9 @@ export class UsersController {
 }
 ```
 
-`ListUsersCursorQuery` is dispatched the same way, but from
-`AdminUsersController` in the `admin` **composition** lib — listing all users
-is admin-only/cross-cutting, while `/users/me` is self-service. This is the
+`ListMembersQuery` of `organizations` is dispatched the same way, but from
+`AdminUsersController` in the `admin` **composition** lib — the admin surface
+groups routes of several contexts, while `/users/me` is self-service. This is the
 concrete instance of "composition orchestrates, modules own the rule" (see
 [`architecture.md`](./architecture.md)).
 
@@ -564,13 +562,13 @@ fields without redeclaring them.
 
 **Which DTO lives where, and why**:
 
-| DTO                        | File role    | Decorators                                 | Reason                                                      |
-| -------------------------- | ------------ | ------------------------------------------ | ----------------------------------------------------------- |
-| `UserProfileResult`        | application  | none                                       | pure use-case output, reusable from GraphQL/queue consumers |
-| `UserListItemDto`          | application  | none                                       | shaped for the query handler, not HTTP                      |
-| `UserProfileResponseDto`   | presentation | `@ApiProperty`                             | Swagger contract for `GET /users/me`                        |
-| `UserListItemResponseDto`  | presentation | `@ApiProperty`                             | Swagger contract for the admin list item                    |
-| `ListUsersCursorFilterDto` | presentation | `class-validator` + `@ApiPropertyOptional` | validates + documents the incoming query string             |
+| DTO                       | File role    | Decorators                                 | Reason                                                      |
+| ------------------------- | ------------ | ------------------------------------------ | ----------------------------------------------------------- |
+| `UserProfileResult`       | application  | none                                       | pure use-case output, reusable from GraphQL/queue consumers |
+| `MemberListItemDto`       | application  | none                                       | shaped for the query handler, not HTTP                      |
+| `UserProfileResponseDto`  | presentation | `@ApiProperty`                             | Swagger contract for `GET /users/me`                        |
+| `UserListItemResponseDto` | presentation | `@ApiProperty`                             | Swagger contract for the admin list item                    |
+| `ListMembersFilterDto`    | presentation | `class-validator` + `@ApiPropertyOptional` | validates + documents the incoming query string             |
 
 **Rules**: never let `@nestjs/swagger` or `class-validator` leak into an
 operation file, a port, or a module. In a leaf the presentation DTO lives in
@@ -585,6 +583,8 @@ port→adapter binding), and imports.
 
 ```typescript
 // libs/modules/src/users/users.module.ts
+// @Global() because the module exports a port that its contract/ publishes.
+@Global()
 @Module({
   imports: [UsersListenersModule],
   controllers: [UsersController],
@@ -593,18 +593,19 @@ port→adapter binding), and imports.
     // Query handlers registered with the global QueryBus by CqrsModule's explorer;
     // consumers dispatch via QueryBus, so they aren't exported for direct DI.
     GetUserProfileHandler,
-    ListUsersCursorHandler,
+    { provide: USER_DIRECTORY_PORT, useClass: UserDirectory },
   ],
+  exports: [USER_DIRECTORY_PORT],
 })
 export class UsersModule {}
 ```
 
 Importing `UsersListenersModule` (rather than re-declaring `MessagingModule`
 / `RedisQueueModule` / the Bull queue registration here too) pulls in
-`UserRegisteredListener` without registering it twice. A module exports a
-port token only when another context genuinely needs to inject that
-repository directly — nothing does for `users` today, so it exports nothing;
-never export a handler, they're found by the CQRS bus explorer purely
+`UserRegisteredListener` without registering it twice. Never export a
+repository token: a repository is private to its context, and lint rejects the
+export. A module exports only the token of a port that its `contract/`
+publishes. Never export a handler, they're found by the CQRS bus explorer purely
 because they're in `providers`.
 
 **The `*-listeners.module.ts` split** (`users-listeners.module.ts`) is an
@@ -654,17 +655,8 @@ export {
   GetUserProfileQuery,
   type UserProfileResult,
 } from './application/queries/get-user-profile';
-export {
-  ListUsersCursorQuery,
-  type ListUsersCursorResult,
-} from './application/queries/list-users-cursor';
-export type { UserListItemDto } from './application/dto/user-list-item.dto';
 
-export { ListUsersCursorFilterDto } from './presentation/dto/list-users-cursor-filter.dto';
-export {
-  UserListItemResponseDto,
-  UserProfileResponseDto,
-} from './presentation/dto/auth-response.dto';
+export { UserProfileResponseDto } from './presentation/dto/auth-response.dto';
 ```
 
 **Rules**: export only what a consumer genuinely needs — handlers, the entity
@@ -696,15 +688,19 @@ export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAd
   `libs/composition/*` import the package subpath freely. Another context
   imports it only along an edge in `CONTRACT_EDGES`
   (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the
-  edges must stay acyclic. Today the only edge is
-  `notifications → organizations`.
+  edges must stay acyclic. Today the edges are `api-keys → organizations`,
+  `notifications → organizations` and `organizations → users`.
 - A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files
   inside its own `contract/` folder. Lint rejects anything else.
 - A consumer that records every stream (`audit-log`) keeps its own tolerant
   local schema with only the fields it reads. It needs no edge.
 - Event names stay in `DOMAIN_EVENTS` in `@nestjs-fastify-nx/shared`.
 - A port in a contract is an interface, its injection token, and its input and
-  result types. No context of this template publishes one.
+  result types. `organizations` publishes `ORGANIZATION_MEMBERSHIP_PORT`, and
+  `users` publishes `USER_DIRECTORY_PORT`.
+- A port that takes a row lock must run in the transaction of the caller. Read
+  `prisma.currentTransaction` and throw if there is none.
+  `holdMembership` in `organizations` is the example.
 - The types of a port use primitives and types from `@nestjs-fastify-nx/shared`.
   A value object stays inside the owning context.
 - The owning context implements the port. Do not put a port of a context in
@@ -720,13 +716,13 @@ or an infra folder for tables that no context owns (`outbox_events`,
 `accounts`, `verifications`). `libs-groups/prisma-table-ownership` reports a
 delegate call (`client.featureFlag.findMany`), a relation key inside a query
 (`memberships: { some: ... }`, `include: { memberships: ... }`) or a raw-SQL
-table name when the context or app does not own the table. A named grant in
-the same file permits a known exception; a `read` grant does not permit
-writes. The rule is type-aware: it fires only when the receiver is the Prisma
+table name when the context, infra folder or app does not own the table. Only the
+owner writes a table. `TABLE_GRANTS` in the same file declares each read of a table
+of another owner, with a reason and a spec. The rule is type-aware: it fires only when the receiver is the Prisma
 client or a transaction client, so `session.user` or `dto.team` never match.
 A new model without an owner fails the map spec. See
 [`scaling-to-services.md`](./scaling-to-services.md#table-ownership) for the
-current grants.
+declared reads.
 
 ### `testing/` (engine) or flat `in-memory-*.ts` / `mock-*.ts` (leaf) — fakes and factories
 

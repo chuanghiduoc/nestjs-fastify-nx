@@ -4,6 +4,17 @@ import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { createMigratedTestDatabase, type TestDatabase } from '@nestjs-fastify-nx/testing';
 import { createAuthMutationTransactions } from './auth-mutation-transaction';
 import { createBetterAuth } from './better-auth.config';
+import type { OrganizationPolicy } from './auth-policies';
+
+const permissivePolicy: OrganizationPolicy = {
+  assertCanInvite: () => Promise.resolve(),
+  assertCanAssignRoles: () => Promise.resolve(),
+  assertCanRetireRole: () => Promise.resolve(),
+  assertRolesDefined: () => Promise.resolve(),
+  assertCanDeleteAccount: () => Promise.resolve(),
+  releaseMemberships: () => Promise.resolve(),
+  refusalOf: () => undefined,
+};
 
 describe('Authentication mutation transactions (integration)', () => {
   let database: TestDatabase;
@@ -83,12 +94,15 @@ describe('Authentication mutation transactions (integration)', () => {
 
   it('commits account deletion and token consumption before surfacing the direct callback redirect', async () => {
     const auth = createBetterAuth(prisma.db, { send: () => Promise.resolve() }, {} as I18nService, {
-      resolveOrganizationId: async (userId) => {
-        const organization = await prisma.db.organization.create({
-          data: { name: 'Deletion Fixture', slug: 'deletion-' + userId },
-        });
-        return organization.id;
+      session: {
+        resolveOrganizationId: async (userId) => {
+          const organization = await prisma.db.organization.create({
+            data: { name: 'Deletion Fixture', slug: 'deletion-' + userId },
+          });
+          return organization.id;
+        },
       },
+      organization: () => permissivePolicy,
     });
     const signUp = await auth.api.signUpEmail({
       body: {

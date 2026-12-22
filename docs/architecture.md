@@ -136,7 +136,8 @@ the examples.
 **Infra group** — `libs/infra/src/<folder>/` is the adapter counterpart: one Nx
 project (`infra`, tag `scope:infra`) and one workspace package whose `exports`
 map resolves `@nestjs-fastify-nx/infra/<folder>` to that folder's `index.ts`
-(plus `@nestjs-fastify-nx/infra/authorization/testing`). The eight folders are
+(plus `@nestjs-fastify-nx/infra/auth/testing` and
+`@nestjs-fastify-nx/infra/authorization/testing`). The eight folders are
 `auth`, `authorization`, `database`, `i18n`, `messaging`, `observability`,
 `redis`, `storage`. Sibling folders may import only along the documented DAG —
 `auth → database, i18n`, `authorization → auth, database`, `messaging →
@@ -151,9 +152,9 @@ adapters — they only consume the resulting session via `BetterAuthGuard`.
 
 Scope-level edges are enforced by `@nx/enforce-module-boundaries`; the edges
 **between folders** inside a group are enforced by the custom
-`libs-groups/no-cross-context-imports` rule (see `eslint.config.mjs`). The
-`modules` group allows no sibling-folder import at all; the `infra` group allows
-only its documented DAG — `auth → database, i18n`, `authorization → auth,
+`libs-groups/no-cross-context-imports` rule (see `eslint.config.mjs`). In the
+`modules` group, a context imports only the `contract/` of another context, along an
+edge that `CONTRACT_EDGES` declares. The `infra` group allows only its documented DAG — `auth → database, i18n`, `authorization → auth,
 database`, `messaging → database`:
 
 | Source tag          | Allowed dependencies                                 |
@@ -216,8 +217,8 @@ flowchart TD
 
 ### Why `scope:composition`?
 
-Bounded contexts must not depend on each other directly — that's the whole
-point of DDD isolation. When a feature genuinely needs to combine multiple
+A bounded context sees another context only through its `contract/` and its
+events. When a feature genuinely needs to combine multiple
 contexts (e.g. an admin dashboard that lists users _and_ audit logs), it lives
 in a **composition lib** tagged `scope:composition`. Flow is one-way:
 composition → modules. A feature module can never import a composition lib.
@@ -227,8 +228,8 @@ exposes admin-only routes, but `users` knows nothing about it.
 
 ### Test files
 
-`*.spec.ts`, `*.integration.ts`, and `e2e/**/*.ts` are exempt from boundary
-rules and may import `scope:testing` (Testcontainers helpers, fixtures).
+The boundary rules apply to production code. `*.spec.ts`, `*.integration.ts`, and
+`e2e/**/*.ts` may cross a boundary and may import `scope:testing` (Testcontainers helpers, fixtures).
 
 ## Auth Flow
 
@@ -262,7 +263,7 @@ GET /api/v1/users/me → UsersController.getProfile (BetterAuthGuard)
 
 GET /api/v1/admin/users → AdminUsersController.list (BetterAuthGuard + PermissionGuard)
   → PermissionGuard resolves `member:read` for (user, active organization) and 403s without it
-  → QueryBus.execute(ListUsersCursorQuery) → ListUsersCursorHandler (cursor-paginated)
+  → QueryBus.execute(ListMembersQuery) → ListMembersHandler (cursor-paginated)
 
 GET /api/v1/feature-flags (Authorization: Bearer sk_…) → FeatureFlagsController.list
   → ApiKeyGuard verifies the digest, stamps req.apiKey, BetterAuthGuard steps aside
@@ -558,7 +559,8 @@ Controllers wire the contract through three decorators from
 
 ## Eventing
 
-Domain events are durable. The outbox table `outbox_events` holds every event, and the
+Domain events are durable. The outbox is a transfer point, not a queue: read
+[What the outbox is for](./code-standards.md#what-the-outbox-is-for). The outbox table `outbox_events` holds every event, and the
 `OutboxRelayService` in the scheduler delivers them at least once.
 
 1. A write produces an outbox row **in the same transaction** as the state change. There are two
@@ -649,7 +651,7 @@ flowchart TD
     OR["Outbox relay (tx)"] --> db
     CH["Command handlers (tx)"] --> db
     FW["findById / findByEmail<br/>read-your-writes"] --> db
-    FA["findAllCursor (admin list)"] --> dbRead
+    FA["findAllCursor (member list)"] --> dbRead
 
     classDef primary fill:#1e3a8a,stroke:#1e40af,color:#fff;
     classDef replica fill:#065f46,stroke:#047857,color:#fff;
@@ -669,9 +671,9 @@ flowchart TD
 
 ### What uses `dbRead` (replica, falls back to primary)
 
-| Consumer                             | Notes                                              |
-| ------------------------------------ | -------------------------------------------------- |
-| `PrismaUserRepository.findAllCursor` | Admin user-list — stale by a few ms is acceptable. |
+| Consumer                               | Notes                                          |
+| -------------------------------------- | ---------------------------------------------- |
+| `PrismaMemberRepository.findAllCursor` | Member list — stale by a few ms is acceptable. |
 
 ### Read-your-writes pattern
 

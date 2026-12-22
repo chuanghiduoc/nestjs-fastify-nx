@@ -30,4 +30,5 @@ export interface SessionRepositoryPort {
   /** Deletes one session owned by the user; false when it did not exist. */
   deleteForUser(userId: string, id: string): Promise<boolean>;
   deleteAllForUserExcept(userId: string, keepSessionId: string): Promise<number>;
+  deleteExpired(graceDays: number, limit: number): Promise<number>;
 }

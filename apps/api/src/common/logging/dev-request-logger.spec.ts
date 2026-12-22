@@ -25,7 +25,7 @@ describe('registerDevRequestLogger', () => {
   let log: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    log = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   });
 
   afterEach(() => vi.restoreAllMocks());

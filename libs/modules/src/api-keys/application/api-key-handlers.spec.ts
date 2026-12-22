@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import type { OrganizationMembershipPort } from '@nestjs-fastify-nx/modules/organizations/contract';
 import { DOMAIN_EVENTS, PERMISSIONS, type Permission } from '@nestjs-fastify-nx/shared';
 import { ApiKey } from '../domain/entities/api-key.entity';
 import { InMemoryApiKeyRepository } from '../testing/in-memory-api-key-repository';
+import { ApiKeyIssuerService } from './api-key-issuer.service';
 import { CreateApiKeyHandler } from './commands/create-api-key';
 import { CreateApiKeyCommand } from './commands/create-api-key';
 import { RevokeApiKeyHandler } from './commands/revoke-api-key';
@@ -19,6 +21,10 @@ const USER_ID = '019dd1a5-9235-70db-8d57-54ef90900003';
 const prismaDouble = {
   transaction: (fn: () => Promise<unknown>) => fn(),
 } as unknown as PrismaService;
+
+const issuerIsMember: OrganizationMembershipPort = {
+  holdMembership: () => Promise.resolve(true),
+};
 
 function eventsDouble(): EventPublisherPort & { publish: ReturnType<typeof vi.fn> } {
   return {
@@ -36,6 +42,10 @@ function authorizationHolding(permissions: readonly Permission[]): Authorization
   return {
     permissionsFor: vi.fn().mockResolvedValue(permissions),
   } as unknown as AuthorizationPort;
+}
+
+function issuerHolding(permissions: readonly Permission[]): ApiKeyIssuerService {
+  return new ApiKeyIssuerService(authorizationHolding(permissions), issuerIsMember);
 }
 
 function seedKey(repository: InMemoryApiKeyRepository, organizationId = ORG_ID): ApiKey {
@@ -60,7 +70,7 @@ describe('CreateApiKeyHandler', () => {
   it('returns the raw key exactly once and persists only its digest', async () => {
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
+      issuerHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
     );
@@ -88,7 +98,7 @@ describe('CreateApiKeyHandler', () => {
     const events = eventsDouble();
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
+      issuerHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       events,
     );
@@ -115,7 +125,7 @@ describe('CreateApiKeyHandler', () => {
   it('refuses a scope the caller does not hold', async () => {
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
+      issuerHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
     );
@@ -136,7 +146,7 @@ describe('CreateApiKeyHandler', () => {
     const authorization = authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]);
     const handler = new CreateApiKeyHandler(
       repository,
-      authorization,
+      new ApiKeyIssuerService(authorization, issuerIsMember),
       prismaDouble,
       eventsDouble(),
     );

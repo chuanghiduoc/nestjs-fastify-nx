@@ -1,0 +1,27 @@
+export interface MembershipKey {
+  readonly organizationId: string;
+  readonly userId: string;
+}
+
+export interface RoleReference {
+  readonly id?: string;
+  readonly name?: string;
+}
+
+export interface InvitationLock {
+  readonly organizationId: string;
+  readonly email: string;
+  readonly roles: readonly string[];
+}
+
+export interface OrganizationPolicyRepositoryPort {
+  findMemberRole(member: MembershipKey): Promise<string | null>;
+  findRolePermissions(organizationId: string, roles: readonly string[]): Promise<string[]>;
+  countRoles(organizationId: string, roles: readonly string[]): Promise<number>;
+  lockInvitation(invitation: InvitationLock): Promise<void>;
+  lockRole(organizationId: string, reference: RoleReference): Promise<string | null>;
+  hasPendingInvitation(organizationId: string, role: string): Promise<boolean>;
+  isLastOwnerOfOthers(userId: string): Promise<boolean>;
+  deleteMemberships(userId: string): Promise<void>;
+  isOwnerRequiredViolation(error: unknown): boolean;
+}

@@ -1,8 +1,8 @@
 import {
   CanActivate,
   ExecutionContext,
+  Inject,
   Injectable,
-  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -10,11 +10,11 @@ import type { FastifyRequest } from 'fastify';
 import { ClsService } from 'nestjs-cls';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { hashApiKey, looksLikeApiKey, type Permission } from '@nestjs-fastify-nx/shared';
+import { looksLikeApiKey } from '@nestjs-fastify-nx/shared';
 import { ALLOW_API_KEY_KEY } from './allow-api-key.decorator';
 import { isPublic, requestOf } from './request-context';
 import type { AuthenticatedApiKey } from './api-key.types';
+import { AUTH_POLICIES, type AuthPolicies } from './auth-policies';
 
 type RequestWithApiKey = FastifyRequest & { apiKey?: AuthenticatedApiKey };
 
@@ -32,11 +32,9 @@ function invalidCredential(): UnauthorizedException {
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
-  private readonly logger = new Logger(ApiKeyGuard.name);
-
   constructor(
     private readonly reflector: Reflector,
-    private readonly prisma: PrismaService,
+    @Inject(AUTH_POLICIES) private readonly policies: AuthPolicies,
     private readonly cls: ClsService<RequestContextStore>,
   ) {}
 
@@ -57,45 +55,14 @@ export class ApiKeyGuard implements CanActivate {
     // confirmed or denied by timing, and stops it reaching a handler that expects a user.
     if (!allowed) throw invalidCredential();
 
-    const row = await this.prisma.db.apiKey.findUnique({
-      where: { keyHash: hashApiKey(presented) },
-      select: {
-        id: true,
-        organizationId: true,
-        scopes: true,
-        expiresAt: true,
-        revokedAt: true,
-      },
-    });
+    const apiKey = await this.policies.apiKeys.authenticate(presented);
+    if (!apiKey) throw invalidCredential();
 
-    if (!row || row.revokedAt !== null) throw invalidCredential();
-    if (row.expiresAt !== null && row.expiresAt.getTime() <= Date.now()) {
-      throw invalidCredential();
-    }
-
-    request.apiKey = {
-      apiKeyId: row.id,
-      organizationId: row.organizationId,
-      scopes: row.scopes as Permission[],
-    };
-
+    request.apiKey = apiKey;
     if (this.cls.isActive()) {
-      this.cls.set(REQUEST_CONTEXT_KEYS.organizationId, row.organizationId);
+      this.cls.set(REQUEST_CONTEXT_KEYS.organizationId, apiKey.organizationId);
     }
-
-    this.touchLastUsed(row.id);
-
     return true;
-  }
-
-  // Fire-and-forget: last-used is telemetry, and awaiting it would put a write on the hot path of
-  // every machine request. A failure must never fail the request it is describing.
-  private touchLastUsed(id: string): void {
-    void this.prisma.db.apiKey
-      .update({ where: { id }, data: { lastUsedAt: new Date() } })
-      .catch((err: unknown) => {
-        this.logger.warn({ err, apiKeyId: id }, 'Failed to record API key last-used timestamp');
-      });
   }
 
   private extractKey(request: FastifyRequest): string | null {

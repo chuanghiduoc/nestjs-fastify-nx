@@ -13,7 +13,7 @@ function makePrisma(overrides: {
   const { hasReplica = true, queryResult, queryThrows } = overrides;
 
   const dbRead = {
-    $queryRawUnsafe: queryThrows
+    $queryRaw: queryThrows
       ? () => Promise.reject(queryThrows)
       : () => Promise.resolve(queryResult ?? []),
   };
@@ -50,13 +50,14 @@ describe('PrismaReplicationLagHealthIndicator', () => {
     const queryRaw = vi.fn().mockResolvedValue([{ lag_seconds: 0, is_replica: true }]);
     const indicator = makeIndicator({
       hasReplica: true,
-      dbRead: { $queryRawUnsafe: queryRaw },
+      dbRead: { $queryRaw: queryRaw },
     } as unknown as PrismaService);
 
     const result = await indicator.isHealthy('replication_lag');
 
     expect(result['replication_lag'].status).toBe('up');
-    const [sql] = queryRaw.mock.calls[0] as [string];
+    const [statement] = queryRaw.mock.calls[0] as [TemplateStringsArray];
+    const sql = statement.join('');
     expect(sql).toContain('pg_stat_wal_receiver');
     expect(sql).toContain('pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn()');
   });

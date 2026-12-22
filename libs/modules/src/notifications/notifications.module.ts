@@ -8,6 +8,7 @@ import { CountUnreadNotificationsHandler } from './count-unread-notifications';
 import { CreateNotificationHandler } from './create-notification';
 import { MarkNotificationReadHandler } from './mark-notification-read';
 import { MarkAllNotificationsReadHandler } from './mark-all-notifications-read';
+import { PurgeReadNotificationsHandler } from './purge-read-notifications';
 import { MembershipNotificationListener } from './membership-notification.listener';
 import { NotificationsController } from './notifications.controller';
 
@@ -27,7 +28,6 @@ const providers = [
     MarkNotificationReadHandler,
     MarkAllNotificationsReadHandler,
   ],
-  exports: [NOTIFICATION_REPOSITORY],
 })
 export class NotificationsModule {}
 
@@ -37,6 +37,14 @@ export class NotificationsModule {}
 @Module({
   imports: [DatabaseModule, MessagingModule],
   providers,
-  exports: [NOTIFICATION_REPOSITORY],
 })
 export class NotificationsListenersModule {}
+
+@Module({
+  imports: [DatabaseModule],
+  providers: [
+    { provide: NOTIFICATION_REPOSITORY, useClass: PrismaNotificationRepository },
+    PurgeReadNotificationsHandler,
+  ],
+})
+export class NotificationsMaintenanceModule {}

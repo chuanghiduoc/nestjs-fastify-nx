@@ -1,4 +1,5 @@
 import { Field, ID, ObjectType } from '@nestjs/graphql';
+import type { UserStatusValue } from '@nestjs-fastify-nx/shared';
 import { UserStatus } from './user-enums';
 
 @ObjectType({ isAbstract: true })
@@ -13,7 +14,7 @@ export abstract class MemberIdentityFields {
   name!: string;
 
   @Field(() => UserStatus)
-  status!: UserStatus;
+  status!: UserStatusValue;
 
   @Field()
   createdAt!: Date;

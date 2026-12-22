@@ -1,6 +1,6 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import * as Sentry from '@sentry/nestjs';
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { GRAPHQL_PATH } from '../http/global-prefix';
@@ -10,6 +10,7 @@ import {
   statusCode,
   statusTitle,
   PROBLEM_CONTENT_TYPE,
+  type ProblemDetailsBody,
 } from './problem-details.helper';
 
 const FASTIFY_CODE_TO_ERROR_CODE: Record<string, string> = {
@@ -23,17 +24,16 @@ const FASTIFY_CODE_TO_ERROR_CODE: Record<string, string> = {
 
 const logger = new Logger('FastifyErrorHandler');
 
+interface FailedReply {
+  readonly status: number;
+  readonly url: string;
+  readonly requestId: string;
+  readonly correlationId: string;
+}
+
 export function applyFastifyProblemDetailsHook(fastify: FastifyInstance): void {
   fastify.addHook('onSend', (request, reply, payload, done) => {
-    const safeUrl = sanitizeUrlForLogging(request.url);
-    // Prefer what is already on the request, then what an earlier layer buffered onto the reply,
-    // and only mint a fresh pair as a last resort — ensureRequestIds enforces the resolve-once rule.
-    const raw = request.raw as RequestIdCarrier;
-    raw.requestId ??= sanitizeClientId(reply.getHeader('x-request-id'));
-    raw.correlationId ??= sanitizeClientId(reply.getHeader('x-correlation-id'));
-    const { requestId, correlationId } = ensureRequestIds(raw, request.headers);
-    if (!reply.getHeader('x-request-id')) reply.header('x-request-id', requestId);
-    if (!reply.getHeader('x-correlation-id')) reply.header('x-correlation-id', correlationId);
+    const ids = stampRequestIds(request, reply);
 
     if (reply.statusCode < 400) {
       done();
@@ -49,77 +49,102 @@ export function applyFastifyProblemDetailsHook(fastify: FastifyInstance): void {
       return;
     }
 
-    const status = reply.statusCode;
+    const failure: FailedReply = { status: reply.statusCode, url: request.url, ...ids };
     reply.header('content-type', PROBLEM_CONTENT_TYPE);
-
-    if (isProblemDetailsShape(source) && source.status === status) {
-      const title = status >= 500 ? statusTitle(status) : source.title;
-      const detail = status >= 500 ? title : source.detail;
-      const normalized = buildProblemDetails({
-        status,
-        title,
-        detail,
-        code: status < 500 && typeof source.code === 'string' ? source.code : statusCode(status),
-        instance: sanitizeUrlForLogging(
-          typeof source.instance === 'string' ? source.instance : request.url,
-        ),
-        requestId,
-        errors: status < 500 && Array.isArray(source.errors) ? source.errors : undefined,
-        checks:
-          status >= 500 && source.checks && typeof source.checks === 'object'
-            ? source.checks
-            : undefined,
-      });
-      const response =
-        status < 500 && typeof source.retryAfter === 'number'
-          ? { ...normalized, retryAfter: source.retryAfter }
-          : normalized;
-      done(null, JSON.stringify(response));
-      return;
-    }
-
-    const rawCode = typeof source?.['code'] === 'string' ? source['code'] : undefined;
-    const code =
-      status < 500 && rawCode && !rawCode.startsWith('FST_')
-        ? rawCode
-        : resolveFastifyCode({ code: rawCode, statusCode: status } as FastifyError, status);
-    const title =
-      (typeof source?.['title'] === 'string' && source['title']) ||
-      (typeof source?.['error'] === 'string' && source['error']) ||
-      statusTitle(status);
-    const rawDetail =
-      (typeof source?.['detail'] === 'string' && source['detail']) ||
-      (typeof source?.['message'] === 'string' && source['message']) ||
-      title;
-    // Unshaped Fastify 4xx errors are library/parser output, not an allowlisted application
-    // Problem Details body. Do not reflect their free-form message either.
-    const detail =
-      status >= 500
-        ? title
-        : source?.['type'] && typeof source['type'] === 'string'
-          ? rawDetail
-          : title;
-
-    if (status >= 500) {
-      const error = Object.assign(new Error(rawDetail), { response: source });
-      logger.error({ err: error, url: safeUrl }, 'Unnormalized Fastify 5xx response');
-      Sentry.captureException(error, { tags: { requestId, correlationId } });
-    }
-
-    done(
-      null,
-      JSON.stringify(
-        buildProblemDetails({
-          status,
-          title,
-          detail,
-          code,
-          instance: safeUrl,
-          requestId,
-        }),
-      ),
-    );
+    const body =
+      isProblemDetailsShape(source) && source.status === failure.status
+        ? normalizeProblemDocument(source, failure)
+        : normalizeUnshapedError(source, failure);
+    done(null, JSON.stringify(body));
   });
+}
+
+function stampRequestIds(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Pick<FailedReply, 'requestId' | 'correlationId'> {
+  // Prefer what is already on the request, then what an earlier layer buffered onto the reply,
+  // and only mint a fresh pair as a last resort — ensureRequestIds enforces the resolve-once rule.
+  const raw = request.raw as RequestIdCarrier;
+  raw.requestId ??= sanitizeClientId(reply.getHeader('x-request-id'));
+  raw.correlationId ??= sanitizeClientId(reply.getHeader('x-correlation-id'));
+  const { requestId, correlationId } = ensureRequestIds(raw, request.headers);
+  if (!reply.getHeader('x-request-id')) reply.header('x-request-id', requestId);
+  if (!reply.getHeader('x-correlation-id')) reply.header('x-correlation-id', correlationId);
+  return { requestId, correlationId };
+}
+
+function normalizeProblemDocument(
+  source: ProblemDetailsLike,
+  { status, url, requestId }: FailedReply,
+): ProblemDetailsBody & { retryAfter?: number } {
+  const instance = sanitizeUrlForLogging(
+    typeof source.instance === 'string' ? source.instance : url,
+  );
+  if (status >= 500) {
+    const title = statusTitle(status);
+    return buildProblemDetails({
+      status,
+      title,
+      detail: title,
+      code: statusCode(status),
+      instance,
+      requestId,
+      checks: source.checks && typeof source.checks === 'object' ? source.checks : undefined,
+    });
+  }
+
+  const problem = buildProblemDetails({
+    status,
+    title: source.title,
+    detail: source.detail,
+    code: typeof source.code === 'string' ? source.code : statusCode(status),
+    instance,
+    requestId,
+    errors: Array.isArray(source.errors) ? source.errors : undefined,
+  });
+  return typeof source.retryAfter === 'number'
+    ? { ...problem, retryAfter: source.retryAfter }
+    : problem;
+}
+
+function normalizeUnshapedError(
+  source: Record<string, unknown> | undefined,
+  { status, url, requestId, correlationId }: FailedReply,
+): ProblemDetailsBody {
+  const safeUrl = sanitizeUrlForLogging(url);
+  const title = firstText(source?.['title'], source?.['error']) ?? statusTitle(status);
+  const rawDetail = firstText(source?.['detail'], source?.['message']) ?? title;
+  // Unshaped Fastify 4xx errors are library/parser output, not an allowlisted application
+  // Problem Details body. Do not reflect their free-form message either.
+  const detailIsPublic = status < 500 && firstText(source?.['type']) !== undefined;
+
+  if (status >= 500) {
+    const error = Object.assign(new Error(rawDetail), { response: source });
+    logger.error({ err: error, url: safeUrl }, 'Unnormalized Fastify 5xx response');
+    Sentry.captureException(error, { tags: { requestId, correlationId } });
+  }
+
+  return buildProblemDetails({
+    status,
+    title,
+    detail: detailIsPublic ? rawDetail : title,
+    code: unshapedErrorCode(source, status),
+    instance: safeUrl,
+    requestId,
+  });
+}
+
+function unshapedErrorCode(source: Record<string, unknown> | undefined, status: number): string {
+  const rawCode = typeof source?.['code'] === 'string' ? source['code'] : undefined;
+  if (status < 500 && rawCode && !rawCode.startsWith('FST_')) return rawCode;
+  return resolveFastifyCode({ code: rawCode, statusCode: status } as FastifyError, status);
+}
+
+function firstText(...candidates: unknown[]): string | undefined {
+  return candidates.find(
+    (candidate): candidate is string => typeof candidate === 'string' && candidate !== '',
+  );
 }
 
 function isGraphqlErrorEnvelope(source: Record<string, unknown> | undefined): boolean {
@@ -127,13 +152,8 @@ function isGraphqlErrorEnvelope(source: Record<string, unknown> | undefined): bo
 }
 
 function parseSerializedError(payload: unknown): Record<string, unknown> | undefined {
-  const serialized =
-    typeof payload === 'string'
-      ? payload
-      : Buffer.isBuffer(payload)
-        ? payload.toString('utf8')
-        : undefined;
-  if (!serialized) return undefined;
+  const serialized = Buffer.isBuffer(payload) ? payload.toString('utf8') : payload;
+  if (typeof serialized !== 'string' || !serialized) return undefined;
   try {
     const parsed: unknown = JSON.parse(serialized);
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined;

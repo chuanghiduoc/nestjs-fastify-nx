@@ -438,109 +438,6 @@ export interface InvitationResponseDto {
   createdAt: string;
 }
 
-/**
- * Authorization role granted to the user.
- */
-export type UserProfileResponseDtoRole =
-  (typeof UserProfileResponseDtoRole)[keyof typeof UserProfileResponseDtoRole];
-
-export const UserProfileResponseDtoRole = {
-  ADMIN: 'ADMIN',
-  USER: 'USER',
-} as const;
-
-/**
- * Account lifecycle status.
- */
-export type UserProfileResponseDtoStatus =
-  (typeof UserProfileResponseDtoStatus)[keyof typeof UserProfileResponseDtoStatus];
-
-export const UserProfileResponseDtoStatus = {
-  ACTIVE: 'ACTIVE',
-  INACTIVE: 'INACTIVE',
-  BANNED: 'BANNED',
-} as const;
-
-export interface UserProfileResponseDto {
-  /** User UUID v7 identifier (sortable, time-prefixed). */
-  id: string;
-  /** User email address. */
-  email: string;
-  /** Display name. */
-  name: string;
-  /** Authorization role granted to the user. */
-  role: UserProfileResponseDtoRole;
-  /** Account lifecycle status. */
-  status: UserProfileResponseDtoStatus;
-  /** Account creation timestamp (ISO 8601 UTC). */
-  createdAt: string;
-  /** Last modification timestamp (ISO 8601 UTC). */
-  updatedAt: string;
-}
-
-export type UserListItemResponseDtoStatus =
-  (typeof UserListItemResponseDtoStatus)[keyof typeof UserListItemResponseDtoStatus];
-
-export const UserListItemResponseDtoStatus = {
-  ACTIVE: 'ACTIVE',
-  INACTIVE: 'INACTIVE',
-  BANNED: 'BANNED',
-} as const;
-
-export interface UserListItemResponseDto {
-  /** User UUID v7 identifier. */
-  id: string;
-  email: string;
-  /** Display name. */
-  name: string;
-  /** Organization membership role. */
-  role: string;
-  status: UserListItemResponseDtoStatus;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/**
- * Event payload captured at record time, minus the fields promoted to columns.
- */
-export type AuditLogResponseDtoMetadata = { [key: string]: unknown };
-
-export interface AuditLogResponseDto {
-  /** Audit entry id (UUID v7). */
-  id: string;
-  /**
-   * Organization the entry belongs to.
-   * @nullable
-   */
-  organizationId: string | null;
-  /**
-   * User who did the action. Null when the event does not record the actor. For a membership change, `metadata.memberUserId` holds the affected member. Membership entries from before this rule hold the affected member in `userId` too.
-   * @nullable
-   */
-  userId: string | null;
-  /** Domain event name that produced the entry. */
-  action: string;
-  /**
-   * Resource label the action applied to.
-   * @nullable
-   */
-  resource: string | null;
-  /** Event payload captured at record time, minus the fields promoted to columns. */
-  metadata: AuditLogResponseDtoMetadata;
-  /**
-   * Client IP captured at record time.
-   * @nullable
-   */
-  ipAddress: string | null;
-  /**
-   * Client user agent captured at record time.
-   * @nullable
-   */
-  userAgent: string | null;
-  /** When the action occurred. */
-  createdAt: string;
-}
-
 export type ApiKeyResponseDtoScopesItem =
   (typeof ApiKeyResponseDtoScopesItem)[keyof typeof ApiKeyResponseDtoScopesItem];
 
@@ -667,6 +564,109 @@ export interface IssuedApiKeyResponseDto {
   createdAt: string;
   /** The raw key. Returned exactly once, here, and never retrievable again — store it now. */
   key: string;
+}
+
+/**
+ * Authorization role granted to the user.
+ */
+export type UserProfileResponseDtoRole =
+  (typeof UserProfileResponseDtoRole)[keyof typeof UserProfileResponseDtoRole];
+
+export const UserProfileResponseDtoRole = {
+  ADMIN: 'ADMIN',
+  USER: 'USER',
+} as const;
+
+/**
+ * Account lifecycle status.
+ */
+export type UserProfileResponseDtoStatus =
+  (typeof UserProfileResponseDtoStatus)[keyof typeof UserProfileResponseDtoStatus];
+
+export const UserProfileResponseDtoStatus = {
+  ACTIVE: 'ACTIVE',
+  INACTIVE: 'INACTIVE',
+  BANNED: 'BANNED',
+} as const;
+
+export interface UserProfileResponseDto {
+  /** User UUID v7 identifier (sortable, time-prefixed). */
+  id: string;
+  /** User email address. */
+  email: string;
+  /** Display name. */
+  name: string;
+  /** Authorization role granted to the user. */
+  role: UserProfileResponseDtoRole;
+  /** Account lifecycle status. */
+  status: UserProfileResponseDtoStatus;
+  /** Account creation timestamp (ISO 8601 UTC). */
+  createdAt: string;
+  /** Last modification timestamp (ISO 8601 UTC). */
+  updatedAt: string;
+}
+
+export type UserListItemResponseDtoStatus =
+  (typeof UserListItemResponseDtoStatus)[keyof typeof UserListItemResponseDtoStatus];
+
+export const UserListItemResponseDtoStatus = {
+  ACTIVE: 'ACTIVE',
+  INACTIVE: 'INACTIVE',
+  BANNED: 'BANNED',
+} as const;
+
+export interface UserListItemResponseDto {
+  /** User UUID v7 identifier. */
+  id: string;
+  email: string;
+  /** Display name. */
+  name: string;
+  /** Organization membership role. */
+  role: string;
+  status: UserListItemResponseDtoStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Event payload captured at record time, minus the fields promoted to columns.
+ */
+export type AuditLogResponseDtoMetadata = { [key: string]: unknown };
+
+export interface AuditLogResponseDto {
+  /** Audit entry id (UUID v7). */
+  id: string;
+  /**
+   * Organization the entry belongs to.
+   * @nullable
+   */
+  organizationId: string | null;
+  /**
+   * User who did the action. Null when the event does not record the actor. For a membership change, `metadata.memberUserId` holds the affected member. Membership entries from before this rule hold the affected member in `userId` too.
+   * @nullable
+   */
+  userId: string | null;
+  /** Domain event name that produced the entry. */
+  action: string;
+  /**
+   * Resource label the action applied to.
+   * @nullable
+   */
+  resource: string | null;
+  /** Event payload captured at record time, minus the fields promoted to columns. */
+  metadata: AuditLogResponseDtoMetadata;
+  /**
+   * Client IP captured at record time.
+   * @nullable
+   */
+  ipAddress: string | null;
+  /**
+   * Client user agent captured at record time.
+   * @nullable
+   */
+  userAgent: string | null;
+  /** When the action occurred. */
+  createdAt: string;
 }
 
 /**
@@ -1066,6 +1066,19 @@ export type InvitationsList200 = ListResponseDto & {
   data?: InvitationResponseDto[];
 };
 
+export type ApiKeysListParams = {
+  /** Items per page (1–100). */
+  limit?: number;
+  /** Opaque cursor for the next page — pass the previous response's `lastCursor` value verbatim. The encoded format is `base64url(sortField.toISOString():id)` and clients MUST NOT construct it manually. */
+  startingAfter?: string;
+  /** Include revoked keys in the listing. Defaults to false. */
+  includeRevoked?: boolean;
+};
+
+export type ApiKeysList200 = ListResponseDto & {
+  data?: ApiKeyResponseDto[];
+};
+
 export type AdminUsersListParams = {
   /** Items per page (1–100). */
   limit?: number;
@@ -1110,19 +1123,6 @@ export type AuditLogsListParams = {
 
 export type AuditLogsList200 = ListResponseDto & {
   data?: AuditLogResponseDto[];
-};
-
-export type ApiKeysListParams = {
-  /** Items per page (1–100). */
-  limit?: number;
-  /** Opaque cursor for the next page — pass the previous response's `lastCursor` value verbatim. The encoded format is `base64url(sortField.toISOString():id)` and clients MUST NOT construct it manually. */
-  startingAfter?: string;
-  /** Include revoked keys in the listing. Defaults to false. */
-  includeRevoked?: boolean;
-};
-
-export type ApiKeysList200 = ListResponseDto & {
-  data?: ApiKeyResponseDto[];
 };
 
 export type NotificationsListParams = {

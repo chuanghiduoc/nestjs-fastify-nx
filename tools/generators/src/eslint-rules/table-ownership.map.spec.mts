@@ -39,13 +39,30 @@ describe('TABLE_OWNERS', () => {
 describe('TABLE_GRANTS', () => {
   const models = loadPrismaSchema();
 
-  it('grants only declared models to existing contexts or apps', () => {
+  it('grants only declared models to existing contexts, infra folders or apps', () => {
     for (const grant of TABLE_GRANTS) {
       expect(models.has(grant.model), grant.model).toBe(true);
-      expect(grant.accessor).toMatch(/^(modules|apps)\//);
+      expect(grant.accessor).toMatch(/^(modules|infra|apps)\//);
       expect(folderExists(grant.accessor), grant.accessor).toBe(true);
-      expect(['read', 'write']).toContain(grant.access);
       expect(grant.reason.trim()).not.toBe('');
+    }
+  });
+
+  it('has no way to grant a write, because only the owner writes a table', () => {
+    for (const grant of TABLE_GRANTS) {
+      expect(Object.keys(grant).sort(), grant.accessor).toEqual([
+        'accessor',
+        'model',
+        'reason',
+        'test',
+      ]);
+    }
+  });
+
+  it('names an existing spec that covers each read', () => {
+    for (const grant of TABLE_GRANTS) {
+      expect(grant.test, grant.accessor).toMatch(/spec\.ts$/);
+      expect(existsSync(`${WORKSPACE_ROOT}${grant.test}`), grant.test).toBe(true);
     }
   });
 

@@ -13,10 +13,12 @@ import './codegen-env';
 const origStderrWrite = process.stderr.write.bind(process.stderr);
 const REDIS_NOISE = /ECONNREFUSED|ioredis error|\[Better Auth\]/;
 type StderrWriteArgs = Parameters<typeof process.stderr.write>;
+const chunkText = (chunk: unknown): string => {
+  if (typeof chunk === 'string') return chunk;
+  return Buffer.isBuffer(chunk) ? chunk.toString() : '';
+};
 process.stderr.write = ((...args: StderrWriteArgs): boolean => {
-  const first = args[0];
-  const text = typeof first === 'string' ? first : Buffer.isBuffer(first) ? first.toString() : '';
-  if (REDIS_NOISE.test(text)) return true;
+  if (REDIS_NOISE.test(chunkText(args[0]))) return true;
   return origStderrWrite(...args);
 }) as typeof process.stderr.write;
 

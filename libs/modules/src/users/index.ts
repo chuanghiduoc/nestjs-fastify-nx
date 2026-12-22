@@ -1,5 +1,10 @@
 export { UsersModule } from './users.module';
 export { UsersListenersModule } from './users-listeners.module';
+export { UsersMaintenanceModule } from './users-maintenance.module';
+export {
+  PurgeInactiveUsersCommand,
+  type PurgeInactiveUsersResult,
+} from './application/commands/purge-inactive-users';
 
 export { UserRole, UserStatus } from './domain/entities/user.entity';
 
@@ -7,14 +12,5 @@ export {
   GetUserProfileQuery,
   type UserProfileResult,
 } from './application/queries/get-user-profile';
-export {
-  ListUsersCursorQuery,
-  type ListUsersCursorResult,
-} from './application/queries/list-users-cursor';
-export type { UserListItemDto } from './application/dto/user-list-item.dto';
 
-export { ListUsersCursorFilterDto } from './presentation/dto/list-users-cursor-filter.dto';
-export {
-  UserListItemResponseDto,
-  UserProfileResponseDto,
-} from './presentation/dto/auth-response.dto';
+export { UserProfileResponseDto } from './presentation/dto/auth-response.dto';

@@ -19,88 +19,71 @@ export const TABLE_OWNERS = {
   TermAcceptance: 'modules/terms',
 };
 
+const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.spec.ts';
+const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
+const FILE_MAINTENANCE_SPEC =
+  'libs/modules/src/upload/infrastructure/repositories/prisma-stored-file-maintenance.repository.integration.spec.ts';
+
 export const TABLE_GRANTS = [
   {
     accessor: 'modules/organizations',
     model: 'User',
-    access: 'read',
-    reason:
-      'EnsurePersonalOrganization reads the name and email of the user to name the workspace.',
+    reason: 'ListMembers joins the account to search by name or email and to sort by its creation.',
+    test: 'libs/modules/src/organizations/infrastructure/repositories/prisma-member.repository.integration.spec.ts',
   },
   {
-    accessor: 'modules/users',
-    model: 'Member',
-    access: 'read',
-    reason:
-      'ListUsersCursor scopes the member list to one organization and reads the membership role.',
+    accessor: 'modules/upload',
+    model: 'User',
+    reason: 'The orphan sweep anti-joins users to find files whose uploader no longer exists.',
+    test: FILE_MAINTENANCE_SPEC,
   },
   {
-    accessor: 'modules/api-keys',
+    accessor: 'modules/upload',
+    model: 'Organization',
+    reason: 'The orphan sweep anti-joins organizations to find files of deleted tenants.',
+    test: FILE_MAINTENANCE_SPEC,
+  },
+  {
+    accessor: 'infra/auth',
+    model: 'User',
+    reason: 'The Better Auth hooks refuse an account that is not active.',
+    test: 'apps/api/e2e/security/auth-surface.e2e-spec.ts',
+  },
+  {
+    accessor: 'infra/auth',
     model: 'Member',
-    access: 'read',
-    reason:
-      'CreateApiKey locks the membership of the issuer, so a departure cannot miss the new key.',
+    reason: 'BetterAuthGuard reads the active membership of the caller.',
+    test: GUARD_SPEC,
+  },
+  {
+    accessor: 'infra/auth',
+    model: 'Team',
+    reason: 'BetterAuthGuard matches the active team to the active organization.',
+    test: GUARD_SPEC,
+  },
+  {
+    accessor: 'infra/auth',
+    model: 'TeamMember',
+    reason: 'BetterAuthGuard confirms the active team of the caller.',
+    test: GUARD_SPEC,
+  },
+  {
+    accessor: 'infra/authorization',
+    model: 'Member',
+    reason: 'PostgresPbacAdapter resolves the role of a principal.',
+    test: PBAC_SPEC,
+  },
+  {
+    accessor: 'infra/authorization',
+    model: 'OrganizationRole',
+    reason: 'PostgresPbacAdapter resolves the permissions of custom roles.',
+    test: PBAC_SPEC,
   },
   {
     accessor: 'apps/api',
     model: 'OutboxEvent',
-    access: 'read',
     reason:
       'OutboxLagCollector reads the oldest pending row and counts parked rows for the outbox gauges.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'User',
-    access: 'write',
-    reason:
-      'CleanupTask purges inactive users; StoredFileCleanupTask anti-joins users to find orphans.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'StoredFile',
-    access: 'write',
-    reason: 'StoredFileCleanupTask and UploadVerificationRecoveryTask scan and purge stored files.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Organization',
-    access: 'read',
-    reason: 'StoredFileCleanupTask anti-joins organizations to find files of deleted tenants.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'OutboxEvent',
-    access: 'write',
-    reason: 'OutboxCleanupTask purges processed rows and parked rows.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Session',
-    access: 'write',
-    reason: 'SessionCleanupTask purges expired sessions through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Verification',
-    access: 'write',
-    reason: 'VerificationCleanupTask purges expired tokens through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Invitation',
-    access: 'write',
-    reason: 'InvitationCleanupTask purges expired invitations through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'Notification',
-    access: 'write',
-    reason: 'NotificationCleanupTask purges old notifications through BatchedPurgeRunner.',
-  },
-  {
-    accessor: 'apps/scheduler',
-    model: 'AuditLog',
-    access: 'write',
-    reason: 'CleanupTask creates and drops audit_logs partitions through SQL functions.',
+    test: 'apps/api/src/common/metrics/outbox-lag.collector.integration.spec.ts',
   },
 ];

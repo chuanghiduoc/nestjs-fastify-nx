@@ -17,7 +17,7 @@ ruleTester.run('libs-groups/no-cross-context-imports', rule, {
       filename: 'apps/api/src/app/app.module.ts',
     },
     {
-      code: `import { ListUsersCursorQuery } from '${MODULES}/users';`,
+      code: `import { GetUserProfileQuery } from '${MODULES}/users';`,
       filename: 'libs/composition/admin/src/presentation/controllers/admin-users.controller.ts',
     },
     {
@@ -82,7 +82,7 @@ ruleTester.run('libs-groups/no-cross-context-imports', rule, {
       errors: [{ messageId: 'deepImport' }],
     },
     {
-      code: `import { ListUsersCursorQuery } from '${MODULES}/users/queries/list-users-cursor';`,
+      code: `import { GetUserProfileQuery } from '${MODULES}/users/queries/get-user-profile';`,
       filename: 'libs/modules/src/sessions/sessions.module.ts',
       errors: [{ messageId: 'deepImport' }],
     },
@@ -139,7 +139,7 @@ ruleTester.run('libs-groups/no-cross-context-imports', rule, {
     },
     {
       code: `import { OrganizationsModule } from '../../../organizations';`,
-      filename: 'libs/modules/src/users/application/queries/list-users-cursor.ts',
+      filename: 'libs/modules/src/users/application/queries/get-user-profile.ts',
       errors: [{ messageId: 'crossContext' }],
     },
     {

@@ -11,9 +11,13 @@ class FakeOutboxEventDelegate {
   });
 }
 
-function buildPrisma(delegate: FakeOutboxEventDelegate): PrismaService {
+function buildPrisma(
+  delegate: FakeOutboxEventDelegate,
+  currentTransaction?: object,
+): PrismaService {
   return {
-    db: { outboxEvent: delegate },
+    currentTransaction,
+    writeTarget: () => ({ outboxEvent: delegate }),
   } as unknown as PrismaService;
 }
 
@@ -34,11 +38,11 @@ describe('OutboxPublisher', () => {
 
   beforeEach(() => {
     outbox = new FakeOutboxEventDelegate();
-    publisher = new OutboxPublisher(buildPrisma(outbox));
+    publisher = new OutboxPublisher(buildPrisma(outbox, {}));
   });
 
   it('persists a single event with type, aggregate id and serialized payload', async () => {
-    await publisher.publish(buildEvent(), { eventOnly: true });
+    await publisher.publish(buildEvent());
 
     expect(outbox.createMany).toHaveBeenCalledOnce();
     expect(outbox.created).toHaveLength(1);
@@ -57,18 +61,15 @@ describe('OutboxPublisher', () => {
   });
 
   it('persists multiple events in a single createMany call', async () => {
-    await publisher.publishAll(
-      [
-        buildEvent({ eventId: 'evt-1', aggregateId: 'user-1' }),
-        buildEvent({
-          eventId: 'evt-2',
-          eventType: 'users.logged_in',
-          aggregateId: 'user-2',
-          payload: { ip: '1.1.1.1' },
-        }),
-      ],
-      { eventOnly: true },
-    );
+    await publisher.publishAll([
+      buildEvent({ eventId: 'evt-1', aggregateId: 'user-1' }),
+      buildEvent({
+        eventId: 'evt-2',
+        eventType: 'users.logged_in',
+        aggregateId: 'user-2',
+        payload: { ip: '1.1.1.1' },
+      }),
+    ]);
 
     expect(outbox.createMany).toHaveBeenCalledOnce();
     expect(outbox.created).toHaveLength(2);
@@ -79,15 +80,20 @@ describe('OutboxPublisher', () => {
     });
   });
 
+  it('refuses an event outside the transaction of a state change', async () => {
+    const outsideTransaction = new OutboxPublisher(buildPrisma(outbox));
+
+    await expect(outsideTransaction.publish(buildEvent())).rejects.toThrow(/add a job to a queue/);
+    expect(outbox.createMany).not.toHaveBeenCalled();
+  });
+
   it('is a no-op when called with an empty event array', async () => {
-    await publisher.publishAll([], { eventOnly: true });
+    await publisher.publishAll([]);
     expect(outbox.createMany).not.toHaveBeenCalled();
   });
 
   it('propagates persistence failures so the surrounding transaction can roll back', async () => {
     outbox.createMany.mockRejectedValueOnce(new Error('unique violation'));
-    await expect(publisher.publish(buildEvent(), { eventOnly: true })).rejects.toThrow(
-      'unique violation',
-    );
+    await expect(publisher.publish(buildEvent())).rejects.toThrow('unique violation');
   });
 });

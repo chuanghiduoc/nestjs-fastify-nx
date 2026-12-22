@@ -111,16 +111,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
     // Mercurius owns GraphQL error formatting — re-throw into the GraphQL envelope.
     if (host.getType<GqlContextType>() === 'graphql') {
-      // Classified the same way as the REST path. Testing `instanceof HttpException` here instead
-      // would treat every DomainException as a 500 — it deliberately is not one — and page on
-      // ordinary 4xx domain failures such as a malformed cursor.
-      const { status } = normalizeException(exception);
-      if (status >= 500) {
-        this.logger.error({ err: exception }, 'Unhandled GraphQL exception');
-        const requestId = this.cls.get(REQUEST_CONTEXT_KEYS.requestId);
-        const correlationId = this.cls.get(REQUEST_CONTEXT_KEYS.correlationId);
-        Sentry.captureException(exception, { tags: { requestId, correlationId } });
-      }
+      this.reportGraphqlFailure(exception);
       throw exception;
     }
 
@@ -134,32 +125,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const normalized = normalizeException(exception);
     await this.translateNormalized(normalized, lang);
 
-    if (normalized.status >= 500) {
-      this.logger.error({ err: exception, url: safeUrl }, 'Unhandled exception');
-      Sentry.captureException(exception, {
-        tags: { requestId: raw.requestId, correlationId: raw.correlationId },
-      });
-    } else if (
-      normalized.status === HttpStatus.UNAUTHORIZED ||
-      normalized.status === HttpStatus.FORBIDDEN
-    ) {
-      this.logger.warn(
-        { statusCode: normalized.status, url: safeUrl, code: normalized.code },
-        'Auth rejected request',
-      );
-    } else if (isPrismaKnownError(exception)) {
-      // A Prisma error mapped to a 4xx would otherwise be swallowed silently — log the code (safe;
-      // no schema detail) so an unhandled DB condition reaching the global filter stays observable.
-      this.logger.warn(
-        {
-          prismaCode: exception.code,
-          statusCode: normalized.status,
-          url: safeUrl,
-          code: normalized.code,
-        },
-        'Prisma error mapped to client response by global filter',
-      );
-    }
+    this.reportHttpFailure(exception, normalized, { url: safeUrl, raw });
 
     if (reply.raw.headersSent) return;
 
@@ -178,6 +144,43 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           checks: normalized.checks,
         }),
       );
+  }
+
+  private reportGraphqlFailure(exception: unknown): void {
+    // Classified the same way as the REST path. Testing `instanceof HttpException` here instead
+    // would treat every DomainException as a 500 — it deliberately is not one — and page on
+    // ordinary 4xx domain failures such as a malformed cursor.
+    if (normalizeException(exception).status < 500) return;
+    this.logger.error({ err: exception }, 'Unhandled GraphQL exception');
+    const requestId = this.cls.get(REQUEST_CONTEXT_KEYS.requestId);
+    const correlationId = this.cls.get(REQUEST_CONTEXT_KEYS.correlationId);
+    Sentry.captureException(exception, { tags: { requestId, correlationId } });
+  }
+
+  private reportHttpFailure(
+    exception: unknown,
+    { status, code }: NormalizedError,
+    { url, raw }: { url: string | undefined; raw: RawWithIds },
+  ): void {
+    if (status >= 500) {
+      this.logger.error({ err: exception, url }, 'Unhandled exception');
+      Sentry.captureException(exception, {
+        tags: { requestId: raw.requestId, correlationId: raw.correlationId },
+      });
+      return;
+    }
+    if (status === HttpStatus.UNAUTHORIZED || status === HttpStatus.FORBIDDEN) {
+      this.logger.warn({ statusCode: status, url, code }, 'Auth rejected request');
+      return;
+    }
+    if (isPrismaKnownError(exception)) {
+      // A Prisma error mapped to a 4xx would otherwise be swallowed silently — log the code (safe;
+      // no schema detail) so an unhandled DB condition reaching the global filter stays observable.
+      this.logger.warn(
+        { prismaCode: exception.code, statusCode: status, url, code },
+        'Prisma error mapped to client response by global filter',
+      );
+    }
   }
 
   // Mutates the normalized payload in place — title, detail, and per-violation messages all get the locale-resolved text. The original key is kept on errors[].messageKey for client persistence.
@@ -239,138 +242,114 @@ const DOMAIN_KIND_STATUS: Record<DomainErrorKind, HttpStatus> = {
 };
 
 export function normalizeException(exception: unknown): NormalizedError {
-  if (exception instanceof DomainException) {
-    return {
-      status: DOMAIN_KIND_STATUS[exception.kind],
-      title: exception.title,
-      // messageKey only: the Error message is the untranslated English copy of the first violation,
-      // and using it as a fallback would skip translateNormalized's status-based localized default.
-      detail: exception.messageKey,
-      code: exception.code,
-      args: exception.args,
-      errors: exception.violations,
-    };
-  }
+  if (exception instanceof DomainException) return fromDomainException(exception);
+  if (isFastifyLevelError(exception)) return fromFastifyError(exception);
+  if (isPrismaError(exception)) return fromPrismaError(exception);
+  if (exception instanceof HttpException) return fromHttpException(exception);
+  return {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    title: I18N_KEYS.common.internal_server_error,
+    detail: I18N_KEYS.common.internal_server_error,
+    code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+  };
+}
 
-  if (isFastifyLevelError(exception)) {
-    const status = resolveFastifyStatus(exception);
-    const problem = exception as FastifyError & {
-      title?: string;
-      detail?: string;
-      code?: string;
-    };
-    const title = problem.title ?? statusTitle(status);
-    return {
-      status,
-      title,
-      detail: status >= 500 ? title : (problem.detail ?? problem.message ?? title),
-      code:
-        problem.code && !problem.code.startsWith('FST_')
-          ? problem.code
-          : resolveFastifyCode(exception, status),
-    };
-  }
+function fromDomainException(exception: DomainException): NormalizedError {
+  return {
+    status: DOMAIN_KIND_STATUS[exception.kind],
+    title: exception.title,
+    // messageKey only: the Error message is the untranslated English copy of the first violation,
+    // and using it as a fallback would skip translateNormalized's status-based localized default.
+    detail: exception.messageKey,
+    code: exception.code,
+    args: exception.args,
+    errors: exception.violations,
+  };
+}
 
-  // Prisma safety-net: only MAPPED codes are reclassified; an unmapped Prisma error falls through to
-  // the redacted 500 below (it is an unexpected fault, not a client-correctable condition). Detail is
+function fromFastifyError(exception: FastifyError): NormalizedError {
+  const status = resolveFastifyStatus(exception);
+  const problem = exception as FastifyError & { title?: string; detail?: string; code?: string };
+  const title = problem.title ?? statusTitle(status);
+  return {
+    status,
+    title,
+    detail: status >= 500 ? title : (problem.detail ?? problem.message ?? title),
+    code:
+      problem.code && !problem.code.startsWith('FST_')
+        ? problem.code
+        : resolveFastifyCode(exception, status),
+  };
+}
+
+function fromPrismaError(exception: { name: string }): NormalizedError {
+  // Prisma safety-net: only MAPPED codes are reclassified; an unmapped Prisma error becomes the
+  // redacted 500 below (it is an unexpected fault, not a client-correctable condition). Detail is
   // left undefined so translateNormalized fills a generic localized message — the raw Prisma message
   // is never surfaced.
-  if (isPrismaKnownError(exception)) {
-    const mapped = PRISMA_ERROR_MAP[exception.code];
-    if (mapped) {
-      return {
-        status: mapped.status,
-        title: statusTitle(mapped.status),
-        code: mapped.code,
-      };
-    }
-  }
+  const mapped = isPrismaKnownError(exception) ? PRISMA_ERROR_MAP[exception.code] : undefined;
+  if (mapped) return { ...mapped, title: statusTitle(mapped.status) };
 
   // Never expose an unmapped Prisma message, even when NODE_ENV is development.
   // Developers still receive the full error through the structured server log/Sentry.
-  if (isPrismaError(exception)) {
-    return {
-      status: HttpStatus.INTERNAL_SERVER_ERROR,
-      title: statusTitle(HttpStatus.INTERNAL_SERVER_ERROR),
-      detail: I18N_KEYS.common.internal_server_error,
-      code: ERROR_CODES.INTERNAL_SERVER_ERROR,
-    };
-  }
+  return {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    title: statusTitle(HttpStatus.INTERNAL_SERVER_ERROR),
+    detail: I18N_KEYS.common.internal_server_error,
+    code: ERROR_CODES.INTERNAL_SERVER_ERROR,
+  };
+}
 
-  if (!(exception instanceof HttpException)) {
-    return {
-      status: HttpStatus.INTERNAL_SERVER_ERROR,
-      title: I18N_KEYS.common.internal_server_error,
-      detail: I18N_KEYS.common.internal_server_error,
-      code: ERROR_CODES.INTERNAL_SERVER_ERROR,
-    };
-  }
-
+function fromHttpException(exception: HttpException): NormalizedError {
   const status = exception.getStatus();
   const res = exception.getResponse();
-  const defaultTitle = statusTitle(status);
-  const defaultCode = statusCode(status);
-  // Any 5xx HttpException is an unclassified server fault, not a deliberate client-facing 4xx —
-  // its `message`/`res` may carry internals (stack fragments, driver errors, file paths). Mirrors
-  // the redaction already applied to non-HttpException and Fastify-level errors below.
-  const shouldRedactServerError = status >= 500;
-
-  if (typeof res === 'string') {
-    return {
-      status,
-      title: defaultTitle,
-      detail: shouldRedactServerError ? defaultTitle : res,
-      code: defaultCode,
-    };
-  }
+  const title = statusTitle(status);
+  const code = statusCode(status);
+  const redacted: NormalizedError = { status, title, detail: title, code };
 
   const healthChecks = extractFailingHealthChecks(res);
   if (healthChecks) {
     return {
-      status,
-      title: defaultTitle,
+      ...redacted,
       detail: `Unhealthy dependencies: ${Object.keys(healthChecks).join(', ')}`,
-      code: defaultCode,
       checks: healthChecks,
     };
   }
 
+  // Any 5xx HttpException is an unclassified server fault, not a deliberate client-facing 4xx —
+  // its `message`/`res` may carry internals (stack fragments, driver errors, file paths). Mirrors
+  // the redaction already applied to non-HttpException and Fastify-level errors above.
   // A messageKey is still developer-controlled and its args can interpolate runtime data. Treating
   // it as proof that an arbitrary 5xx body is public-safe turns redaction into a convention rather
   // than an enforceable boundary. Health probes above are the sole structured 5xx exception.
-  if (shouldRedactServerError) {
-    return {
-      status,
-      title: defaultTitle,
-      detail: defaultTitle,
-      code: defaultCode,
-    };
-  }
+  if (status >= 500) return redacted;
 
-  const body = res as HttpExceptionResponseObject;
-  const title = typeof body.title === 'string' ? body.title : defaultTitle;
-  const code = typeof body.code === 'string' ? body.code : defaultCode;
+  if (typeof res === 'string') return { ...redacted, detail: res };
+  return fromHttpBody(res, redacted, exception.message);
+}
+
+function fromHttpBody(
+  body: HttpExceptionResponseObject,
+  defaults: NormalizedError,
+  fallbackDetail: string,
+): NormalizedError {
+  const title = typeof body.title === 'string' ? body.title : defaults.title;
+  const code = typeof body.code === 'string' ? body.code : defaults.code;
   // body.messageKey wins over message — domain code that throws with a key gets translated; raw NestJS exceptions fall back to their message string.
   const detailSource = body.messageKey ?? body.message;
+  const base = { status: defaults.status, title, args: body.args };
 
   if (Array.isArray(body.errors) && body.errors.length > 0) {
     return {
-      status,
-      title,
+      ...base,
       detail: typeof detailSource === 'string' ? detailSource : I18N_KEYS.validation.failed_detail,
-      code: code === defaultCode ? ERROR_CODES.VALIDATION_FAILED : code,
-      args: body.args,
+      code: code === defaults.code ? ERROR_CODES.VALIDATION_FAILED : code,
       errors: body.errors,
     };
   }
 
-  const detail = Array.isArray(detailSource)
-    ? detailSource.join('; ')
-    : typeof detailSource === 'string'
-      ? detailSource
-      : exception.message;
-
-  return { status, title, detail, code, args: body.args };
+  const detail = Array.isArray(detailSource) ? detailSource.join('; ') : detailSource;
+  return { ...base, code, detail: typeof detail === 'string' ? detail : fallbackDetail };
 }
 
 // @nestjs/terminus throws ServiceUnavailableException whose response is the HealthCheckResult

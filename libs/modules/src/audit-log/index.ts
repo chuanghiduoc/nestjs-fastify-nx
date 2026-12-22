@@ -1,5 +1,8 @@
 export { AuditLogModule } from './audit-log.module';
 export { AuditLogListenersModule } from './audit-log-listeners.module';
+export { AuditLogMaintenanceModule } from './audit-log-maintenance.module';
+export { EnsureAuditLogPartitionsCommand } from './application/commands/ensure-audit-log-partitions';
+export { PurgeAuditLogPartitionsCommand } from './application/commands/purge-audit-log-partitions';
 
 export {
   ListAuditLogsCursorQuery,

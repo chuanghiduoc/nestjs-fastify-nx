@@ -6,6 +6,8 @@ import type {
   NotificationRepositoryPort,
 } from './notification-repository.port';
 
+const MS_PER_DAY = 86_400_000;
+
 export class InMemoryNotificationRepository implements NotificationRepositoryPort {
   private readonly notifications = new Map<string, Notification>();
 
@@ -87,6 +89,15 @@ export class InMemoryNotificationRepository implements NotificationRepositoryPor
         notification.organizationId === organizationId &&
         notification.userId === userId,
     );
+  }
+
+  deleteReadOlderThan(retentionDays: number, limit: number): Promise<number> {
+    const cutoff = Date.now() - retentionDays * MS_PER_DAY;
+    const expired = [...this.notifications.values()]
+      .filter((notification) => notification.isRead && notification.createdAt.getTime() < cutoff)
+      .slice(0, limit);
+    expired.forEach(({ id }) => this.notifications.delete(id));
+    return Promise.resolve(expired.length);
   }
 
   size(): number {

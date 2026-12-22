@@ -231,29 +231,35 @@ export class ConfirmUploadHandler implements ICommandHandler<
     });
   }
 
+  private async assertFinalSignature(record: StoredFile): Promise<void> {
+    try {
+      await readHeadAndAssertMagicBytes(
+        { storage: this.storage, limits: this.limits },
+        record.key,
+        record.contentType,
+        record.bucket,
+      );
+    } catch (err) {
+      if (isPolicyViolation(err)) await this.rejectFinalizing(record);
+      throw err;
+    }
+  }
+
+  private async rejectFinalizing(record: StoredFile): Promise<void> {
+    const rejected = await this.files.transition(
+      record.id,
+      STORED_FILE_STATUS.FINALIZING,
+      STORED_FILE_STATUS.REJECTED,
+    );
+    if (rejected) await this.storage.delete(record.key, record.bucket);
+  }
+
   private async completeFinalizing(
     record: StoredFile,
     correlationId?: string,
   ): Promise<StoredFileResult> {
     if (!this.limits.malwareScanEnabled) {
-      try {
-        await readHeadAndAssertMagicBytes(
-          { storage: this.storage, limits: this.limits },
-          record.key,
-          record.contentType,
-          record.bucket,
-        );
-      } catch (err) {
-        if (isPolicyViolation(err)) {
-          const rejected = await this.files.transition(
-            record.id,
-            STORED_FILE_STATUS.FINALIZING,
-            STORED_FILE_STATUS.REJECTED,
-          );
-          if (rejected) await this.storage.delete(record.key, record.bucket);
-        }
-        throw err;
-      }
+      await this.assertFinalSignature(record);
     }
     const status = this.limits.malwareScanEnabled
       ? STORED_FILE_STATUS.VERIFYING

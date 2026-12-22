@@ -12,3 +12,7 @@ export {
   type OrganizationMemberRoleUpdatedPayload,
   type OrganizationRoleChangedPayload,
 } from './organization-events';
+export {
+  ORGANIZATION_MEMBERSHIP_PORT,
+  type OrganizationMembershipPort,
+} from './organization-membership.port';

@@ -8,7 +8,8 @@ import {
 } from '@nestjs-fastify-nx/infra/auth';
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
-import { ListUsersCursorQuery, GetUserProfileQuery } from '@nestjs-fastify-nx/modules/users';
+import { ListMembersQuery } from '@nestjs-fastify-nx/modules/organizations';
+import { GetUserProfileQuery } from '@nestjs-fastify-nx/modules/users';
 import { UserType } from '../types/user.type';
 import { UserCursorPageType } from '../types/user-cursor-page.type';
 import { ListUsersCursorArgs } from '../dto/list-users-cursor.args';
@@ -45,7 +46,7 @@ export class UserResolver {
     @Args() args: ListUsersCursorArgs,
   ): Promise<UserCursorPageType> {
     const result = await this.queryBus.execute(
-      new ListUsersCursorQuery(requireOrganizationId(user), args.limit, {
+      new ListMembersQuery(requireOrganizationId(user), args.limit, {
         startingAfter: args.startingAfter,
         role: args.role,
         status: args.status,

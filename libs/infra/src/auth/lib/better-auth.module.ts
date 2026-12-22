@@ -11,8 +11,8 @@ import { BETTER_AUTH_INSTANCE } from './better-auth-instance.token';
 import { BetterAuthGuard } from './better-auth.guard';
 import { ApiKeyGuard } from './api-key.guard';
 import { RolesGuard } from './roles.guard';
-import { AUTH_SESSION_POLICY } from './auth-session-policy';
-import type { AuthSessionPolicy } from './auth-session-policy';
+import { AUTH_POLICIES } from './auth-policies';
+import type { AuthPolicies } from './auth-policies';
 
 @Global()
 @Module({
@@ -24,13 +24,13 @@ import type { AuthSessionPolicy } from './auth-session-policy';
         prisma: PrismaService,
         emailQueue: Queue,
         i18n: I18nService,
-        sessionPolicy: AuthSessionPolicy,
-      ) => createBetterAuth(prisma.db, createAuthMailDispatcher(emailQueue), i18n, sessionPolicy),
+        policies: AuthPolicies,
+      ) => createBetterAuth(prisma.db, createAuthMailDispatcher(emailQueue), i18n, policies),
       inject: [
         PrismaService,
         getQueueToken(QUEUE_NAMES.EMAIL_NOTIFICATION),
         I18nService,
-        AUTH_SESSION_POLICY,
+        AUTH_POLICIES,
       ],
     },
     BetterAuthGuard,
@@ -41,11 +41,12 @@ import type { AuthSessionPolicy } from './auth-session-policy';
 })
 export class BetterAuthModule {
   static forRoot(
-    sessionPolicy: Pick<FactoryProvider<AuthSessionPolicy>, 'inject' | 'useFactory'>,
+    policies: Pick<FactoryProvider<AuthPolicies>, 'inject' | 'useFactory'>,
   ): DynamicModule {
     return {
       module: BetterAuthModule,
-      providers: [{ ...sessionPolicy, provide: AUTH_SESSION_POLICY }],
+      providers: [{ ...policies, provide: AUTH_POLICIES }],
+      exports: [AUTH_POLICIES],
     };
   }
 }

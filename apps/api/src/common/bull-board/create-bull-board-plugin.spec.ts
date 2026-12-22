@@ -72,7 +72,8 @@ vi.mock('bullmq', () => {
 });
 
 import {
-  admitAuthAttempt,
+  admitAuthenticatedAttempt,
+  admitFailedAttempt,
   createBullBoardPlugin,
   createProblemDetailsErrorHandler,
   parseBasicAuth,
@@ -287,11 +288,11 @@ describe('parseBasicAuth', () => {
   });
 });
 
-describe('admitAuthAttempt', () => {
+describe('the budget for failed attempts', () => {
   it('charges a failed attempt against the budget of its client network', async () => {
     const redis = { eval: vi.fn().mockResolvedValue([0, 42_000]) } as unknown as Redis;
 
-    await expect(admitAuthAttempt(redis, '10.0.0.1', false)).resolves.toEqual({
+    await expect(admitFailedAttempt(redis, '10.0.0.1')).resolves.toEqual({
       blocked: false,
       ttlMs: 42_000,
     });
@@ -308,7 +309,7 @@ describe('admitAuthAttempt', () => {
   it('reads the budget without charging an authenticated attempt', async () => {
     const redis = { eval: vi.fn().mockResolvedValue([0, -2]) } as unknown as Redis;
 
-    await expect(admitAuthAttempt(redis, '10.0.0.1', true)).resolves.toEqual({
+    await expect(admitAuthenticatedAttempt(redis, '10.0.0.1')).resolves.toEqual({
       blocked: false,
       ttlMs: 0,
     });
@@ -318,7 +319,7 @@ describe('admitAuthAttempt', () => {
   it('reports a network that spent its budget, accepting string replies', async () => {
     const redis = { eval: vi.fn().mockResolvedValue(['1', '42000']) } as unknown as Redis;
 
-    await expect(admitAuthAttempt(redis, '10.0.0.1', true)).resolves.toEqual({
+    await expect(admitAuthenticatedAttempt(redis, '10.0.0.1')).resolves.toEqual({
       blocked: true,
       ttlMs: 42_000,
     });
@@ -327,8 +328,8 @@ describe('admitAuthAttempt', () => {
   it('shares one budget across the addresses of an IPv6 /64', async () => {
     const redis = { eval: vi.fn().mockResolvedValue([0, 42_000]) } as unknown as Redis;
 
-    await admitAuthAttempt(redis, '2001:db8:1:2::1', false);
-    await admitAuthAttempt(redis, '2001:db8:1:2:ffff:ffff:ffff:9', false);
+    await admitFailedAttempt(redis, '2001:db8:1:2::1');
+    await admitFailedAttempt(redis, '2001:db8:1:2:ffff:ffff:ffff:9');
 
     expect(budgetKeys(redis)).toEqual([
       'bull-board:auth-fail:2001:db8:1:2::/64',
@@ -339,7 +340,7 @@ describe('admitAuthAttempt', () => {
   it('throws when the admission reply is malformed', async () => {
     const redis = { eval: vi.fn().mockResolvedValue(['nope', 1]) } as unknown as Redis;
 
-    await expect(admitAuthAttempt(redis, '10.0.0.1', false)).rejects.toThrow(
+    await expect(admitFailedAttempt(redis, '10.0.0.1')).rejects.toThrow(
       /Unexpected fixed-window admission reply/,
     );
   });
@@ -349,7 +350,7 @@ describe('admitAuthAttempt', () => {
       eval: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
     } as unknown as Redis;
 
-    await expect(admitAuthAttempt(redis, '10.0.0.1', false)).rejects.toThrow('ECONNREFUSED');
+    await expect(admitFailedAttempt(redis, '10.0.0.1')).rejects.toThrow('ECONNREFUSED');
   });
 });
 

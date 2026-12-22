@@ -154,4 +154,18 @@ export class PrismaNotificationRepository implements NotificationRepositoryPort 
     );
     return row !== null;
   }
+
+  deleteReadOlderThan(retentionDays: number, limit: number): Promise<number> {
+    return this.prisma.runTenantScoped(
+      (client) => client.$executeRaw`
+        DELETE FROM "notifications"
+         WHERE id IN (
+           SELECT id FROM "notifications"
+            WHERE "createdAt" < NOW() - (${String(retentionDays)} || ' days')::interval
+              AND "readAt" IS NOT NULL
+            LIMIT ${limit}
+         )`,
+      { readOnly: false },
+    );
+  }
 }

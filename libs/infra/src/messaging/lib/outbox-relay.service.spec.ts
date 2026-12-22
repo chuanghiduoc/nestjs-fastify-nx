@@ -24,9 +24,9 @@ interface UpdateCall {
 
 /**
  * Builds a fake PrismaService modelling the three-stage dispatch:
- *  - claim:    inside `transaction(...)` via tx.$queryRawUnsafe
- *  - mark/err: outside tx via prisma.db.outboxEvent.update (per row)
- *  - stuck:    outside tx via prisma.db.outboxEvent.count
+ *  - claim:    inside `transaction(...)` via tx.$queryRaw
+ *  - mark/err: outside tx via prisma.writeTarget().outboxEvent.update (per row)
+ *  - stuck:    outside tx via prisma.writeTarget().outboxEvent.count
  */
 function buildPrisma(opts: { claim: (limit: number) => OutboxRow[] }): {
   prisma: PrismaService;
@@ -40,14 +40,12 @@ function buildPrisma(opts: { claim: (limit: number) => OutboxRow[] }): {
 
   const transaction = vi.fn(async <T>(fn: (tx: unknown) => Promise<T>) =>
     fn({
-      $queryRawUnsafe: vi.fn(
+      $queryRaw: vi.fn(
         async (
-          _sql: string,
+          _sql: TemplateStringsArray,
           _maxAttempts: number,
-          batch: number,
-          _retryBase: number,
-          _retryMax: number,
           excludedIds: string[],
+          batch: number,
         ) => {
           excludedIdsPerClaim.push(excludedIds);
           return opts.claim(batch);
@@ -72,7 +70,7 @@ function buildPrisma(opts: { claim: (limit: number) => OutboxRow[] }): {
   };
 
   return {
-    prisma: { transaction, db } as unknown as PrismaService,
+    prisma: { transaction, writeTarget: () => db } as unknown as PrismaService,
     updateCalls,
     countMock,
     updateManyMock,
@@ -437,7 +435,7 @@ describe('OutboxRelayService', () => {
 
     const transaction = vi.fn(async <T>(fn: (tx: unknown) => Promise<T>) => {
       const result = await fn({
-        $queryRawUnsafe: vi.fn(async () => [row]),
+        $queryRaw: vi.fn(async () => [row]),
       });
       order.push('tx-commit');
       return result;
@@ -445,12 +443,12 @@ describe('OutboxRelayService', () => {
 
     const prisma = {
       transaction,
-      db: {
+      writeTarget: () => ({
         outboxEvent: {
           count: vi.fn(async () => 0),
           update: vi.fn(async () => ({})),
         },
-      },
+      }),
     } as unknown as PrismaService;
 
     const bus = buildBus();

@@ -5,6 +5,7 @@ import { PrismaSessionRepository } from './prisma-session.repository';
 import { ListMySessionsHandler } from './list-my-sessions';
 import { RevokeSessionHandler } from './revoke-session';
 import { RevokeOtherSessionsHandler } from './revoke-other-sessions';
+import { PurgeExpiredSessionsHandler } from './purge-expired-sessions';
 import { SessionsController } from './sessions.controller';
 
 @Module({
@@ -18,3 +19,12 @@ import { SessionsController } from './sessions.controller';
   ],
 })
 export class SessionsModule {}
+
+@Module({
+  imports: [DatabaseModule],
+  providers: [
+    { provide: SESSION_REPOSITORY, useClass: PrismaSessionRepository },
+    PurgeExpiredSessionsHandler,
+  ],
+})
+export class SessionsMaintenanceModule {}

@@ -106,7 +106,7 @@ describe('outbox triggers (integration)', () => {
     }
     await clearOutbox();
 
-    // The exact statement SessionCleanupTask issues.
+    // The exact statement PrismaSessionRepository.deleteExpired issues.
     await prisma.db.$executeRawUnsafe(
       `DELETE FROM sessions WHERE id IN (
          SELECT id FROM sessions WHERE "expiresAt" < NOW() - ($1 || ' days')::interval LIMIT $2
