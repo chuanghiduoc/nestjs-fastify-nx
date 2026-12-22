@@ -169,7 +169,8 @@ const CONVENTIONS = [
     message: "Read each path parameter by name: @Param('id', new ParseUUIDPipe({ version: '7' })).",
   },
   {
-    selector: 'Identifier[name=/^(ClassSerializerInterceptor|Exclude|Expose)$/]',
+    selector:
+      ':matches(ImportSpecifier[imported.name=/^(ClassSerializerInterceptor|Exclude|Expose)$/], Decorator Identifier[name=/^(Exclude|Expose)$/])',
     message: 'Map to a DTO that does not declare the sensitive field.',
   },
   {
