@@ -9,6 +9,8 @@ const ROLLOUT_MAX = 100;
 const BUCKET_COUNT = 100;
 const INITIAL_VERSION = 0;
 
+export const MAX_FLAGS_PER_ORGANIZATION = 500;
+
 export interface FeatureFlagProps {
   id: string;
   organizationId: string;

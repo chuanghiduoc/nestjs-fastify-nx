@@ -24,6 +24,17 @@ export const featureFlagChangedConcurrently = () =>
     }),
   );
 
+export const featureFlagLimitReached = () =>
+  new DomainException(
+    fieldProblem({
+      kind: 'conflict',
+      code: ERROR_CODES.FEATURE_FLAG_LIMIT_REACHED,
+      messageKey: I18N_KEYS.errors.feature_flags.limit_reached,
+      path: 'key',
+      message: 'The organization already has the maximum number of feature flags',
+    }),
+  );
+
 export const featureFlagKeyTaken = () =>
   new DomainException(
     fieldProblem({

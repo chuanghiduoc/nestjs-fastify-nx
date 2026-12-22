@@ -10,6 +10,8 @@ import {
 const ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{1,49}$/;
 const INITIAL_VERSION = 0;
 
+export const MAX_ROLES_PER_ORGANIZATION = 100;
+
 export interface OrganizationRoleProps {
   id: string;
   organizationId: string;

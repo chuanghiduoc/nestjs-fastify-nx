@@ -44,6 +44,7 @@
     "unknown_permission": "Có quyền nằm ngoài danh mục quyền của hệ thống",
     "role_not_found": "Không tìm thấy vai trò",
     "role_already_exists": "Tổ chức đã có vai trò trùng tên này",
+    "role_limit_reached": "Tổ chức đã có số vai trò tùy chỉnh tối đa",
     "role_in_use": "Vai trò vẫn đang được gán cho thành viên hoặc nằm trong một lời mời đang chờ",
     "role_changed_concurrently": "Vai trò đã bị thay đổi trong lúc yêu cầu này đang cập nhật. Hãy tải lại rồi thử lại.",
     "team_not_found": "Không tìm thấy nhóm",
@@ -71,6 +72,7 @@
   },
   "feature_flags": {
     "not_found": "Không tìm thấy feature flag",
+    "limit_reached": "Tổ chức đã có số feature flag tối đa",
     "key_taken": "Tổ chức đã có feature flag trùng key này",
     "changed_concurrently": "Feature flag đã bị thay đổi trong lúc yêu cầu này đang cập nhật. Hãy tải lại rồi thử lại.",
     "invalid_key": "Key của feature flag phải gồm 2-100 ký tự chữ thường, số, dấu chấm, gạch ngang hoặc gạch dưới",

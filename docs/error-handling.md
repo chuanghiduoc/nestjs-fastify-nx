@@ -150,21 +150,21 @@ router default and this project does not override it.
 `GET /errors/<slug>` — the same URI the `type` member points at — and `error-catalog.spec.ts` fails
 if a code exists without a doc entry or the other way round.
 
-| Area             | Codes                                                                                                                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Users            | `user_not_found`, `organization_context_required`                                                                                                                                         |
-| Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_in_use`, `organization_role_exceeds_grant`, `organization_owner_required` |
-| Teams            | `team_not_found`, `team_name_taken`                                                                                                                                                       |
-| Invitations      | `invitation_not_found`, `invitation_not_pending`, `invitation_single_team_only`                                                                                                           |
-| API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`, `api_key_scope_not_available`                                                                           |
-| Notifications    | `notification_not_found`                                                                                                                                                                  |
-| Feature flags    | `feature_flag_not_found`, `feature_flag_key_taken`                                                                                                                                        |
-| Terms            | `term_not_found`, `term_not_published`, `term_version_taken`                                                                                                                              |
-| Sessions         | `session_not_found`                                                                                                                                                                       |
-| Audit log        | `invalid_audit_log_id`                                                                                                                                                                    |
-| Pagination       | `invalid_cursor`                                                                                                                                                                          |
-| Upload / storage | `upload_*`, `storage_*`                                                                                                                                                                   |
-| Idempotency      | `idempotency_key_invalid`, `idempotency_key_conflict`, `idempotency_key_mismatch`, `idempotency_key_consumed`                                                                             |
+| Area             | Codes                                                                                                                                                                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Users            | `user_not_found`, `organization_context_required`                                                                                                                                                                            |
+| Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_limit_reached`, `organization_role_in_use`, `organization_role_exceeds_grant`, `organization_owner_required` |
+| Teams            | `team_not_found`, `team_name_taken`                                                                                                                                                                                          |
+| Invitations      | `invitation_not_found`, `invitation_not_pending`, `invitation_single_team_only`                                                                                                                                              |
+| API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`, `api_key_scope_not_available`                                                                                                              |
+| Notifications    | `notification_not_found`                                                                                                                                                                                                     |
+| Feature flags    | `feature_flag_not_found`, `feature_flag_key_taken`, `feature_flag_limit_reached`                                                                                                                                             |
+| Terms            | `term_not_found`, `term_not_published`, `term_version_taken`                                                                                                                                                                 |
+| Sessions         | `session_not_found`                                                                                                                                                                                                          |
+| Audit log        | `invalid_audit_log_id`                                                                                                                                                                                                       |
+| Pagination       | `invalid_cursor`                                                                                                                                                                                                             |
+| Upload / storage | `upload_*`, `storage_*`                                                                                                                                                                                                      |
+| Idempotency      | `idempotency_key_invalid`, `idempotency_key_conflict`, `idempotency_key_mismatch`, `idempotency_key_consumed`                                                                                                                |
 
 These codes carry a decision worth knowing:
 
@@ -174,6 +174,10 @@ These codes carry a decision worth knowing:
   `@AllowApiKey()` requires (`API_KEY_SCOPES`). The check of the caller's permissions runs first.
 - **`organization_role_exceeds_grant` (403)** — a caller may not create a role, change a role or
   give a role to a member when the role holds a permission that the caller does not hold.
+- **`organization_role_limit_reached` and `feature_flag_limit_reached` (409)** — an organization can
+  hold 100 custom roles and 500 feature flags, because one request reads all of them. The limits are
+  `MAX_ROLES_PER_ORGANIZATION` and `MAX_FLAGS_PER_ORGANIZATION` in the entity files. The Better Auth
+  route `create-role` applies the same role limit.
 - **`organization_role_in_use` (409)** — deleting a role that members still hold would strip their
   permissions with no audit trail, so it is refused until they are reassigned.
 

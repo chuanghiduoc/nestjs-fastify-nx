@@ -9,6 +9,7 @@ import type { OrganizationPolicy } from './auth-policies';
 const permissivePolicy: OrganizationPolicy = {
   assertCanInvite: () => Promise.resolve(),
   assertCanAssignRoles: () => Promise.resolve(),
+  assertCanCreateRole: () => Promise.resolve(),
   assertCanRetireRole: () => Promise.resolve(),
   assertRolesDefined: () => Promise.resolve(),
   serializeMemberRemoval: () => Promise.resolve(),

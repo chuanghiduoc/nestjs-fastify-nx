@@ -10,7 +10,10 @@ import {
   SYSTEM_ROLES,
 } from '@nestjs-fastify-nx/shared';
 import { z } from 'zod';
-import { OrganizationRole } from '../../domain/entities/organization-role.entity';
+import {
+  MAX_ROLES_PER_ORGANIZATION,
+  OrganizationRole,
+} from '../../domain/entities/organization-role.entity';
 import {
   PrismaOrganizationRoleRepository,
   toDeletionOutcome,
@@ -99,6 +102,39 @@ describe('organization repositories (integration)', () => {
     });
     return other.id;
   }
+
+  describe('create', () => {
+    async function fillRoles(count: number): Promise<void> {
+      await prisma.db.organizationRole.createMany({
+        data: Array.from({ length: count }, (_, index) => ({
+          organizationId,
+          role: `filler-${index}`,
+          permission: '{}',
+        })),
+      });
+    }
+
+    it('refuses a role above the limit and leaves other organizations alone', async () => {
+      await fillRoles(MAX_ROLES_PER_ORGANIZATION);
+      const otherOrganizationId = await createOtherOrganization();
+
+      await expect(defineRole('sales')).rejects.toMatchObject({
+        code: 'organization_role_limit_reached',
+      });
+      await expect(defineRole('sales', otherOrganizationId)).resolves.toBeUndefined();
+    });
+
+    it('lets one of two concurrent requests take the last place', async () => {
+      await fillRoles(MAX_ROLES_PER_ORGANIZATION - 1);
+
+      const results = await Promise.allSettled([defineRole('sales'), defineRole('support')]);
+
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(await prisma.db.organizationRole.count({ where: { organizationId } })).toBe(
+        MAX_ROLES_PER_ORGANIZATION,
+      );
+    });
+  });
 
   describe('findByName and update', () => {
     it('does not return a role defined by another organization', async () => {

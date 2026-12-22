@@ -27,6 +27,7 @@ export interface OrganizationRoleReference {
 export interface OrganizationPolicy {
   assertCanInvite(actor: OrganizationActor, invitation: InvitationRequest): Promise<void>;
   assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void>;
+  assertCanCreateRole(actor: OrganizationActor): Promise<void>;
   assertCanRetireRole(actor: OrganizationActor, role: OrganizationRoleReference): Promise<void>;
   assertRolesDefined(organizationId: string, rawRole: string): Promise<void>;
   serializeMemberRemoval(actor: OrganizationActor): Promise<void>;

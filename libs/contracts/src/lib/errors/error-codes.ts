@@ -43,6 +43,7 @@ export const ERROR_CODES = {
   ORGANIZATION_NOT_FOUND: 'organization_not_found',
   ORGANIZATION_ROLE_NOT_FOUND: 'organization_role_not_found',
   ORGANIZATION_ROLE_ALREADY_EXISTS: 'organization_role_already_exists',
+  ORGANIZATION_ROLE_LIMIT_REACHED: 'organization_role_limit_reached',
   ORGANIZATION_ROLE_IN_USE: 'organization_role_in_use',
   ORGANIZATION_ROLE_EXCEEDS_GRANT: 'organization_role_exceeds_grant',
   ORGANIZATION_OWNER_REQUIRED: 'organization_owner_required',
@@ -61,6 +62,7 @@ export const ERROR_CODES = {
 
   FEATURE_FLAG_NOT_FOUND: 'feature_flag_not_found',
   FEATURE_FLAG_KEY_TAKEN: 'feature_flag_key_taken',
+  FEATURE_FLAG_LIMIT_REACHED: 'feature_flag_limit_reached',
 
   TERM_NOT_FOUND: 'term_not_found',
   TERM_NOT_PUBLISHED: 'term_not_published',

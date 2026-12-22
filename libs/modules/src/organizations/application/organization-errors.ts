@@ -46,6 +46,14 @@ export const roleAlreadyExists = () =>
     I18N_KEYS.errors.organizations.role_already_exists,
   );
 
+export const roleLimitReached = () =>
+  conflict(
+    'role',
+    ERROR_CODES.ORGANIZATION_ROLE_LIMIT_REACHED,
+    'The organization already has the maximum number of custom roles',
+    I18N_KEYS.errors.organizations.role_limit_reached,
+  );
+
 export const roleInUse = () =>
   conflict(
     'role',

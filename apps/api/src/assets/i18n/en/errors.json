@@ -44,6 +44,7 @@
     "unknown_permission": "One or more permissions are outside the permission catalog",
     "role_not_found": "Role not found",
     "role_already_exists": "A role with this name already exists in the organization",
+    "role_limit_reached": "The organization already has the maximum number of custom roles",
     "role_in_use": "Role is still assigned to a member or named by a pending invitation",
     "role_changed_concurrently": "The role changed while this request was applying an update. Read it again, then retry.",
     "team_not_found": "Team not found",
@@ -71,6 +72,7 @@
   },
   "feature_flags": {
     "not_found": "Feature flag not found",
+    "limit_reached": "The organization already has the maximum number of feature flags",
     "key_taken": "A feature flag with this key already exists in the organization",
     "changed_concurrently": "The feature flag changed while this request was applying an update. Read it again, then retry.",
     "invalid_key": "Feature flag key must be 2-100 lowercase letters, digits, dot, hyphen or underscore",

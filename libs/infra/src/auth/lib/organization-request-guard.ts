@@ -59,6 +59,9 @@ export async function guardOrganizationRequest(
     case '/organization/remove-member':
       await policy.serializeMemberRemoval(actor);
       return;
+    case '/organization/create-role':
+      await policy.assertCanCreateRole(actor);
+      return;
     case '/organization/delete-role':
       await policy.assertCanRetireRole(actor, role);
       return;
