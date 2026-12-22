@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { generateId } from '@nestjs-fastify-nx/shared';
 import { createTestApp, cookieHeaderFromSetCookies, type TestAppContext } from './test-app';
 
@@ -24,37 +23,26 @@ describe('Audit logs E2E', () => {
       .send({ email, password: 'password1234', name: 'Auditor' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
 
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     const membership = await prisma.member.findFirstOrThrow();
     organizationId = membership.organizationId;
   });
 
-  // `audit_logs` carries a row-level security policy, so a direct insert is rejected unless the
-  // tenant setting the policy reads is bound on the same transaction — exactly what the runtime
-  // does via PrismaService.withTenantContext.
   async function seedEntry(
     minutesFromBase: number,
     overrides: Partial<{ organizationId: string; action: string; resource: string }> = {},
   ): Promise<string> {
     const id = generateId();
-    const targetOrganizationId = overrides.organizationId ?? organizationId;
-
-    await ctx.app.get(PrismaService).db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(
-        `SELECT set_config('app.current_org_id', $1, true)`,
-        targetOrganizationId,
-      );
-      await tx.auditLog.create({
-        data: {
-          id,
-          organizationId: targetOrganizationId,
-          userId: null,
-          action: overrides.action ?? 'users.registered',
-          resource: overrides.resource ?? 'user',
-          metadata: { source: 'e2e' },
-          createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
-        },
-      });
+    await ctx.prisma.db.auditLog.create({
+      data: {
+        id,
+        organizationId: overrides.organizationId ?? organizationId,
+        userId: null,
+        action: overrides.action ?? 'users.registered',
+        resource: overrides.resource ?? 'user',
+        metadata: { source: 'e2e' },
+        createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
+      },
     });
 
     return id;
@@ -69,7 +57,7 @@ describe('Audit logs E2E', () => {
   });
 
   it('returns 403 when the caller role does not carry audit_log:read', async () => {
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     await prisma.organizationRole.create({
       data: {
         organizationId,
@@ -108,7 +96,7 @@ describe('Audit logs E2E', () => {
   });
 
   it('never returns entries recorded for another organization', async () => {
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     const otherOrg = await prisma.organization.create({
       data: { name: 'Other', slug: `other-${Date.now()}` },
     });

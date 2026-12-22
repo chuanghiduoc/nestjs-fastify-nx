@@ -100,6 +100,13 @@ export interface TestAppContext {
   prisma: PrismaService;
 }
 
+async function connectAdminDatabase(url: string): Promise<PrismaService> {
+  process.env['DATABASE_URL'] = url;
+  const prisma = new PrismaService();
+  await prisma.onModuleInit();
+  return prisma;
+}
+
 let sharedApp: Promise<TestAppContext> | undefined;
 let closingSharedApp: Promise<void> | undefined;
 let throttlerRedis: Redis | undefined;
@@ -132,15 +139,17 @@ export function createTestApp(): Promise<TestAppContext> {
 
 async function bootstrapTestApp(): Promise<TestAppContext> {
   const dbUrl = process.env['E2E_DATABASE_URL'];
+  const adminDbUrl = process.env['E2E_ADMIN_DATABASE_URL'];
   const redisHost = process.env['E2E_REDIS_HOST'];
   const redisPort = process.env['E2E_REDIS_PORT'];
 
-  if (!dbUrl || !redisHost || !redisPort) {
+  if (!dbUrl || !adminDbUrl || !redisHost || !redisPort) {
     throw new Error(
       'E2E container env vars not set. Ensure global-setup.ts ran via Vitest globalSetup.',
     );
   }
 
+  const prisma = await connectAdminDatabase(adminDbUrl);
   process.env['DATABASE_URL'] = dbUrl;
   process.env['REDIS_CACHE_HOST'] = redisHost;
   process.env['REDIS_CACHE_PORT'] = redisPort;
@@ -202,6 +211,7 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
   const fastify = app.getHttpAdapter().getInstance();
 
   await fastify.register(fastifyCookie);
+  fastify.addHook('onClose', () => prisma.onApplicationShutdown());
 
   // Mirror main.ts idempotency wiring against the E2E Redis (db=5) so Idempotency-Key replay is
   // exercised end-to-end. onClose quits the client when app.close() runs in afterAll.
@@ -266,7 +276,6 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
   await app.init();
   await fastify.ready();
 
-  const prisma = app.get(PrismaService);
   const cleaner = new DatabaseCleaner(prisma.db);
   return { app, cleaner, prisma };
 }
