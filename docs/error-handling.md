@@ -172,6 +172,8 @@ These codes carry a decision worth knowing:
   hold, otherwise `api_key:create` silently becomes a grant of the entire catalog.
 - **`api_key_scope_not_available` (422)** — a new key may hold only the scopes that a route with
   `@AllowApiKey()` requires (`API_KEY_SCOPES`). The check of the caller's permissions runs first.
+- **`organization_role_exceeds_grant` (403)** — a caller may not create a role, change a role or
+  give a role to a member when the role holds a permission that the caller does not hold.
 - **`organization_role_in_use` (409)** — deleting a role that members still hold would strip their
   permissions with no audit trail, so it is refused until they are reassigned.
 

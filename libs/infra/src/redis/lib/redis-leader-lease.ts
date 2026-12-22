@@ -5,6 +5,14 @@ import { safeErrorSummary } from '@nestjs-fastify-nx/shared';
 export const LEASE_TTL_MS = 30_000;
 export const LEASE_RENEW_INTERVAL_MS = 10_000;
 
+const ACQUIRE_SCRIPT = `
+local holder = redis.call('get', KEYS[1])
+if not holder or holder == ARGV[1] then
+  redis.call('set', KEYS[1], ARGV[1], 'PX', ARGV[2])
+  return 1
+end
+return 0`;
+
 // Extend only while we still own the lease — a stalled holder must never steal it back from a
 // successor that already acquired it.
 const RENEW_SCRIPT = `
@@ -100,15 +108,9 @@ export class RedisLeaderLease {
     const requestedAt = performance.now();
     try {
       if (this.leader) {
-        const renewed = await this.options.redis.eval(
-          RENEW_SCRIPT,
-          1,
-          this.options.key,
-          this.token,
-          String(LEASE_TTL_MS),
-        );
+        const renewed = await this.claim(RENEW_SCRIPT);
         if (this.stopped) return;
-        if (renewed === 1) {
+        if (renewed) {
           this.leaseDeadline = requestedAt + LEASE_TTL_MS;
           return;
         }
@@ -116,19 +118,13 @@ export class RedisLeaderLease {
       }
 
       const acquireRequestedAt = performance.now();
-      const acquired = await this.options.redis.set(
-        this.options.key,
-        this.token,
-        'PX',
-        LEASE_TTL_MS,
-        'NX',
-      );
+      const acquired = await this.claim(ACQUIRE_SCRIPT);
       if (this.stopped) {
-        if (acquired === 'OK') await this.release();
+        if (acquired) await this.release();
         return;
       }
       this.leaseDeadline = acquireRequestedAt + LEASE_TTL_MS;
-      if (acquired === 'OK') this.leader = true;
+      if (acquired) this.leader = true;
       else this.loseLeadership();
     } catch (err) {
       // Fail closed: drop leadership so a healthy replica takes over and we never double-write
@@ -136,6 +132,11 @@ export class RedisLeaderLease {
       this.loseLeadership();
       this.options.onError?.(`leader election tick failed: ${safeErrorSummary(err)}`);
     }
+  }
+
+  private async claim(script: string): Promise<boolean> {
+    const { redis, key } = this.options;
+    return (await redis.eval(script, 1, key, this.token, String(LEASE_TTL_MS))) === 1;
   }
 
   private async release(): Promise<void> {

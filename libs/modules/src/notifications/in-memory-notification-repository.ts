@@ -18,7 +18,7 @@ export class InMemoryNotificationRepository implements NotificationRepositoryPor
           notification.organizationId === options.organizationId &&
           notification.userId === options.userId,
       )
-      .filter((notification) => (options.unreadOnly ? !notification.isRead : true));
+      .filter((notification) => !options.unreadOnly || notification.readAt === null);
 
     return Promise.resolve(
       paginateNewestFirst(matching, {
@@ -34,7 +34,7 @@ export class InMemoryNotificationRepository implements NotificationRepositoryPor
         (notification) =>
           notification.organizationId === organizationId &&
           notification.userId === userId &&
-          !notification.isRead,
+          notification.readAt === null,
       ).length,
     );
   }
@@ -52,7 +52,7 @@ export class InMemoryNotificationRepository implements NotificationRepositoryPor
       !notification ||
       notification.organizationId !== organizationId ||
       notification.userId !== userId ||
-      notification.isRead
+      notification.readAt !== null
     ) {
       return Promise.resolve(false);
     }
@@ -94,7 +94,9 @@ export class InMemoryNotificationRepository implements NotificationRepositoryPor
   deleteReadOlderThan(retentionDays: number, limit: number): Promise<number> {
     const cutoff = Date.now() - retentionDays * MS_PER_DAY;
     const expired = [...this.notifications.values()]
-      .filter((notification) => notification.isRead && notification.createdAt.getTime() < cutoff)
+      .filter(
+        (notification) => notification.readAt !== null && notification.createdAt.getTime() < cutoff,
+      )
       .slice(0, limit);
     expired.forEach(({ id }) => this.notifications.delete(id));
     return Promise.resolve(expired.length);

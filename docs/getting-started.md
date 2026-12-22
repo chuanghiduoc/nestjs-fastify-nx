@@ -127,7 +127,7 @@ Upload flows — pick one per use case:
 Direct (large files; bytes never pass through the api's request path on s3):
 POST /api/v1/upload/presign { "contentType": "image/png" }
   -> browser POSTs multipart data to the returned url (S3/Garage, or the api with STORAGE_DRIVER=local)
-  -> POST /api/v1/upload/confirm { "key": "uploads/<user>/<file>.png" }
+  -> POST /api/v1/upload/confirm { "key": "uploads/<user>/<organization>/<file>.png" }
   -> READY + url in the same response
 
 Through the api (small files; one request):

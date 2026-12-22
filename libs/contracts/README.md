@@ -12,8 +12,6 @@ backend modules and generated clients.
 import {
   ListResponseDto,
   CursorPaginationDto,
-  PaginationDto,
-  toListResponse,
   toCursorListResponse,
   toUnpaginatedListResponse,
   invalidCursorProblem,
@@ -34,16 +32,16 @@ import {
 } from '@nestjs-fastify-nx/contracts';
 ```
 
-Cursor pagination is the default for resource lists; the offset DTOs exist for the rare screen that
-genuinely needs jump-to-page.
+Cursor pagination is the default for resource lists. No endpoint uses offset pagination, so this
+lib has no offset request DTO.
 
 | Export                                                | Purpose                                                                                   |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `CursorPaginationDto`                                 | Cursor request DTO (`limit`, `startingAfter`) — the default for lists                     |
 | `ListResponseDto<T>`                                  | Stripe-style flat envelope (`object: 'list'`, `url`, `data`, `hasMore`, `lastCursor?`, …) |
-| `toCursorListResponse` / `toListResponse`             | Build that envelope from a cursor page / an offset page                                   |
+| `toCursorListResponse`                                | Build that envelope from a cursor page                                                    |
 | `toUnpaginatedListResponse`                           | Flat envelope for bounded, non-paginated lists (`hasMore: false`, no offset members)      |
-| `PaginationDto`                                       | Offset request DTO (`page`, `pageSize`, capped at 100)                                    |
+| `IsStorableTime`                                      | Accepts a request time only in the years 0001 to 9999, which PostgreSQL can store         |
 | `ProblemDetailsDto` / `ValidationProblemDetailsDto`   | RFC 9457 error bodies — the shape the global filter emits                                 |
 | `ValidationErrorItemDto`                              | One entry of the flat `errors[]` array                                                    |
 | `invalidCursorProblem` / `fieldProblem`               | Builders for `malformed` cursors and field-level domain violations                        |

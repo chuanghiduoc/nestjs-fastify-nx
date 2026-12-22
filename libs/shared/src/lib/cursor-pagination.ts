@@ -1,4 +1,5 @@
 import { validate as isUuid, version as uuidVersion } from 'uuid';
+import { isStorableTime } from './storable-time';
 
 // Cursor format: base64url("${createdAt.toISOString()}:${id}"). UUIDv7 id prevents duplicates on same timestamp.
 const UUID_VERSION = 7;
@@ -32,6 +33,7 @@ export function decodeCursor(cursor: string): DecodedCursor | null {
     if (
       Number.isNaN(createdAt.getTime()) ||
       createdAt.toISOString() !== encodedDate ||
+      !isStorableTime(createdAt) ||
       !isUuid(id) ||
       uuidVersion(id) !== UUID_VERSION
     ) {

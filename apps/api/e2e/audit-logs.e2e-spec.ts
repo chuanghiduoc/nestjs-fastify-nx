@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { generateId } from '@nestjs-fastify-nx/shared';
 import { createTestApp, cookieHeaderFromSetCookies, type TestAppContext } from './test-app';
 
@@ -24,37 +23,26 @@ describe('Audit logs E2E', () => {
       .send({ email, password: 'password1234', name: 'Auditor' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
 
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     const membership = await prisma.member.findFirstOrThrow();
     organizationId = membership.organizationId;
   });
 
-  // `audit_logs` carries a row-level security policy, so a direct insert is rejected unless the
-  // tenant setting the policy reads is bound on the same transaction — exactly what the runtime
-  // does via PrismaService.withTenantContext.
   async function seedEntry(
     minutesFromBase: number,
     overrides: Partial<{ organizationId: string; action: string; resource: string }> = {},
   ): Promise<string> {
     const id = generateId();
-    const targetOrganizationId = overrides.organizationId ?? organizationId;
-
-    await ctx.app.get(PrismaService).db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(
-        `SELECT set_config('app.current_org_id', $1, true)`,
-        targetOrganizationId,
-      );
-      await tx.auditLog.create({
-        data: {
-          id,
-          organizationId: targetOrganizationId,
-          userId: null,
-          action: overrides.action ?? 'users.registered',
-          resource: overrides.resource ?? 'user',
-          metadata: { source: 'e2e' },
-          createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
-        },
-      });
+    await ctx.prisma.db.auditLog.create({
+      data: {
+        id,
+        organizationId: overrides.organizationId ?? organizationId,
+        userId: null,
+        action: overrides.action ?? 'organizations.member_added',
+        resource: overrides.resource ?? 'organization',
+        metadata: { source: 'e2e' },
+        createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
+      },
     });
 
     return id;
@@ -69,7 +57,7 @@ describe('Audit logs E2E', () => {
   });
 
   it('returns 403 when the caller role does not carry audit_log:read', async () => {
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     await prisma.organizationRole.create({
       data: {
         organizationId,
@@ -108,7 +96,7 @@ describe('Audit logs E2E', () => {
   });
 
   it('never returns entries recorded for another organization', async () => {
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     const otherOrg = await prisma.organization.create({
       data: { name: 'Other', slug: `other-${Date.now()}` },
     });
@@ -124,18 +112,18 @@ describe('Audit logs E2E', () => {
   });
 
   it('filters by action and returns entries newest first', async () => {
-    await seedEntry(0, { action: 'users.registered' });
-    const newerLogin = await seedEntry(10, { action: 'users.logged_in' });
-    const olderLogin = await seedEntry(5, { action: 'users.logged_in' });
+    await seedEntry(0, { action: 'organizations.member_added' });
+    const newerRemoval = await seedEntry(10, { action: 'organizations.member_removed' });
+    const olderRemoval = await seedEntry(5, { action: 'organizations.member_removed' });
 
     const res = await request(ctx.app.getHttpServer())
-      .get('/api/v1/audit-logs?limit=50&action=users.logged_in')
+      .get('/api/v1/audit-logs?limit=50&action=organizations.member_removed')
       .set('Cookie', cookie)
       .expect(200);
 
     expect(res.body.data.map((entry: { id: string }) => entry.id)).toEqual([
-      newerLogin,
-      olderLogin,
+      newerRemoval,
+      olderRemoval,
     ]);
   });
 
@@ -181,6 +169,19 @@ describe('Audit logs E2E', () => {
 
     expect(res.body.code).toBe('validation_failed');
   });
+
+  it.each(['0000-01-01T00:00:00.000Z', '%2B010000-01-01T00:00:00.000Z'])(
+    'rejects occurredFrom %s, which the database cannot store, with 422',
+    async (time) => {
+      const res = await request(ctx.app.getHttpServer())
+        .get(`/api/v1/audit-logs?occurredFrom=${time}`)
+        .set('Cookie', cookie)
+        .expect(422);
+
+      expect(res.body.code).toBe('validation_failed');
+      expect(res.body.errors[0]).toMatchObject({ path: 'occurredFrom', code: 'out_of_range' });
+    },
+  );
 
   it('rejects limit > 100 with 422 validation_failed', async () => {
     const res = await request(ctx.app.getHttpServer())

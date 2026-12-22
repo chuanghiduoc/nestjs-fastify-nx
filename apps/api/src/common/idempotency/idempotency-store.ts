@@ -37,6 +37,13 @@ local record = cjson.decode(current)
 if record.state ~= 'pending' or record.ownerToken ~= ARGV[1] then return 0 end
 return redis.call('del', KEYS[1])`;
 
+const CAP_TTL_IF_OWNER_SCRIPT = `
+local current = redis.call('get', KEYS[1])
+if not current then return 0 end
+local record = cjson.decode(current)
+if record.state ~= 'pending' or record.ownerToken ~= ARGV[1] then return 0 end
+return redis.call('pexpire', KEYS[1], ARGV[2], 'LT')`;
+
 // Redis-backed store for the idempotency plugin. `acquire` is the concurrency-safe primitive:
 // `SET NX` is atomic, so exactly one of N concurrent requests sharing a key wins the lock; the
 // losers read back the current record (pending → 409, completed → replay or mismatch).
@@ -88,6 +95,12 @@ export class IdempotencyStore {
 
   async release(key: string, ownerToken: string): Promise<boolean> {
     const result = await this.redis.eval(RELEASE_IF_OWNER_SCRIPT, 1, key, ownerToken);
+    return result === 1;
+  }
+
+  async capLockTtl(key: string, ownerToken: string, maxTtlSeconds: number): Promise<boolean> {
+    const maxTtlMs = String(maxTtlSeconds * 1000);
+    const result = await this.redis.eval(CAP_TTL_IF_OWNER_SCRIPT, 1, key, ownerToken, maxTtlMs);
     return result === 1;
   }
 }

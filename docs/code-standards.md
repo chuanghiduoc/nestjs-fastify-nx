@@ -420,8 +420,9 @@ and uncompressed serialized body for exact replay.
   - `IDEMPOTENT_REPLAY.WITHHELD`: the response holds a one-time secret, and the API does not store
     it. A retry after a success gets `409 idempotency_key_consumed` until the record expires.
     `POST /api/v1/api-keys` uses it.
-  - `IDEMPOTENT_REPLAY.DISABLED`: the route ignores the key. `POST /api/v1/upload/presign` uses it,
-    because its response expires before the record does.
+  - `IDEMPOTENT_REPLAY.DISABLED`: the route ignores the key. `POST /api/v1/upload/presign` and
+    `POST /api/v1/upload/confirm` use it, because their responses hold a URL that expires before the
+    record does. A repeated `confirm` finds the same file through the unique `sourceKey`.
 - Scope: the store key hashes verified session ID + user ID + active organization, or
   verified API-key ID + organization, together with the client key. Raw credentials and
   IP addresses never select the cache scope. Anonymous writes bypass idempotency.
@@ -430,7 +431,8 @@ and uncompressed serialized body for exact replay.
   the record pending until its TTL**, so a retry gets `409` instead: a 500 says nothing about
   whether the mutation committed (a post-commit step, an in-process listener, or the response
   mapping can throw after the write landed), and releasing the lock would invite the retry that
-  duplicates it. A `504` is the most visible case of the same uncertainty, not a special one.
+  duplicates it. An upload holds a longer lock while it runs; its 5xx shortens the lock to
+  `IDEMPOTENCY_LOCK_TTL_SECONDS`. A `504` is the most visible case of the same uncertainty, not a special one.
 - **Invariant:** `IDEMPOTENCY_LOCK_TTL_SECONDS * 1000 > HTTP_REQUEST_TIMEOUT_MS` (validated
   on boot) so a finishing request always still owns its lock — preventing a lock-steal.
 - Switching active organizations selects a separate verified cache scope; responses from
@@ -462,6 +464,8 @@ transactions.
 
 - List/aggregate reads **SHOULD** use `readTarget()`; they tolerate the typical
   10–50 ms replication lag.
+- A list or a count that a caller reads to check a revocation, a cancellation or a read mark
+  **MUST** use `writeTarget()` — replica lag would show the revoked item as live.
 - Single-row PK/UK lookups that a request may read immediately after its own
   write **MUST** use `writeTarget()` — replica lag would surface as 404.
 - `exists`-style pre-checks before a write may use `readTarget()`: a

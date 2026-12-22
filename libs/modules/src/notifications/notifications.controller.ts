@@ -33,12 +33,7 @@ import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { ListNotificationsQuery } from './list-notifications';
 import { CountUnreadNotificationsQuery } from './count-unread-notifications';
 import { MarkNotificationReadCommand } from './mark-notification-read';
-import {
-  MarkAllNotificationsReadCommand,
-  type MarkAllNotificationsReadResult,
-} from './mark-all-notifications-read';
-import type { NotificationDto } from './list-notifications';
-import type { UnreadCountDto } from './count-unread-notifications';
+import { MarkAllNotificationsReadCommand } from './mark-all-notifications-read';
 import {
   ListNotificationsFilterDto,
   MarkAllReadResponseDto,
@@ -71,7 +66,7 @@ export class NotificationsController {
   async list(
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListNotificationsFilterDto,
-  ): Promise<ListResponseDto<NotificationDto>> {
+  ): Promise<ListResponseDto<NotificationResponseDto>> {
     const result = await this.queryBus.execute(
       new ListNotificationsQuery(requireOrganizationId(user), user.userId, filter.limit, {
         startingAfter: filter.startingAfter,
@@ -92,7 +87,7 @@ export class NotificationsController {
   @ApiOperation({ summary: 'Count the caller’s unread notifications' })
   @ApiOkResponse({ type: UnreadCountResponseDto, description: 'Unread count.' })
   @ApiCommonErrors()
-  unreadCount(@CurrentUser() user: AuthenticatedSession): Promise<UnreadCountDto> {
+  unreadCount(@CurrentUser() user: AuthenticatedSession): Promise<UnreadCountResponseDto> {
     return this.queryBus.execute(
       new CountUnreadNotificationsQuery(requireOrganizationId(user), user.userId),
     );
@@ -123,7 +118,7 @@ export class NotificationsController {
   @ApiOperation({ summary: 'Mark every unread notification as read' })
   @ApiOkResponse({ type: MarkAllReadResponseDto, description: 'Number of rows marked.' })
   @ApiCommonErrors()
-  markAllRead(@CurrentUser() user: AuthenticatedSession): Promise<MarkAllNotificationsReadResult> {
+  markAllRead(@CurrentUser() user: AuthenticatedSession): Promise<MarkAllReadResponseDto> {
     return this.commandBus.execute(
       new MarkAllNotificationsReadCommand(requireOrganizationId(user), user.userId),
     );

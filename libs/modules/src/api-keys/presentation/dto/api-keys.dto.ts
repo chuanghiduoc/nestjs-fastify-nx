@@ -5,13 +5,12 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
-  IsDate,
   IsOptional,
   IsString,
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { CursorPaginationDto, QueryBoolean } from '@nestjs-fastify-nx/contracts';
+import { CursorPaginationDto, IsStorableTime, QueryBoolean } from '@nestjs-fastify-nx/contracts';
 import { ALL_PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { API_KEY_SCOPES } from '../../domain/api-key-scopes';
 
@@ -43,7 +42,7 @@ export class CreateApiKeyDto {
   })
   @IsOptional()
   @Type(() => Date)
-  @IsDate()
+  @IsStorableTime()
   expiresAt?: Date;
 }
 
@@ -73,7 +72,7 @@ export class ApiKeyResponseDto {
   prefix!: string;
 
   @ApiProperty({ isArray: true, enum: ALL_PERMISSIONS })
-  scopes!: string[];
+  scopes!: readonly string[];
 
   @ApiProperty({ type: String, nullable: true, format: 'uuid' })
   createdById!: string | null;

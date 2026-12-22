@@ -134,7 +134,7 @@ function registerOriginPolicy(runtime: ApiRuntime): void {
       'X-Request-Id',
       'X-Correlation-Id',
     ],
-    exposedHeaders: ['Idempotent-Replayed', 'X-Request-Id', 'X-Correlation-Id'],
+    exposedHeaders: ['Idempotent-Replayed', 'Retry-After', 'X-Request-Id', 'X-Correlation-Id'],
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   });
 }

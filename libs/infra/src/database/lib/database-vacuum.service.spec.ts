@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DatabaseVacuumService } from './database-vacuum.service';
 
 const mockPgClient = {
+  on: vi.fn(),
   connect: vi.fn(),
   query: vi.fn(),
   end: vi.fn(),

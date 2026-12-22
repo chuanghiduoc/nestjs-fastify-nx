@@ -9,8 +9,11 @@ import {
   resetRateLimitBudget,
   type TestAppContext,
 } from './test-app';
+import { signUp } from './security/security-helpers';
 
 const REQUEST_ID_FORMAT = /^[a-f0-9]{32}$/;
+
+const LIST_USERS = '{ users(limit: 50) { data { email } } }';
 
 function queryNestedPastDepthLimit(): string {
   const fragments = GRAPHQL_MAX_QUERY_DEPTH - 1;
@@ -114,6 +117,47 @@ describe('GraphQL E2E', () => {
     expect(typeof res.body.data.me.id).toBe('string');
     expect(res.headers['x-request-id']).toMatch(REQUEST_ID_FORMAT);
     expect(res.headers['x-correlation-id']).toBe(res.headers['x-request-id']);
+  });
+
+  it('lists only the members of the active organization of the caller', async () => {
+    const first = await signUp(ctx, 'gql-first');
+    const second = await signUp(ctx, 'gql-second');
+
+    for (const actor of [first, second]) {
+      const res = await request(ctx.app.getHttpServer())
+        .post(GRAPHQL_PATH)
+        .set('Cookie', actor.cookie)
+        .send({ query: LIST_USERS })
+        .expect(200);
+
+      expect(res.body.errors).toBeUndefined();
+      expect(res.body.data.users.data).toEqual([{ email: actor.email }]);
+    }
+  });
+
+  it('refuses the member list to a role without member:read', async () => {
+    const actor = await signUp(ctx, 'gql-no-access');
+    await ctx.prisma.db.organizationRole.create({
+      data: {
+        organizationId: actor.organizationId,
+        role: 'no-access',
+        permission: JSON.stringify({ file: ['read'] }),
+      },
+    });
+    await ctx.prisma.db.member.updateMany({
+      where: { userId: actor.userId },
+      data: { role: 'no-access' },
+    });
+
+    const res = await request(ctx.app.getHttpServer())
+      .post(GRAPHQL_PATH)
+      .set('Cookie', actor.cookie)
+      .send({ query: LIST_USERS });
+
+    expect(res.body.data).toBeNull();
+    expect(res.body.errors).toMatchObject([
+      { path: ['users'], message: 'Missing permission "member:read"' },
+    ]);
   });
 
   it('honours a caller-owned X-Correlation-Id on the GraphQL path', async () => {

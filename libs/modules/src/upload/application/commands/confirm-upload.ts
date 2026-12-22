@@ -7,7 +7,7 @@ import {
   type ObjectMetadata,
   type StoragePort,
 } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { generateId } from '@nestjs-fastify-nx/shared';
 import {
   assertMimeAllowed,
@@ -201,34 +201,28 @@ export class ConfirmUploadHandler implements ICommandHandler<
   }
 
   private inProgress(): DomainException {
-    return new DomainException({
-      kind: 'conflict',
-      permanent: false,
-      code: ERROR_CODES.UPLOAD_IN_PROGRESS,
-      title: I18N_KEYS.common.conflict,
-      violations: [
-        {
-          path: 'key',
-          code: 'upload_in_progress',
-          message: 'Upload confirmation is still in progress; retry shortly',
-        },
-      ],
-    });
+    return new DomainException(
+      fieldProblem({
+        kind: 'conflict',
+        permanent: false,
+        code: ERROR_CODES.UPLOAD_IN_PROGRESS,
+        messageKey: I18N_KEYS.errors.upload.in_progress,
+        path: 'key',
+        message: 'Upload confirmation is still in progress; retry shortly',
+      }),
+    );
   }
 
   private sourceChanged(): DomainException {
-    return new DomainException({
-      kind: 'conflict',
-      code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
-      title: I18N_KEYS.common.conflict,
-      violations: [
-        {
-          path: 'key',
-          code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
-          message: 'The uploaded object changed during confirmation; request a new upload',
-        },
-      ],
-    });
+    return new DomainException(
+      fieldProblem({
+        kind: 'conflict',
+        code: ERROR_CODES.UPLOAD_SOURCE_CHANGED,
+        messageKey: I18N_KEYS.errors.upload.source_changed,
+        path: 'key',
+        message: 'The uploaded object changed during confirmation; request a new upload',
+      }),
+    );
   }
 
   private async assertFinalSignature(record: StoredFile): Promise<void> {

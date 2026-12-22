@@ -3,7 +3,7 @@ import type { I18nService } from 'nestjs-i18n';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
-  rlsRoleUrl,
+  apiRoleUrl,
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -83,7 +83,7 @@ describe('Better Auth organization role policy (integration)', () => {
     await admin.onModuleInit();
     cleaner = new DatabaseCleaner(admin.db);
 
-    process.env['DATABASE_URL'] = rlsRoleUrl(database.url);
+    process.env['DATABASE_URL'] = apiRoleUrl(database.url);
     tenant = new PrismaService();
     await tenant.onModuleInit();
     auth = createBetterAuth(

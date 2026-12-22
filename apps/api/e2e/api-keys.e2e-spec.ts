@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import {
   createTestApp,
@@ -8,6 +7,8 @@ import {
   resetRateLimitBudget,
   type TestAppContext,
 } from './test-app';
+
+const CREATE_LIMIT_PER_MINUTE = 10;
 
 describe('API keys E2E', () => {
   let ctx: TestAppContext;
@@ -64,10 +65,27 @@ describe('API keys E2E', () => {
     expect(JSON.stringify(listed.body)).not.toContain(created.body.key);
   });
 
+  it('answers 429 after the creation limit of the route and keeps the listing open', async () => {
+    for (let created = 0; created < CREATE_LIMIT_PER_MINUTE; created += 1) await issueKey();
+
+    const refused = await request(ctx.app.getHttpServer())
+      .post('/api/v1/api-keys')
+      .set('Cookie', cookie)
+      .send({ name: 'CI bot', scopes: [PERMISSIONS.FEATURE_FLAG_READ] })
+      .expect(429);
+    const listed = await request(ctx.app.getHttpServer())
+      .get('/api/v1/api-keys')
+      .set('Cookie', cookie)
+      .expect(200);
+
+    expect(refused.body.code).toBe('rate_limited');
+    expect(listed.body.data).toHaveLength(CREATE_LIMIT_PER_MINUTE);
+  });
+
   it('stores only a digest of the key', async () => {
     const raw = await issueKey();
 
-    const rows = await ctx.app.get(PrismaService).db.apiKey.findMany();
+    const rows = await ctx.prisma.db.apiKey.findMany();
     expect(rows).toHaveLength(1);
     expect(rows[0].keyHash).not.toBe(raw);
     expect(raw).not.toContain(rows[0].keyHash);
@@ -75,7 +93,7 @@ describe('API keys E2E', () => {
 
   // The escalation guard: a member cannot mint a key stronger than themselves.
   it('rejects a scope the caller does not hold with 422', async () => {
-    const prisma = ctx.app.get(PrismaService).db;
+    const prisma = ctx.prisma.db;
     const membership = await prisma.member.findFirstOrThrow();
     await prisma.organizationRole.create({
       data: {

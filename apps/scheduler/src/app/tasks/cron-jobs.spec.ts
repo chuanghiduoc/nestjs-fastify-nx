@@ -4,15 +4,17 @@ import { pathToFileURL } from 'node:url';
 import type { Type } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { VerificationRetentionService } from '@nestjs-fastify-nx/infra/auth';
 import { DatabaseVacuumService, PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { OutboxRetentionService } from '@nestjs-fastify-nx/infra/messaging';
 import { DeadLetterMonitorService } from '@nestjs-fastify-nx/infra/redis';
 import { LeaderJobRunner } from '../leadership/leader-job.runner';
 import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
+import { CleanupTask } from './cleanup.task';
 
 const CRON_METADATA = 'SCHEDULE_CRON_OPTIONS';
+const DAY_OF_MONTH_FROM_END = -3;
 const TASK_SUFFIX = '.task.ts';
 const PROBE_OF_EACH_REPLICA = 'HeartbeatTask';
 
@@ -22,6 +24,11 @@ function cronMethodsOf(task: Type<CronTask>): string[] {
   return Object.getOwnPropertyNames(task.prototype).filter((method) =>
     Reflect.hasMetadata(CRON_METADATA, task.prototype[method]),
   );
+}
+
+function dayOfMonthOf(method: object): string | undefined {
+  const { cronTime } = Reflect.getMetadata(CRON_METADATA, method) as { cronTime: string };
+  return cronTime.split(' ').at(DAY_OF_MONTH_FROM_END);
 }
 
 async function loadTasks(): Promise<Type<CronTask>[]> {
@@ -76,5 +83,37 @@ describe('scheduled jobs', () => {
 
     expect(crons.length).toBeGreaterThan(0);
     expect(started).toEqual(crons.map(({ task, method }) => `${task.name}.${method}`));
+  });
+
+  it('repeat within a week, so that one missed tick does not skip a month', () => {
+    const daysOfMonth = tasks.flatMap((task) =>
+      cronMethodsOf(task).map((method) => ({
+        job: `${task.name}.${method}`,
+        dayOfMonth: dayOfMonthOf(task.prototype[method]),
+      })),
+    );
+
+    expect(daysOfMonth.filter(({ dayOfMonth }) => dayOfMonth !== '*')).toEqual([]);
+  });
+
+  it('repeat the partition check of a start until it succeeds one time', async () => {
+    const execute = vi.fn().mockRejectedValueOnce(new Error('database restarts'));
+    execute.mockResolvedValue(undefined);
+    const jobs = new LeaderJobRunner(
+      { isLeader: () => true } as unknown as SchedulerLeaderService,
+      { runAsSystem: (job: () => Promise<unknown>) => job() } as unknown as PrismaService,
+    );
+    vi.spyOn(jobs['logger'], 'error').mockImplementation(() => undefined);
+    const cleanup = new CleanupTask(
+      jobs,
+      { execute } as unknown as CommandBus,
+      {} as DatabaseVacuumService,
+    );
+
+    await expect(cleanup.onApplicationBootstrap()).resolves.toBeUndefined();
+    await cleanup.ensureAuditLogPartitionsAfterStart();
+    await cleanup.ensureAuditLogPartitionsAfterStart();
+
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 });

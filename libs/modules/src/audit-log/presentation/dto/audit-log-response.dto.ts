@@ -23,7 +23,7 @@ export class AuditLogResponseDto {
 
   @ApiProperty({
     description: 'Domain event name that produced the entry.',
-    example: 'users.registered',
+    example: 'organizations.member_added',
   })
   action!: string;
 
@@ -31,7 +31,7 @@ export class AuditLogResponseDto {
     nullable: true,
     type: String,
     description: 'Resource label the action applied to.',
-    example: 'user',
+    example: 'organization',
   })
   resource!: string | null;
 
