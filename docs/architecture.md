@@ -436,7 +436,8 @@ The same shape applies to the other two flows:
 - Read `?token=` from the URL on mount.
 - For password reset, render a form and POST `{ token, newPassword }` to
   `/api/auth/reset-password`. For the other two, a single confirm button is
-  enough — POST `{ token }` to the matching endpoint.
+  enough. Call `GET /api/auth/verify-email?token=<t>`, or POST `{ token }` to
+  `/api/auth/delete-user`.
 - Show the API error (RFC 9457 `code` / `detail`) on failure; redirect to
   sign-in on success.
 - Never store the token anywhere — it is single-use and short-lived (1 h
