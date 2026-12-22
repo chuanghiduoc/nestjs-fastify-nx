@@ -75,13 +75,13 @@ One leader drains the table, and it runs 8 listeners at a time (`OUTBOX_DISPATCH
 
 ### Outbox or queue
 
-| Situation                                                                | Use                                                                                                   |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Another context must know about a committed change                       | The outbox                                                                                            |
-| A committed change starts slow work, and the work must not be lost       | The outbox. The listener adds a job with a fixed `jobId`                                              |
-| The row itself records the pending work, such as a file in `VERIFYING`   | A job after the commit, through a dispatcher. A scheduled command must find and repeat the stuck rows |
-| No state changes, and the caller can try again, such as a password reset | A job, through a dispatcher. If the queue refuses the job, the caller gets the error                  |
-| Work runs on a schedule                                                  | A command of the owner, which the scheduler dispatches                                                |
+| Situation                                                              | Use                                                                                                   |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Another context must know about a committed change                     | The outbox                                                                                            |
+| A committed change starts slow work, and the work must not be lost     | The outbox. The listener adds a job with a fixed `jobId`                                              |
+| The row itself records the pending work, such as a file in `VERIFYING` | A job after the commit, through a dispatcher. A scheduled command must find and repeat the stuck rows |
+| The caller can repeat the request at no cost, such as a password reset | A job, through a dispatcher. If the queue refuses the job, the caller gets the error                  |
+| Work runs on a schedule                                                | A command of the owner, which the scheduler dispatches                                                |
 
 ### BullMQ, RabbitMQ or Kafka
 
