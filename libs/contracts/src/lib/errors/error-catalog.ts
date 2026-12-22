@@ -310,6 +310,13 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Pick a different name, or update the existing role instead.',
   },
   {
+    code: ERROR_CODES.ORGANIZATION_ROLE_LIMIT_REACHED,
+    status: 409,
+    title: 'Role limit reached',
+    meaning: 'The organization already has the maximum number of custom roles.',
+    resolution: 'Delete a custom role that no member holds. Then send the request again.',
+  },
+  {
     code: ERROR_CODES.ORGANIZATION_ROLE_IN_USE,
     status: 409,
     title: 'Role still in use',
@@ -415,6 +422,13 @@ const DOCS: readonly ErrorTypeDoc[] = [
     title: 'Feature flag not found',
     meaning: 'No feature flag with that id exists in the active organization.',
     resolution: 'Check the identifier against the feature flag list.',
+  },
+  {
+    code: ERROR_CODES.FEATURE_FLAG_LIMIT_REACHED,
+    status: 409,
+    title: 'Feature flag limit reached',
+    meaning: 'The organization already has the maximum number of feature flags.',
+    resolution: 'Delete a feature flag that you no longer use. Then send the request again.',
   },
   {
     code: ERROR_CODES.FEATURE_FLAG_KEY_TAKEN,

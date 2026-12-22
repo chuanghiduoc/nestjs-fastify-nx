@@ -2,14 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { Prisma } from '@nestjs-fastify-nx/infra/database';
 import { keysetAfter, takePage } from '@nestjs-fastify-nx/shared';
-import { FeatureFlag } from '../../domain/entities/feature-flag.entity';
+import { FeatureFlag, MAX_FLAGS_PER_ORGANIZATION } from '../../domain/entities/feature-flag.entity';
 import type {
   FeatureFlagRepositoryPort,
   FeatureFlagUpdateOutcome,
   FindFeatureFlagsCursorOptions,
   FindFeatureFlagsCursorResult,
 } from '../../domain/ports/feature-flag-repository.port';
-import { featureFlagKeyTaken } from '../../application/feature-flag-errors';
+import {
+  featureFlagKeyTaken,
+  featureFlagLimitReached,
+} from '../../application/feature-flag-errors';
 
 type FeatureFlagRow = {
   id: string;
@@ -72,28 +75,40 @@ export class PrismaFeatureFlagRepository implements FeatureFlagRepositoryPort {
 
   async create(flag: FeatureFlag): Promise<void> {
     try {
-      await this.prisma.runTenantScoped(
-        (client) =>
-          client.featureFlag.create({
-            data: {
-              id: flag.id,
-              organizationId: flag.organizationId,
-              key: flag.key,
-              description: flag.description,
-              enabled: flag.enabled,
-              rolloutPercentage: flag.rolloutPercentage,
-              createdAt: flag.createdAt,
-              updatedAt: flag.updatedAt,
-            },
-          }),
-        { readOnly: false },
-      );
+      const active = this.prisma.currentTransaction;
+      if (active) await this.insertWithinLimit(flag);
+      else await this.prisma.transaction(() => this.insertWithinLimit(flag));
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw featureFlagKeyTaken();
       }
       throw err;
     }
+  }
+
+  private insertWithinLimit(flag: FeatureFlag): Promise<void> {
+    const { organizationId } = flag;
+    const lock = `feature-flag-creation:${organizationId}`;
+    return this.prisma.runTenantScoped(
+      async (client) => {
+        await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+        const defined = await client.featureFlag.count({ where: { organizationId } });
+        if (defined >= MAX_FLAGS_PER_ORGANIZATION) throw featureFlagLimitReached();
+        await client.featureFlag.create({
+          data: {
+            id: flag.id,
+            organizationId,
+            key: flag.key,
+            description: flag.description,
+            enabled: flag.enabled,
+            rolloutPercentage: flag.rolloutPercentage,
+            createdAt: flag.createdAt,
+            updatedAt: flag.updatedAt,
+          },
+        });
+      },
+      { readOnly: false },
+    );
   }
 
   update(flag: FeatureFlag): Promise<FeatureFlagUpdateOutcome> {

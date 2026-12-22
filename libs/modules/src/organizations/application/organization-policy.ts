@@ -8,6 +8,7 @@ import {
   type OrganizationRoleReference,
 } from '@nestjs-fastify-nx/infra/auth';
 import { SYSTEM_ROLES, isSystemRole, parseMemberRoles } from '@nestjs-fastify-nx/shared';
+import { MAX_ROLES_PER_ORGANIZATION } from '../domain/entities/organization-role.entity';
 import type { OrganizationPolicyRepositoryPort } from '../domain/ports/organization-policy-repository.port';
 import {
   memberRoleNotDefined,
@@ -16,6 +17,7 @@ import {
   roleNamedByInvitation,
   singleTeamOnly,
 } from './organization-policy-errors';
+import { roleLimitReached } from './organization-errors';
 
 function customRolesOf(roles: readonly string[]): string[] {
   return roles.filter((role) => !isSystemRole(role));
@@ -38,6 +40,13 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     const actorRoles = await this.rolesOf(actor);
     if (actorRoles.length === 0) return;
     await this.assertGrantable(actor.organizationId, actorRoles, roles);
+  }
+
+  async assertCanCreateRole(actor: OrganizationActor): Promise<void> {
+    const actorRoles = await this.rolesOf(actor);
+    if (actorRoles.length === 0) return;
+    const defined = await this.repository.lockAndCountRoles(actor.organizationId);
+    if (defined >= MAX_ROLES_PER_ORGANIZATION) throw roleLimitReached();
   }
 
   async assertCanRetireRole(

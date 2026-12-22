@@ -65,6 +65,7 @@ export const I18N_KEYS = {
       unknown_permission: 'errors.organizations.unknown_permission',
       role_not_found: 'errors.organizations.role_not_found',
       role_already_exists: 'errors.organizations.role_already_exists',
+      role_limit_reached: 'errors.organizations.role_limit_reached',
       role_in_use: 'errors.organizations.role_in_use',
       role_exceeds_grant: 'errors.organizations.role_exceeds_grant',
       member_role_not_defined: 'errors.organizations.member_role_not_defined',
@@ -93,6 +94,7 @@ export const I18N_KEYS = {
     feature_flags: {
       not_found: 'errors.feature_flags.not_found',
       key_taken: 'errors.feature_flags.key_taken',
+      limit_reached: 'errors.feature_flags.limit_reached',
       changed_concurrently: 'errors.feature_flags.changed_concurrently',
       invalid_key: 'errors.feature_flags.invalid_key',
       invalid_rollout: 'errors.feature_flags.invalid_rollout',
