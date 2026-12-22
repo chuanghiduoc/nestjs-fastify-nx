@@ -686,19 +686,17 @@ export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAd
   `libs/composition/*` import the package subpath freely. Another context
   imports it only along an edge in `CONTRACT_EDGES`
   (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the
-  edges must stay acyclic. Today the edges are `api-keys → organizations`,
-  `notifications → organizations` and `organizations → users`.
+  edges must stay acyclic. Today the edges are `notifications → organizations` and
+  `organizations → users`.
 - A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files
   inside its own `contract/` folder. Lint rejects anything else.
 - A consumer that records every stream (`audit-log`) keeps its own tolerant
   local schema with only the fields it reads. It needs no edge.
 - Event names stay in `DOMAIN_EVENTS` in `@nestjs-fastify-nx/shared`.
 - A port in a contract is an interface, its injection token, and its input and
-  result types. `organizations` publishes `ORGANIZATION_MEMBERSHIP_PORT`, and
-  `users` publishes `USER_DIRECTORY_PORT`.
-- A port that takes a row lock must run in the transaction of the caller. Read
-  `prisma.currentTransaction` and throw if there is none.
-  `holdMembership` in `organizations` is the example.
+  result types. `users` publishes `USER_DIRECTORY_PORT`.
+- A port does not take a row lock for its caller. A rule across two contexts
+  that must hold at the commit is a constraint or a trigger.
 - The types of a port use primitives and types from `@nestjs-fastify-nx/shared`.
   A value object stays inside the owning context.
 - The owning context implements the port. Do not put a port of a context in

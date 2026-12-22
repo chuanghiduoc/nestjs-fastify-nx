@@ -4,7 +4,7 @@ This document is the authority for the code in this repository.
 
 **A rule has no exception.** If code and this document disagree, correct the code. If a rule is wrong, change this document, the lint rule and the code in one change. Do not add a list of exempt files.
 
-ESLint applies most of these rules in the editor, in the pre-commit hook and in CI. `pnpm check:workspace` applies the rules that need the full repository or its history. It runs before a push and in CI. A comment cannot turn a rule off: ESLint ignores each `eslint-disable`, and `@ts-ignore` and `@ts-expect-error` are errors. A rule with the check "Review" has no tool. The reviewer is responsible for it.
+ESLint applies most of these rules in the editor, in the pre-commit hook and in CI. `pnpm check:workspace` applies the rules that need the full repository. It runs before a push and in CI. A comment cannot turn a rule off: ESLint ignores each `eslint-disable`, and `@ts-ignore` and `@ts-expect-error` are errors. A rule with the check "Review" has no tool. The reviewer is responsible for it.
 
 - [Architecture Rules](#architecture-rules)
 - [What the outbox is for](#what-the-outbox-is-for), and [BullMQ, RabbitMQ or Kafka](#bullmq-rabbitmq-or-kafka)
@@ -117,6 +117,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 ### What lint cannot see
 
 - **Triggers.** When the last member leaves, `members_owner_retained` cancels the pending invitations and revokes the API keys in the same transaction. This is rule 8: with an event, a key stays valid until the relay delivers the event.
+- **The issuer of an API key.** `api_keys_issuer_is_member` reads `members` when a key is inserted, and locks the row until the commit. This is also rule 8: a check in the application cannot stop a member who leaves at the same time.
 - **Better Auth.** It writes `users`, `sessions`, `accounts`, `verifications` and the organization tables through its own Prisma adapter. The contexts give it their decisions through `AuthPolicies`. Do not write these tables from `infra/auth` with our own code.
 
 ## Forbidden
@@ -140,16 +141,16 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 ### Data and events
 
-| Do not                                                                  | Because                                                                       | Do this                                                        | Check                                      |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------ |
-| Call `queue.add()`, `eventEmitter.emit()` or `EventBus` in an operation | The message is lost on rollback, or it is sent for a change that failed       | Publish through `EVENT_PUBLISHER_PORT`, or inject a dispatcher | `no-restricted-imports`                    |
-| Query through `prisma.db` or `prisma.dbRead`                            | The query ignores the active transaction                                      | Use `writeTarget()`, `readTarget()` or `runTenantScoped()`     | `no-restricted-syntax`                     |
-| Use `$queryRawUnsafe`, `$executeRawUnsafe` or `Prisma.raw()`            | SQL from a string permits injection, and lint cannot read its table names     | Use the tagged template `$queryRaw` or `$executeRaw`           | `no-restricted-syntax`                     |
-| Call HTTP, storage, mail or a queue inside a database transaction       | The transaction holds a connection and row locks while it waits               | Call before or after the transaction. Use the outbox           | Review                                     |
-| Read a row, then write it without a check                               | Two requests overwrite each other                                             | Use a `version` column, a conditional `UPDATE` or a lock       | Review                                     |
-| Use the outbox as a queue                                               | It has one relay with 8 slots for all contexts                                | Read [What the outbox is for](#what-the-outbox-is-for)         | `OutboxPublisher`, `no-restricted-imports` |
-| Write a listener that fails or repeats its effect on a second delivery  | The outbox delivers at least once                                             | Use a unique key, an upsert or a fixed `jobId`                 | Integration spec                           |
-| Edit a migration that a database has applied                            | Databases that applied it never get the change, and Prisma reports a mismatch | Add a new migration                                            | `pnpm check:workspace`                     |
+| Do not                                                                  | Because                                                                               | Do this                                                                                                | Check                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| Call `queue.add()`, `eventEmitter.emit()` or `EventBus` in an operation | The message is lost on rollback, or it is sent for a change that failed               | Publish through `EVENT_PUBLISHER_PORT`, or inject a dispatcher                                         | `no-restricted-imports`                    |
+| Query through `prisma.db` or `prisma.dbRead`                            | The query ignores the active transaction                                              | Use `writeTarget()`, `readTarget()` or `runTenantScoped()`                                             | `no-restricted-syntax`                     |
+| Use `$queryRawUnsafe`, `$executeRawUnsafe` or `Prisma.raw()`            | SQL from a string permits injection, and lint cannot read its table names             | Use the tagged template `$queryRaw` or `$executeRaw`                                                   | `no-restricted-syntax`                     |
+| Call HTTP, storage, mail or a queue inside a database transaction       | The transaction holds a connection and row locks while it waits                       | Call before or after the transaction. Use the outbox                                                   | Review                                     |
+| Read a row, then write it without a check                               | Two requests overwrite each other                                                     | Use a `version` column, a conditional `UPDATE` or a lock                                               | Review                                     |
+| Use the outbox as a queue                                               | It has one relay with 8 slots for all contexts                                        | Read [What the outbox is for](#what-the-outbox-is-for)                                                 | `OutboxPublisher`, `no-restricted-imports` |
+| Write a listener that fails or repeats its effect on a second delivery  | The outbox delivers at least once                                                     | Use a unique key, an upsert or a fixed `jobId`                                                         | Integration spec                           |
+| Add a second migration folder                                           | The boilerplate has no database with data to keep, and one file shows the full schema | Fold the SQL into `20260501000000_init`. Read [Database Migrations](deployment.md#database-migrations) | `pnpm check:workspace`                     |
 
 ### HTTP
 

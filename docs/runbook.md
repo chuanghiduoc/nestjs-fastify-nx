@@ -295,7 +295,7 @@ docker compose exec postgres psql -U postgres -d nestjs_db
 DELETE FROM _prisma_migrations WHERE migration_name = '20260516_failing_migration';
 ```
 
-5. Fix the failed migration file, commit, and redeploy. A migration that failed did not apply, so you can edit it. Never edit a migration that applied successfully: write a new migration instead (see 5a).
+5. Fix the failed migration file, commit, and redeploy. A migration that failed did not apply, so you can edit it. In production, never edit a migration that applied successfully: write a new migration instead (see 5a).
 
 **Prevention:**
 
@@ -307,9 +307,9 @@ DELETE FROM _prisma_migrations WHERE migration_name = '20260516_failing_migratio
 
 ### 5a. Checksum drift on an applied migration
 
-**Symptom:** `prisma migrate deploy` or `prisma migrate status` reports that an applied migration was modified. The checksum in `_prisma_migrations` does not match the `migration.sql` file on disk.
+**Symptom:** An object of the current `migration.sql` is absent from the database, or `prisma migrate dev` reports that an applied migration was modified. The checksum in `_prisma_migrations` does not match the file on disk. `prisma migrate deploy` and `prisma migrate status` do not compare the checksum: they report that the database is up to date and exit with code 0.
 
-**Root cause:** Someone edited a migration after a database applied it. The migration policy forbids this: every schema change is a new migration, and `20260501000000_init` is the frozen baseline.
+**Root cause:** Someone edited a migration after a database applied it, or the project took an update from the boilerplate. The boilerplate folds each schema change into `20260501000000_init` ([Database Migrations](./deployment.md#database-migrations)).
 
 **Diagnostic:**
 
@@ -328,7 +328,7 @@ sha256sum prisma/migrations/<migration_name>/migration.sql | cut -d ' ' -f 1
 2. Move the intended change into a new migration: `pnpm db:migrate --name <slug>`.
 3. Re-run deploy: `docker compose run --rm migration`.
 
-**Legacy forks only.** Before the baseline was frozen, the project changed `init` in place. A fork that deployed an older `init` can show drift on `20260501000000_init` even though nobody in the fork edited it. In that case only:
+**After an update from the boilerplate.** The boilerplate changes `init` in place. A project that deployed an older `init` shows drift on `20260501000000_init` although nobody in the project edited it. In that case only:
 
 1. Run `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. If it prints an empty migration, the tables, columns, indexes and constraints match.
 2. Compare the objects `prisma migrate diff` does not see: functions, triggers, policies, row security and check constraints. Compare them by definition, because a release can change the body of a function without changing its name. Run this query on the live database, and on a scratch database of the same PostgreSQL major version that applied the current `init` and any later migrations, then `diff` the two outputs. The first line makes both sessions print names the same way:
@@ -404,15 +404,15 @@ docker compose run --rm migration
 
 ### 5b. "Applied migration missing from local directory"
 
-**Symptom:** `prisma migrate deploy` or `prisma migrate dev` reports a migration that `_prisma_migrations` records but that does not exist on disk.
+**Symptom:** `prisma migrate dev` reports a migration that `_prisma_migrations` records but that does not exist on disk.
 
-**Root cause:** Someone deleted or renamed an applied migration folder. Do not do this: keep every applied migration folder. A legacy fork can also see this for a follow-up migration that the project folded into `init` before the baseline was frozen.
+**Root cause:** Someone deleted or renamed an applied migration folder. Do not do this: keep every applied migration folder. A project that took an update from the boilerplate can also see this for a migration that the boilerplate folded into `init`.
 
 **Action:**
 
 1. If the folder was deleted or renamed in your branch, restore it.
 2. On a dev or sandbox database only, `prisma migrate reset` rebuilds the database. It deletes all data.
-3. Legacy forks only: confirm that the live database already contains the DDL of the missing migration. Run `prisma migrate diff --from-config-datasource --to-migrations prisma/migrations --script`. An empty output means that they match. Then delete the ledger row and re-run deploy:
+3. After an update from the boilerplate only: confirm that the live database already contains the DDL of the missing migration. Run `prisma migrate diff --from-config-datasource --to-migrations prisma/migrations --script`. An empty output means that they match. Then delete the ledger row and re-run deploy:
 
 ```bash
 docker compose exec postgres psql -U postgres -d nestjs_db \

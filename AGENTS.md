@@ -103,14 +103,14 @@ pnpm nx affected -t lint test build typecheck --base=origin/main   # the gate
 pnpm nx test <project> -- --coverage    # coverage is CI-only locally; reproduce before pushing
 pnpm nx run api:e2e                     # Testcontainers; TESTCONTAINERS_REUSE=true to persist
 
-pnpm db:migrate --name <slug>           # new migration; see the migration policy below
+pnpm db:migrate --create-only --name <slug>   # SQL to fold into init; see the migration policy below
 pnpm codegen:full                       # OpenAPI spec → orval → libs/api-client
 pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:project
 ```
 
 **A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `libs/modules` group package's exports map the moment the folder + entry exist. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
 
-**Every schema change is a new migration.** Change `prisma/schema.prisma`, then run `pnpm db:migrate --name <slug>`. Prisma creates the folder `prisma/migrations/<timestamp>_<slug>/`. Never edit a migration that a database has applied: Prisma records a checksum for each applied migration and reports a changed file as a mismatch. `20260501000000_init` is the frozen baseline. Do not edit it and do not fold new changes into it. `pnpm check:workspace` refuses a change to a published migration. Make each migration additive where possible (expand, backfill, contract), so that a deploy never needs a reset.
+**The boilerplate keeps one migration: `20260501000000_init`.** Fold each schema change into it. Change `prisma/schema.prisma`, run `pnpm db:migrate --create-only --name <slug>`, move the SQL into `init` as the final state (change the `CREATE TABLE`, do not add an `ALTER TABLE`), and delete the new folder. `pnpm check:workspace` refuses a second migration. `prisma migrate deploy` does not apply a changed `init` to a database that recorded it, so reset the local database with `pnpm prisma migrate reset`, which deletes its data. Ask the maintainer before you reset a database. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
 
 ## Conventions agents must respect
 

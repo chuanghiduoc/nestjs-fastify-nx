@@ -5,6 +5,7 @@ export { DatabaseVacuumService } from './lib/database-vacuum.service';
 export { PrismaService, type TransactionClient } from './lib/prisma.service';
 export { PrismaReplicationLagHealthIndicator } from './lib/prisma-replication-lag.health';
 export { escapeLikePattern, jsonObjectOrEmpty } from './lib/query-helpers';
+export { isForeignKeyViolation } from './lib/foreign-key-violation';
 export { isOwnerRetainedViolation } from './lib/owner-retained-violation';
 
 // Prisma 7 `prisma-client` generator emits the client into this lib's source tree

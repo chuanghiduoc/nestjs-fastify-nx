@@ -45,7 +45,7 @@ libs/modules/src/products/
 └── prisma-products.repository.integration.spec.ts   # Testcontainers spec, colocated with the adapter
 ```
 
-The scaffold references the `products` Prisma delegate, so **add the Prisma model and migrate before the first typecheck** (`pnpm db:migrate --name add-products`). The integration spec is a real Testcontainers test of create / tenant-scoped find / keyset pagination — adapt its seed once the model's columns are final.
+The scaffold references the `products` Prisma delegate, so **add the Prisma model and generate the client before the first typecheck** (`pnpm db:generate`). The integration spec is a real Testcontainers test of create / tenant-scoped find / keyset pagination — adapt its seed once the model's columns are final.
 
 The import path `@nestjs-fastify-nx/modules/products` resolves through the group package's exports map — there is no `tsconfig` path alias and no per-context package. Typecheck, lint and test run on the **group project**: `pnpm nx run modules:typecheck`, `pnpm nx test modules` (the colocated unit specs) and `pnpm nx test modules -- integration` for the integration lane (`integration` is a vitest filename filter that matches only `*.integration.spec.ts`).
 
@@ -145,7 +145,7 @@ the integration lane).
 ## After Generating
 
 1. **Add Prisma model** to `prisma/schema.prisma` (the scaffold's port and adapter assume it)
-2. **Run migration**: `pnpm db:migrate --name add-products`. If the table is tenant-owned, enable row-level security in the same migration. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy.
+2. **Add the table to `init`**: run `pnpm db:migrate --create-only --name add-products`, then fold the SQL into `20260501000000_init`. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, enable row-level security in the same file. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy.
    - **Declare the table owner**: add the model to `TABLE_OWNERS` in `tools/generators/src/eslint-rules/table-ownership.map.mjs`. Lint fails until the model has an owner.
    - **Add a `version` column** if a command updates the row after it reads the row. Refer to "Concurrent writes" in `domain-module-anatomy.md`.
 3. **Adapt the record type**: adjust `products-repository.port.ts` and the adapter's `create`/`find` shapes to the real columns

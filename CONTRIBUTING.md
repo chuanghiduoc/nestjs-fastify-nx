@@ -93,7 +93,9 @@ export class AppModule {}
 
 ```bash
 # Edit prisma/schema.prisma
-pnpm prisma migrate dev --name "add payments table"
+pnpm db:migrate --create-only --name add-payments
+# Move the SQL into prisma/migrations/20260501000000_init/migration.sql and delete the new folder.
+# Read "Database Migrations" in docs/deployment.md.
 ```
 
 ### 9. Write tests
@@ -129,7 +131,7 @@ Full walkthrough: [docs/creating-a-module.md](./docs/creating-a-module.md)
 | Integration tests    | `pnpm nx run-many --target=test --parallel=2 --skip-nx-cache -- integration` |
 | API E2E tests        | `pnpm nx run api:e2e --skip-nx-cache`                                        |
 | Check lint           | `pnpm nx affected -t lint --base=origin/main`                                |
-| Create migration     | `pnpm db:migrate --name add_field`                                           |
+| Create migration SQL | `pnpm db:migrate --create-only --name add_field`                             |
 | View DB              | `pnpm db:studio`                                                             |
 | Seed DB              | `pnpm db:seed`                                                               |
 | Codegen OpenAPI      | `pnpm codegen:full`                                                          |

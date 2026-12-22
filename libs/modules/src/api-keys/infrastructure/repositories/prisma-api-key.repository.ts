@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { PrismaService, isForeignKeyViolation } from '@nestjs-fastify-nx/infra/database';
 import { Prisma } from '@nestjs-fastify-nx/infra/database';
 import { keysetAfter, takePage, type Permission } from '@nestjs-fastify-nx/shared';
+import { issuerLeftOrganization } from '../../application/api-key-errors';
 import { ApiKey } from '../../domain/entities/api-key.entity';
 import type {
   ApiKeyRepositoryPort,
@@ -23,6 +24,12 @@ type ApiKeyRow = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+const ISSUER_CONSTRAINTS: readonly string[] = [
+  'api_keys_issuer_is_member',
+  'api_keys_createdById_fkey',
+  'api_keys_organizationId_fkey',
+];
 
 function toEntity(row: ApiKeyRow): ApiKey {
   return ApiKey.reconstitute({ ...row, scopes: row.scopes as Permission[] });
@@ -50,20 +57,25 @@ export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {
   }
 
   async create(apiKey: ApiKey): Promise<void> {
-    await this.prisma.writeTarget().apiKey.create({
-      data: {
-        id: apiKey.id,
-        organizationId: apiKey.organizationId,
-        name: apiKey.name,
-        prefix: apiKey.prefix,
-        keyHash: apiKey.keyHash,
-        scopes: [...apiKey.scopes],
-        createdById: apiKey.createdById,
-        expiresAt: apiKey.expiresAt,
-        createdAt: apiKey.createdAt,
-        updatedAt: apiKey.updatedAt,
-      },
-    });
+    try {
+      await this.prisma.writeTarget().apiKey.create({
+        data: {
+          id: apiKey.id,
+          organizationId: apiKey.organizationId,
+          name: apiKey.name,
+          prefix: apiKey.prefix,
+          keyHash: apiKey.keyHash,
+          scopes: [...apiKey.scopes],
+          createdById: apiKey.createdById,
+          expiresAt: apiKey.expiresAt,
+          createdAt: apiKey.createdAt,
+          updatedAt: apiKey.updatedAt,
+        },
+      });
+    } catch (err) {
+      if (isForeignKeyViolation(err, ISSUER_CONSTRAINTS)) throw issuerLeftOrganization();
+      throw err;
+    }
   }
 
   async revoke(organizationId: string, id: string, revokedAt: Date): Promise<boolean> {

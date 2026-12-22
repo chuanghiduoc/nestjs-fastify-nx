@@ -816,7 +816,12 @@ DECLARE
   organization_id UUID := OLD."organizationId";
   subject_id UUID := OLD."userId";
 BEGIN
-  IF NOT ('owner' = ANY (parse_member_roles(OLD."role"))) THEN
+  IF NOT ('owner' = ANY (parse_member_roles(OLD."role")))
+    AND (
+      TG_OP = 'UPDATE'
+      OR EXISTS (SELECT 1 FROM "members" WHERE "organizationId" = organization_id)
+    )
+  THEN
     RETURN NULL;
   END IF;
   IF TG_OP = 'UPDATE' AND 'owner' = ANY (parse_member_roles(NEW."role")) THEN
@@ -842,6 +847,10 @@ BEGIN
   ) THEN
     IF TG_OP = 'DELETE' THEN
       DELETE FROM "invitations" WHERE "organizationId" = organization_id AND "status" = 'pending';
+      UPDATE "api_keys"
+         SET "revokedAt" = NOW(), "updatedAt" = NOW()
+       WHERE "organizationId" = organization_id
+         AND "revokedAt" IS NULL;
     END IF;
     RETURN NULL;
   END IF;
@@ -850,3 +859,23 @@ BEGIN
 END;
 $$;
 CREATE CONSTRAINT TRIGGER members_owner_retained AFTER DELETE OR UPDATE OF "role" ON "members" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.assert_organization_owner_retained();
+
+CREATE OR REPLACE FUNCTION public.assert_api_key_issuer_is_member()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM 1
+     FROM public."members"
+    WHERE "organizationId" = NEW."organizationId"
+      AND "userId" = NEW."createdById"
+      FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'the issuer of API key % is not a member of organization %', NEW."id", NEW."organizationId"
+      USING ERRCODE = 'foreign_key_violation', CONSTRAINT = 'api_keys_issuer_is_member';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER api_keys_issuer_is_member AFTER INSERT ON "api_keys" FOR EACH ROW EXECUTE FUNCTION public.assert_api_key_issuer_is_member();
