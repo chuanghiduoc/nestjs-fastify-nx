@@ -9,7 +9,7 @@ the `DatabaseModule` that wires it globally.
 
 ## Repository accessors
 
-Repositories must never call `prisma.db` / `prisma.dbRead` directly:
+Lint refuses a query through `prisma.db` / `prisma.dbRead` outside this folder. Use:
 
 - `prisma.writeTarget()` — primary, or the ambient interactive transaction when
   one is open. Use it for every write and for point reads a request may perform

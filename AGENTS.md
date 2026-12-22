@@ -46,7 +46,7 @@ Three things that are **not** what you would guess:
 
 ## Architecture & boundaries
 
-**`docs/code-standards.md` is the authority, not the existing code.** If the two disagree, follow the standard. Do not copy a location that its "Known violations" table names, and do not use existing code as proof that a pattern is correct.
+**`docs/code-standards.md` is the authority, not the existing code.** If the two disagree, follow the standard. Do not use existing code as proof that a pattern is correct. A rule has no exception: ESLint ignores inline disables, and an exempt list is not a correction. Read its "Forbidden" and "Common pitfalls" tables before you write code. `tools/generators/src/eslint-rules/architecture-rules.mjs` holds the layer and convention rules.
 
 DDD layering enforced by Nx tags + `@nx/enforce-module-boundaries` (`eslint.config.mjs`); folder-to-folder edges inside the `modules` and `infra` groups are enforced by the custom `libs-groups/no-cross-context-imports` rule:
 
@@ -56,11 +56,13 @@ The tag matrix is in `docs/architecture.md` (Module Boundary Rules).
 
 Inside `libs/modules/src/<ctxA>/`, importing `@nestjs-fastify-nx/modules/<ctxB>` (`ctxB !== ctxA`) is an error, and every consumer (apps, composition) must import through a context barrel — `@nestjs-fastify-nx/modules/<ctx>/<internal-path>` is an error everywhere. The one allowed subpath is `@nestjs-fastify-nx/modules/<ctx>/contract`: the per-event payload schemas a context publishes, and the ports that other contexts call (interface, injection token, input and result types). A port that other contexts call lives in the `contract/` of the context that owns it, never in `libs/core`. Apps and composition may import it freely; another context may import it only along an edge declared in `CONTRACT_EDGES` (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the edges must stay acyclic. A contract file may import only `zod`, `@nestjs-fastify-nx/shared` and files inside its own `contract/` folder.
 
-Table ownership is enforced too. `libs-groups/prisma-table-ownership` (type-aware, `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`) gives every Prisma model one owner in `tools/generators/src/eslint-rules/table-ownership.map.mjs` and reports a delegate call, a relation key or a raw-SQL table that the accessor neither owns nor holds a named grant for. A `read` grant does not permit writes. A new model needs an owner, or the map spec fails. Add a grant only for a real, reviewed exception — never to silence the rule.
+Table ownership is enforced too. `libs-groups/prisma-table-ownership` (type-aware, `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`) gives every Prisma model one owner in `tools/generators/src/eslint-rules/table-ownership.map.mjs` and reports a delegate call, a relation key or a raw-SQL table that the accessor does not own. **Only the owner writes a table; no grant can permit a write.** `TABLE_GRANTS` declares each read of a table of another owner, with a reason and the spec that covers it. A new model needs an owner, or the map spec fails. Add a read only for a guard that resolves the caller, or for one SQL statement that must join, filter or sort across two tables. In all other cases, use a port or an event.
+
+**The scheduler holds no rule.** A cron method in `apps/scheduler` keeps the schedule, runs through `LeaderJobRunner` and dispatches a command of the context that owns the data.
 
 The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `database`, `i18n`, `messaging`, `observability`, `redis`, `storage` — one Nx project (`infra`, tag `scope:infra`) and one workspace package. `libs/infra/package.json` maps `./<folder>` → `./src/<folder>/index.ts` (plus `./authorization/testing`, and `./auth/testing` for specs only); consumers import `@nestjs-fastify-nx/infra/<folder>` and deep subpaths are an error. Sibling folders may import only along the documented DAG — `auth → database, i18n`, `authorization → auth, database`, `messaging → database`; every other cross-folder import is an error. Cross-group imports (`modules → infra`, `apps → infra`) are allowed and stay with `@nx/enforce-module-boundaries`.
 
-`scope:composition` libs are **orchestrators only**: wire routes, call CQRS handlers from several modules. A `domain/` or `application/` layer growing inside one means the rule is being broken — the logic belongs in the owning module, and what is missing is a domain event. Lint will not catch this.
+`scope:composition` libs are **orchestrators only**: wire routes, call CQRS handlers from several modules. A `domain/` or `application/` layer growing inside one means the rule is being broken — the logic belongs in the owning module, and what is missing is a domain event. Lint refuses both folders and the database there.
 
 Test files (`*.spec.ts`, `*.integration.ts`, `e2e/**`) are exempt from boundary rules.
 
@@ -74,7 +76,7 @@ Rules that bite:
 - A repository port goes in `<ctx>-repository.port.ts` (leaf) or `domain/ports/<name>.port.ts` (engine); an outbound capability with no domain meaning (queue dispatcher, mailer) gets its own `<name>.dispatcher.ts` under `application/ports/` (engine) or a flat `<name>.dispatcher.ts` file.
 - A port that another context calls goes in `contract/<name>.ts` of the owning context, and the owning context implements it. Its types use primitives and `@nestjs-fastify-nx/shared` types only. A value object stays inside the context.
 - **CQRS**: handlers are found by the bus explorer (`CqrsModule.forRoot()` per runnable app) — never inject a handler directly, dispatch through `CommandBus`/`QueryBus`. Commands/queries extend `Command<T>`/`Query<T>`; the barrel exports them and their result types, **not** the handlers.
-- **Domain events flow through the outbox**, never the in-memory `@nestjs/cqrs` EventBus, and never `eventEmitter.emit()` / `queue.add()` from a command handler — those are lost on rollback. Two producer paths and the full ruleset: `docs/contributor-gotchas.md`.
+- **Domain events flow through the outbox**, never the in-memory `@nestjs/cqrs` EventBus, and never `eventEmitter.emit()` / `queue.add()` from a command handler — those are lost on rollback. **The outbox is not a queue**: an event reports a committed state change, and a listener only writes a row of its context or adds a BullMQ job. Read "What the outbox is for" in `docs/code-standards.md` before you add an event, a queue or a broker. Two producer paths and the full ruleset: `docs/contributor-gotchas.md`.
 
 ### Where a port lives
 

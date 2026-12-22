@@ -307,6 +307,8 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 | `OUTBOX_POLL_INTERVAL_MS`      | `1000`   | No       | Relay polling cadence                                                                                                                                                                        |
 | `OUTBOX_BATCH_SIZE`            | `50`     | No       | Max events claimed per batch. A full batch makes the relay claim the next batch in the same poll                                                                                             |
 | `OUTBOX_MAX_BATCHES_PER_TICK`  | `20`     | No       | Max batches claimed in one poll. Bounds one drain so shutdown and leadership checks run. The next poll continues the backlog                                                                 |
+| `OUTBOX_DISPATCH_CONCURRENCY`  | `8`      | No       | Listeners that the relay runs at the same time, for different aggregates                                                                                                                     |
+| `OUTBOX_DISPATCH_TIMEOUT_MS`   | `30000`  | No       | Time limit for one delivery. A delivery that takes longer counts as a failed attempt                                                                                                         |
 | `OUTBOX_MAX_ATTEMPTS`          | `10`     | No       | Retry budget before an event is parked. Give the api and the scheduler the same value: the api uses it to report parked rows as `outbox_parked_events` instead of `outbox_lag_seconds`       |
 | `OUTBOX_RETRY_BASE_MS`         | `2000`   | No       | Backoff base. A failed row waits `min(BASE × 2^attempts, MAX)`, where `attempts` is the **pre-increment** count — so the wait after the Nth attempt is `BASE × 2^(N-1)`                      |
 | `OUTBOX_RETRY_MAX_MS`          | `300000` | No       | Backoff cap (5 min). At the defaults the 1st and 10th attempts are **~13.5 min** apart instead of ~10 s. The delay stamped by the 10th attempt is never consumed — the row is already parked |
@@ -334,6 +336,15 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 | `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Age past `expiresAt` before a token is deleted                                                   |
 | `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Verification rows deleted per batch                                                              |
 | `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   | Maximum verification purge batches per run                                                       |
+| `SESSION_PURGE_GRACE_DAYS`             | `1`     | Age past `expiresAt` before a session is deleted                                                 |
+| `SESSION_PURGE_BATCH_SIZE`             | `1000`  | Sessions deleted per batch                                                                       |
+| `SESSION_PURGE_MAX_BATCHES`            | `200`   | Maximum session purge batches per run                                                            |
+| `NOTIFICATION_PURGE_RETENTION_DAYS`    | `90`    | Age after which a read notification is deleted                                                   |
+| `NOTIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Notifications deleted per batch                                                                  |
+| `NOTIFICATION_PURGE_MAX_BATCHES`       | `100`   | Maximum notification purge batches per run                                                       |
+| `INVITATION_PURGE_RETENTION_DAYS`      | `30`    | Age past `expiresAt` before an invitation is deleted                                             |
+| `INVITATION_PURGE_BATCH_SIZE`          | `500`   | Invitations deleted per batch                                                                    |
+| `INVITATION_PURGE_MAX_BATCHES`         | `100`   | Maximum invitation purge batches per run                                                         |
 
 ## Bull Board
 

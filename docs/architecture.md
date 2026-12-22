@@ -152,9 +152,9 @@ adapters — they only consume the resulting session via `BetterAuthGuard`.
 
 Scope-level edges are enforced by `@nx/enforce-module-boundaries`; the edges
 **between folders** inside a group are enforced by the custom
-`libs-groups/no-cross-context-imports` rule (see `eslint.config.mjs`). The
-`modules` group allows no sibling-folder import at all; the `infra` group allows
-only its documented DAG — `auth → database, i18n`, `authorization → auth,
+`libs-groups/no-cross-context-imports` rule (see `eslint.config.mjs`). In the
+`modules` group, a context imports only the `contract/` of another context, along an
+edge that `CONTRACT_EDGES` declares. The `infra` group allows only its documented DAG — `auth → database, i18n`, `authorization → auth,
 database`, `messaging → database`:
 
 | Source tag          | Allowed dependencies                                 |
@@ -217,8 +217,8 @@ flowchart TD
 
 ### Why `scope:composition`?
 
-Bounded contexts must not depend on each other directly — that's the whole
-point of DDD isolation. When a feature genuinely needs to combine multiple
+A bounded context sees another context only through its `contract/` and its
+events. When a feature genuinely needs to combine multiple
 contexts (e.g. an admin dashboard that lists users _and_ audit logs), it lives
 in a **composition lib** tagged `scope:composition`. Flow is one-way:
 composition → modules. A feature module can never import a composition lib.
@@ -228,8 +228,8 @@ exposes admin-only routes, but `users` knows nothing about it.
 
 ### Test files
 
-`*.spec.ts`, `*.integration.ts`, and `e2e/**/*.ts` are exempt from boundary
-rules and may import `scope:testing` (Testcontainers helpers, fixtures).
+The boundary rules apply to production code. `*.spec.ts`, `*.integration.ts`, and
+`e2e/**/*.ts` may cross a boundary and may import `scope:testing` (Testcontainers helpers, fixtures).
 
 ## Auth Flow
 
@@ -559,7 +559,8 @@ Controllers wire the contract through three decorators from
 
 ## Eventing
 
-Domain events are durable. The outbox table `outbox_events` holds every event, and the
+Domain events are durable. The outbox is a transfer point, not a queue: read
+[What the outbox is for](./code-standards.md#what-the-outbox-is-for). The outbox table `outbox_events` holds every event, and the
 `OutboxRelayService` in the scheduler delivers them at least once.
 
 1. A write produces an outbox row **in the same transaction** as the state change. There are two

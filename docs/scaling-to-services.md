@@ -9,7 +9,7 @@ How this codebase gets split into separately deployed services — and why it is
 | Deployable units      | 4 (`api`, `worker`, `scheduler`, `migration`); one `app` image runs the first three, `migration` has its own image     |
 | Bounded contexts      | 9 (`users`, `audit-log`, `upload`, `organizations`, `api-keys`, `notifications`, `feature-flags`, `terms`, `sessions`) |
 | Cross-context imports | Blocked — `libs-groups/no-cross-context-imports`; only a declared edge may import another context's `contract`         |
-| Table ownership       | Enforced by `libs-groups/prisma-table-ownership`: one owner per table, plus named grants for the known exceptions      |
+| Table ownership       | Enforced by `libs-groups/prisma-table-ownership`: only the owner writes a table, and each other read is declared       |
 | Event payloads        | Per-event zod schemas in each publisher's `contract` entry point (`@nestjs-fastify-nx/modules/<ctx>/contract`)         |
 | Cross-context FKs     | Only to the Better Auth core (`users`, `organizations`) — never between two feature contexts                           |
 | Cross-process events  | `outbox_events` + `OutboxRelayService`, at-least-once, with backoff                                                    |
@@ -34,29 +34,36 @@ context owns (`infra/messaging` for `outbox_events`, `infra/auth` for `accounts`
 
 The lint rule runs in `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`. It reports a
 Prisma delegate call, a relation key inside a query, or a raw-SQL table name when the accessor does
-not own the table and holds no grant. A `read` grant does not permit writes. Today the map declares these grants:
+not own the table. **Only the owner writes a table.** `TABLE_GRANTS` has no field that permits a write.
+It declares each read of a table of another owner, with a reason and the spec that covers it:
 
-| Accessor                | Table                                                                     | Access | Reason                                                        |
-| ----------------------- | ------------------------------------------------------------------------- | ------ | ------------------------------------------------------------- |
-| `modules/organizations` | `users`                                                                   | read   | Searches and sorts the member list                            |
-| `infra/auth`            | `api_keys`                                                                | write  | Resolves a presented key and stamps its last use              |
-| `infra/auth`            | `members`, `users`, `teams`, `team_members`                               | read   | Checks the account, the active membership and the active team |
-| `infra/authorization`   | `members`, `organization_roles`                                           | read   | Resolves the permissions of a principal                       |
-| `apps/api`              | `outbox_events`                                                           | read   | Outbox lag metric                                             |
-| `apps/scheduler`        | `users`, `stored_files`, `outbox_events`                                  | write  | Retention purges and the orphan-file sweep                    |
-| `apps/scheduler`        | `sessions`, `verifications`, `invitations`, `notifications`, `audit_logs` | write  | Retention purges and audit partition maintenance              |
-| `apps/scheduler`        | `organizations`                                                           | read   | The orphan-file sweep finds files of deleted tenants          |
+| Accessor                | Table                                       | Reason                                                        |
+| ----------------------- | ------------------------------------------- | ------------------------------------------------------------- |
+| `modules/organizations` | `users`                                     | Searches and sorts the member list                            |
+| `modules/upload`        | `users`, `organizations`                    | The orphan sweep finds files without an owner                 |
+| `infra/auth`            | `members`, `users`, `teams`, `team_members` | Checks the account, the active membership and the active team |
+| `infra/authorization`   | `members`, `organization_roles`             | Resolves the permissions of a principal                       |
+| `apps/api`              | `outbox_events`                             | Outbox lag metric                                             |
 
-A split must replace each grant with an event or an API call. Lint cannot see two more kinds of access,
+The scheduler has no grant. It keeps the cron schedule and dispatches to the owner of the data:
+
+| Data                                      | Owner                   | Entry point in the scheduler                                                                                                     |
+| ----------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `users`                                   | `modules/users`         | `PurgeInactiveUsersCommand`                                                                                                      |
+| `sessions`                                | `modules/sessions`      | `PurgeExpiredSessionsCommand`                                                                                                    |
+| `invitations`                             | `modules/organizations` | `PurgeExpiredInvitationsCommand`                                                                                                 |
+| `notifications`                           | `modules/notifications` | `PurgeReadNotificationsCommand`                                                                                                  |
+| `audit_logs` partitions                   | `modules/audit-log`     | `EnsureAuditLogPartitionsCommand`, `PurgeAuditLogPartitionsCommand`                                                              |
+| `stored_files` and the objects in storage | `modules/upload`        | `ReclaimStaleUploadsCommand`, `ReclaimOrphanedUploadsCommand`, `PurgeDeletedUploadsCommand`, `RecoverUploadVerificationsCommand` |
+| `verifications`                           | `infra/auth`            | `VerificationRetentionService`                                                                                                   |
+| `outbox_events`                           | `infra/messaging`       | `OutboxRetentionService`                                                                                                         |
+
+A split must replace each read with an event or an API call. Lint cannot see two more kinds of access,
 and a split must replace them too:
 
 - SQL triggers in `prisma/migrations`. For example, `members_owner_retained` revokes rows of `api_keys`.
 - The writes of Better Auth, which reach `users`, `sessions` and the organization tables through its own
   Prisma adapter.
-
-The rule cannot see a table name that is built at run time. `BatchedPurgeRunner` takes its table
-from a config object, and the audit partition functions name `audit_logs` inside SQL. The grants for
-those tables are declared from the code inventory, not found by lint.
 
 ## What is deliberately not done yet
 
@@ -100,7 +107,8 @@ Per context:
 2. Treat `userId` as a **reference value**, not a foreign key — it already is.
 3. Replace the in-process `@OnEvent` subscription with a broker subscription. The relay currently
    dispatches through `EventBusService` (EventEmitter2); publishing to a broker means adding one
-   adapter behind `EventPublisherPort` — the port already exists, no call site changes.
+   adapter behind `EventPublisherPort` — the port already exists, no call site changes. To select
+   the broker, read [BullMQ, RabbitMQ or Kafka](./code-standards.md#bullmq-rabbitmq-or-kafka).
 4. Keep consumers idempotent. They must be already: the outbox redelivers whenever
    publish succeeds but mark-processed fails.
 

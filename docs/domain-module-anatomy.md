@@ -447,8 +447,8 @@ export class PrismaUserRepository implements UserRepositoryPort {
 `this.prisma.writeTarget()` serves `findById`, `findByEmail`, `save` — the
 primary client, or the ambient transaction when `prisma.transaction(...)` is
 open. `this.prisma.readTarget()` serves the `findAllCursor` lists — the replica when
-`DATABASE_REPLICA_URL` is set, falling back to the primary. Never call
-`prisma.db` / `prisma.dbRead` directly: those bypass the AsyncLocalStorage
+`DATABASE_REPLICA_URL` is set, falling back to the primary. Lint refuses a query
+through `prisma.db` / `prisma.dbRead`: those bypass the AsyncLocalStorage
 transaction and silently lose outbox atomicity. See
 [`architecture.md`](./architecture.md) for the read-your-writes rule and
 `docs/contributor-gotchas.md` for the transaction accessor contract.
@@ -716,13 +716,13 @@ or an infra folder for tables that no context owns (`outbox_events`,
 `accounts`, `verifications`). `libs-groups/prisma-table-ownership` reports a
 delegate call (`client.featureFlag.findMany`), a relation key inside a query
 (`memberships: { some: ... }`, `include: { memberships: ... }`) or a raw-SQL
-table name when the context, infra folder or app does not own the table. A named grant in
-the same file permits a known exception; a `read` grant does not permit
-writes. The rule is type-aware: it fires only when the receiver is the Prisma
+table name when the context, infra folder or app does not own the table. Only the
+owner writes a table. `TABLE_GRANTS` in the same file declares each read of a table
+of another owner, with a reason and a spec. The rule is type-aware: it fires only when the receiver is the Prisma
 client or a transaction client, so `session.user` or `dto.team` never match.
 A new model without an owner fails the map spec. See
 [`scaling-to-services.md`](./scaling-to-services.md#table-ownership) for the
-current grants.
+declared reads.
 
 ### `testing/` (engine) or flat `in-memory-*.ts` / `mock-*.ts` (leaf) — fakes and factories
 
