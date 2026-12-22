@@ -638,6 +638,8 @@ psql "$DATABASE_URL" -c "SELECT id, name, prefix, \"lastUsedAt\", \"expiresAt\",
   FROM api_keys WHERE \"organizationId\" = '<org-uuid>' ORDER BY \"createdAt\" DESC;"
 ```
 
+`lastUsedAt` is correct to one minute: the server writes it at most once a minute for each key.
+
 The `prefix` column is the non-secret leading fragment shown in the UI — match the leaked value's
 first characters against it to identify the key without ever handling the secret.
 
