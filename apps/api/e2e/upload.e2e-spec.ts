@@ -153,7 +153,35 @@ describe('Upload E2E', () => {
         .expect(404);
 
       expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
-      expect(res.body.code).toBe('not_found');
+      expect(res.body).toMatchObject({
+        code: 'not_found',
+        detail: 'No object stored at that key',
+      });
+    });
+
+    it('returns 404 when the key belongs to a deleted file', async () => {
+      const server = ctx.app.getHttpServer();
+      const presign = await request(server)
+        .post('/api/v1/upload/presign')
+        .set('Cookie', cookie)
+        .send({ contentType: 'image/png' })
+        .expect(201);
+      const confirm = () =>
+        request(server)
+          .post('/api/v1/upload/confirm')
+          .set('Cookie', cookie)
+          .send({ key: presign.body.key });
+      seedE2eStorageObject(presign.body.key, PNG_HEADER, 'image/png');
+      const confirmed = await confirm().expect(200);
+      await request(server)
+        .delete(`/api/v1/upload/${confirmed.body.id}`)
+        .set('Cookie', cookie)
+        .expect(204);
+
+      seedE2eStorageObject(presign.body.key, PNG_HEADER, 'image/png');
+      const repeated = await confirm().expect(404);
+
+      expect(repeated.body.code).toBe('not_found');
     });
 
     it('returns 401 problem+json without a session cookie', async () => {
@@ -191,7 +219,7 @@ describe('Upload E2E', () => {
       }
     }
 
-    it('soft-deletes the file, keeps the object, and is idempotent', async () => {
+    it('soft-deletes the file, keeps the object, and answers 404 for a repeat', async () => {
       const file = await uploadFile(cookie);
 
       await request(ctx.app.getHttpServer())

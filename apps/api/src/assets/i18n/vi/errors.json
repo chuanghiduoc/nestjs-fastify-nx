@@ -7,10 +7,10 @@
   },
   "upload": {
     "mime_not_allowed": "Định dạng \"{contentType}\" không được phép",
-    "object_not_found": "Không tìm thấy đối tượng tại \"{key}\"",
-    "size_out_of_range": "Kích thước {size} bytes nằm ngoài khoảng cho phép (1..{max})",
-    "magic_bytes_mismatch": "Magic bytes nhận diện là \"{detected}\" nhưng Content-Type khai báo là \"{declared}\"",
-    "magic_bytes_unknown": "Đối tượng tại \"{key}\" không có chữ ký nhị phân được nhận diện"
+    "object_not_found": "Không tìm thấy đối tượng tại key này",
+    "size_out_of_range": "Kích thước nằm ngoài khoảng cho phép (1..{max} bytes)",
+    "magic_bytes_mismatch": "Magic bytes không khớp với Content-Type khai báo",
+    "magic_bytes_unknown": "Đối tượng không có chữ ký nhị phân được nhận diện"
   },
   "users": {
     "not_found": "Không tìm thấy người dùng"

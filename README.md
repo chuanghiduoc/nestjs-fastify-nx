@@ -100,7 +100,7 @@ If you've ever shipped a Node service to production, you've written this code al
 | Runtime        | Node.js 24, pnpm 11.14, TypeScript 6                                     |
 | Framework      | NestJS 12 + Fastify 5                                                    |
 | ORM            | Prisma 7 (driver adapter `@prisma/adapter-pg`)                           |
-| Database       | PostgreSQL 18 (native `uuidv7()`, async I/O via io_uring)                |
+| Database       | PostgreSQL 19 (native `uuidv7()`, async I/O via io_uring)                |
 | Cache          | Redis 8 (rate-limit, idempotency, Socket.io pub/sub)                     |
 | Queues         | BullMQ + `@nestjs/bullmq`, Bull Board UI                                 |
 | Authentication | Better Auth 1.7 (cookie sessions, scrypt password hashing)               |

@@ -137,6 +137,7 @@ function sizeOutOfRange(maxBytes: number): DomainException {
     kind: 'validation',
     code: ERROR_CODES.UPLOAD_SIZE_OUT_OF_RANGE,
     messageKey: I18N_KEYS.errors.upload.size_out_of_range,
+    args: { max: maxBytes },
     violations: [
       {
         path: 'file',

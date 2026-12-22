@@ -184,6 +184,11 @@ unbounded accumulation.
 - **Redaction is a deny-list** (`SENSITIVE_REDACT_PATHS`): it only censors known paths, so a newly
   added sensitive field is logged in clear until its path is added. Audit the list when new
   request/response shapes carry secrets.
+- **A trace holds no query string.** A signed link or an OAuth callback carries its secret there.
+  `startTracing()` and `startSentry()` remove the query from each span and breadcrumb, for incoming
+  and outgoing requests. If you add an HTTP client with its own instrumentation, give that
+  instrumentation the `recordSafeRequestUrl` hook. The `*-egress.spec.ts` files read the data that
+  leaves the process.
 
 ## Resilience
 

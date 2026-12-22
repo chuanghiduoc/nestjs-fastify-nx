@@ -206,6 +206,8 @@ Verified by `global-exception-filter-redaction.spec.ts` and `graphql-error-forma
   outbox park, GraphQL null out `me`, and the client act.
 - **Do not** validate by hand in a handler. Body and query validation belong on the presentation DTO
   (`class-validator`); ids use `@Param('id', new ParseUUIDPipe({ version: '7' }))`.
+- **Do not** add a check for a NUL character to a DTO. PostgreSQL cannot store one, so the global pipe
+  and the `/api/auth/*` route refuse it with `422` in each body, query and path parameter.
 
 ## Other transports
 

@@ -8,7 +8,8 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { ensureRequestIds } from '../logging/request-id';
 import { flushBufferedReplyHeaders } from '../http/flush-reply-headers';
-import { buildProblemDetails } from '../filters/problem-details.helper';
+import { findNulCharacterError } from '../pipes';
+import { buildProblemDetails, sendProblem } from '../filters/problem-details.helper';
 import { maskBetterAuthServerResponse } from '../filters/better-auth-response';
 import { RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS } from './auth-rate-limits';
 import type { AuthAttemptSettler } from './auth-rate-limits';
@@ -36,6 +37,12 @@ export function createBetterAuthRouteHandler(
   const { timeoutMs, logger, settleAuthAttempt } = options;
 
   return async (req, reply) => {
+    const refusal = refuseNulCharacter(req, reply);
+    if (refusal) {
+      await refusal;
+      return;
+    }
+
     // Establish the IDs before hijacking the response lifecycle. ensureRequestIds reuses whatever
     // Nest's CLS middleware already stamped for this request, so the hijacked response and the log
     // lines around it never disagree.
@@ -87,6 +94,16 @@ export function createBetterAuthRouteHandler(
       closeFailedResponse(req, reply, timedOut ? handlerTimeout(req.method) : HANDLER_FAILURE);
     }
   };
+}
+
+function refuseNulCharacter(req: FastifyRequest, reply: FastifyReply): FastifyReply | undefined {
+  const error = findNulCharacterError(req.query) ?? findNulCharacterError(req.body);
+  if (!error) return undefined;
+  return sendProblem(req, reply, {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    code: ERROR_CODES.VALIDATION_FAILED,
+    extra: { errors: [error] },
+  });
 }
 
 class HandlerTimeoutError extends Error {
