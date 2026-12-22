@@ -11,14 +11,15 @@ const MODULE_CLIENT = '../../../../generated/prisma/client';
 const APP_CLIENT = '../../../generated/prisma/client';
 
 const BASE_GRANTS: readonly TableGrant[] = [
-  { accessor: 'modules/organizations', model: 'User', reason: 'fixture' },
-  { accessor: 'apps/scheduler', model: 'User', reason: 'fixture' },
+  { accessor: 'modules/organizations', model: 'User', reason: 'fixture', test: 'fixture' },
+  { accessor: 'apps/scheduler', model: 'User', reason: 'fixture', test: 'fixture' },
 ];
 
 const MEMBERSHIP_GRANT: TableGrant = {
   accessor: 'modules/users',
   model: 'Member',
   reason: 'fixture',
+  test: 'fixture',
 };
 
 function ruleWith(grants: readonly TableGrant[]) {

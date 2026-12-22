@@ -4,6 +4,7 @@ export interface TableGrant {
   readonly accessor: string;
   readonly model: string;
   readonly reason: string;
+  readonly test: string;
 }
 
 export declare const TABLE_OWNERS: Readonly<Record<string, string>>;

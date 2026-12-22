@@ -19,56 +19,71 @@ export const TABLE_OWNERS = {
   TermAcceptance: 'modules/terms',
 };
 
+const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.spec.ts';
+const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
+const FILE_MAINTENANCE_SPEC =
+  'libs/modules/src/upload/infrastructure/repositories/prisma-stored-file-maintenance.repository.integration.spec.ts';
+
 export const TABLE_GRANTS = [
   {
     accessor: 'modules/organizations',
     model: 'User',
     reason: 'ListMembers joins the account to search by name or email and to sort by its creation.',
+    test: 'libs/modules/src/organizations/infrastructure/repositories/prisma-member.repository.integration.spec.ts',
+  },
+  {
+    accessor: 'modules/upload',
+    model: 'User',
+    reason: 'The orphan sweep anti-joins users to find files whose uploader no longer exists.',
+    test: FILE_MAINTENANCE_SPEC,
+  },
+  {
+    accessor: 'modules/upload',
+    model: 'Organization',
+    reason: 'The orphan sweep anti-joins organizations to find files of deleted tenants.',
+    test: FILE_MAINTENANCE_SPEC,
   },
   {
     accessor: 'infra/auth',
     model: 'User',
     reason: 'The Better Auth hooks refuse an account that is not active.',
+    test: 'apps/api/e2e/security/auth-surface.e2e-spec.ts',
   },
   {
     accessor: 'infra/auth',
     model: 'Member',
     reason: 'BetterAuthGuard reads the active membership of the caller.',
+    test: GUARD_SPEC,
   },
   {
     accessor: 'infra/auth',
     model: 'Team',
     reason: 'BetterAuthGuard matches the active team to the active organization.',
+    test: GUARD_SPEC,
   },
   {
     accessor: 'infra/auth',
     model: 'TeamMember',
     reason: 'BetterAuthGuard confirms the active team of the caller.',
+    test: GUARD_SPEC,
   },
   {
     accessor: 'infra/authorization',
     model: 'Member',
     reason: 'PostgresPbacAdapter resolves the role of a principal.',
+    test: PBAC_SPEC,
   },
   {
     accessor: 'infra/authorization',
     model: 'OrganizationRole',
     reason: 'PostgresPbacAdapter resolves the permissions of custom roles.',
+    test: PBAC_SPEC,
   },
   {
     accessor: 'apps/api',
     model: 'OutboxEvent',
     reason:
       'OutboxLagCollector reads the oldest pending row and counts parked rows for the outbox gauges.',
-  },
-  {
-    accessor: 'modules/upload',
-    model: 'User',
-    reason: 'The orphan sweep anti-joins users to find files whose uploader no longer exists.',
-  },
-  {
-    accessor: 'modules/upload',
-    model: 'Organization',
-    reason: 'The orphan sweep anti-joins organizations to find files of deleted tenants.',
+    test: 'apps/api/src/common/metrics/outbox-lag.collector.integration.spec.ts',
   },
 ];

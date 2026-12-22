@@ -99,6 +99,11 @@ const DOMAIN_LAYERS = {
   message: 'The domain layer does not depend on another layer.',
 };
 
+const SLOW_CLIENTS = {
+  regex: String.raw`^(?:axios|undici|nodemailer|@nestjs/axios|@aws-sdk/.+|(?:node:)?https?|@nestjs-fastify-nx/infra/storage)$`,
+  message: 'A listener holds a slot of the outbox relay. Add a job to a queue for slow work.',
+};
+
 const PARAMETER_OWNERS = ':matches(:function, TSMethodSignature, TSEmptyBodyFunctionExpression)';
 const BOOLEAN_FLAG = `${PARAMETER_OWNERS} > Identifier.params[typeAnnotation.typeAnnotation.type="TSBooleanKeyword"]`;
 const DEFAULTED_BOOLEAN_FLAG = `${PARAMETER_OWNERS} > AssignmentPattern.params[right.raw=/^(true|false)$/]`;
@@ -166,6 +171,10 @@ const PRIVATE_EXPORTS = {
 const PRIVATE_BARREL_EXPORTS = {
   selector: 'ExportSpecifier[exported.name=/(Handler|Repository|_REPOSITORY(_PORT)?)$/]',
   message: 'Handlers and repositories are private to their context.',
+};
+const HTTP_CALL = {
+  selector: 'CallExpression[callee.name="fetch"]',
+  message: SLOW_CLIENTS.message,
 };
 const NO_LAYER_HERE = {
   selector: 'Program',
@@ -239,7 +248,8 @@ export const architectureRules = defineConfig([
   }),
   restrict('listener', [`${MODULES}/**/*.listener.ts`], {
     paths: [...DECORATORS, ...HTTP],
-    patterns: [OUTER_LAYERS],
+    patterns: [OUTER_LAYERS, SLOW_CLIENTS],
+    syntax: [...CONVENTIONS, HTTP_CALL],
   }),
   restrict(
     'adapter',

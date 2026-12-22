@@ -83,6 +83,30 @@ const REJECTED: [string, string, string, string][] = [
     IMPORTS,
   ],
   [
+    'object storage in a listener',
+    `${CTX}/application/listeners/order-created.listener.ts`,
+    "import { S3Service } from '@nestjs-fastify-nx/infra/storage';",
+    IMPORTS,
+  ],
+  [
+    'a mail client in a flat listener',
+    `${CTX}/order-created.listener.ts`,
+    "import { createTransport } from 'nodemailer';",
+    IMPORTS,
+  ],
+  [
+    'an HTTP call in a listener',
+    `${CTX}/order-created.listener.ts`,
+    "class L { async handle() { await fetch('https://carrier.example'); } }",
+    SYNTAX,
+  ],
+  [
+    'a raw client in a listener',
+    `${CTX}/order-created.listener.ts`,
+    'class L { handle() { return this.prisma.db.order.findMany(); } }',
+    SYNTAX,
+  ],
+  [
     'the in-memory event bus in a handler',
     `${CTX}/application/commands/create-order.ts`,
     "import { EventBus } from '@nestjs/cqrs';",

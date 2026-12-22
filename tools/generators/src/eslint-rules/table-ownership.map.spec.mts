@@ -50,7 +50,19 @@ describe('TABLE_GRANTS', () => {
 
   it('has no way to grant a write, because only the owner writes a table', () => {
     for (const grant of TABLE_GRANTS) {
-      expect(Object.keys(grant).sort(), grant.accessor).toEqual(['accessor', 'model', 'reason']);
+      expect(Object.keys(grant).sort(), grant.accessor).toEqual([
+        'accessor',
+        'model',
+        'reason',
+        'test',
+      ]);
+    }
+  });
+
+  it('names an existing spec that covers each read', () => {
+    for (const grant of TABLE_GRANTS) {
+      expect(grant.test, grant.accessor).toMatch(/spec\.ts$/);
+      expect(existsSync(`${WORKSPACE_ROOT}${grant.test}`), grant.test).toBe(true);
     }
   });
 
