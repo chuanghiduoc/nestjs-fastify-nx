@@ -188,6 +188,7 @@ export class LocalStorageAdapter implements StoragePort, ObjectExpiryPort {
       });
       return { key, bucket, size: options.size };
     } catch (err) {
+      options.signal?.throwIfAborted();
       throw this.failure(STORAGE_FAILURES.upload, { key }, err);
     } finally {
       body.destroy();

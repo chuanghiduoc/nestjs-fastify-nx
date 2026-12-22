@@ -152,23 +152,32 @@ function isOutOfSpace(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOSPC';
 }
 
+function clientClosedUpload(): BadRequestException {
+  return new BadRequestException(
+    'The client closed the connection before the upload was complete.',
+  );
+}
+
 function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSignal {
-  if (request.raw.destroyed || reply.raw.destroyed) return AbortSignal.abort();
+  if (request.raw.destroyed || reply.raw.destroyed) return AbortSignal.abort(clientClosedUpload());
   const releaseSlot = reserveSlot(request, reply);
   const controller = new AbortController();
-  const abort = (): void => controller.abort();
-  const timer = setTimeout(abort, positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS));
+  const abortForClient = (): void => controller.abort(clientClosedUpload());
+  const timer = setTimeout(
+    () => controller.abort(),
+    positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS),
+  );
   timer.unref();
   let released = false;
-  const release = (): void => {
+  const release = (closedBeforeReply?: Error | null): void => {
     if (released) return;
     released = true;
     releaseSlot();
     clearTimeout(timer);
-    controller.abort();
-    request.raw.off('aborted', abort);
+    controller.abort(closedBeforeReply ? clientClosedUpload() : undefined);
+    request.raw.off('aborted', abortForClient);
   };
-  request.raw.once('aborted', abort);
+  request.raw.once('aborted', abortForClient);
   finished(reply.raw, release);
   return controller.signal;
 }
@@ -247,6 +256,7 @@ async function prepare(
   try {
     return await receiveFiles(request, { directory, paths, signal });
   } catch (error) {
+    signal.throwIfAborted();
     return rethrowUploadFailure(error, reply);
   } finally {
     signal.removeEventListener('abort', abort);

@@ -28,7 +28,6 @@ export class UploadPublicationService {
   }
 
   async current(file: StoredFile): Promise<StoredFileResult> {
-    await this.requestVerification(file);
     return this.describe(file, await this.downloadUrl(file));
   }
 
@@ -45,7 +44,7 @@ export class UploadPublicationService {
         .catch((err: unknown) => {
           this.logger.error(
             { err, fileId: file.id },
-            'Upload verification enqueue failed; status polling will retry',
+            'Upload verification enqueue failed; the recovery job will retry',
           );
         });
     }
