@@ -23,12 +23,26 @@ describe('runBatchedPurge', () => {
     expect(logger.log).toHaveBeenCalledWith('Test purge complete: 520 row(s) deleted');
   });
 
-  it('stops at the batch limit while rows remain', async () => {
-    const { purgeBatch, run } = setup(500, 500, 500, 500);
+  it('warns instead of reporting completion when it stops at the batch limit', async () => {
+    const { logger, purgeBatch, run } = setup(500, 500, 500, 500);
 
     await expect(run()).resolves.toBe(1_500);
 
     expect(purgeBatch).toHaveBeenCalledTimes(3);
+    expect(logger.warn).toHaveBeenCalledWith(
+      { purged: 1_500, maxBatches: 3 },
+      'Test purge reached its batch limit; rows may remain',
+    );
+    expect(logger.log).not.toHaveBeenCalled();
+  });
+
+  it('reports completion when the last allowed batch is not full', async () => {
+    const { logger, run } = setup(500, 500, 20);
+
+    await expect(run()).resolves.toBe(1_020);
+
+    expect(logger.log).toHaveBeenCalledWith('Test purge complete: 1020 row(s) deleted');
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('reports the partial progress and rethrows the original failure', async () => {
