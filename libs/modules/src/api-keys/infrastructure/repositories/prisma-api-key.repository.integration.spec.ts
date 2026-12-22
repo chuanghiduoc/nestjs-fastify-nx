@@ -4,7 +4,7 @@ import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
-import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
+import { generateId, PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import {
   CreateApiKeyCommand,
   CreateApiKeyHandler,
@@ -296,6 +296,23 @@ describe('PrismaApiKeyRepository (integration)', () => {
         [idleId, null],
       ]),
     );
+  });
+
+  it('moves the last use only when the stored one is a minute old', async () => {
+    const id = generateId();
+    await repository.create(apiKey(id));
+    const firstUse = new Date('2026-08-04T00:00:00.000Z');
+    const withinMinute = new Date('2026-08-04T00:00:59.999Z');
+    const minuteLater = new Date('2026-08-04T00:01:00.000Z');
+    const storedUse = async () =>
+      (await prisma.db.apiKey.findUniqueOrThrow({ where: { id } })).lastUsedAt;
+
+    await repository.recordUse(id, firstUse);
+    await repository.recordUse(id, withinMinute);
+    expect(await storedUse()).toEqual(firstUse);
+
+    await repository.recordUse(id, minuteLater);
+    expect(await storedUse()).toEqual(minuteLater);
   });
 
   it('ignores the use of a key that no longer exists', async () => {
