@@ -14,6 +14,10 @@ export interface ReclaimScan {
   readonly findFiles: () => Promise<ReclaimableFile[]>;
 }
 
+export interface ReclaimedPage {
+  readonly scanned: number;
+}
+
 function isUnverified(status: StoredFileStatus): boolean {
   return status === STORED_FILE_STATUS.FINALIZING || status === STORED_FILE_STATUS.VERIFYING;
 }
@@ -28,13 +32,13 @@ export class StoredFileReclaimerService {
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
   ) {}
 
-  async reclaim({ label, visibility, findFiles }: ReclaimScan): Promise<void> {
+  async reclaim({ label, visibility, findFiles }: ReclaimScan): Promise<ReclaimedPage> {
     let candidates: ReclaimableFile[];
     try {
       candidates = await findFiles();
     } catch (err) {
       this.logger.error({ err, scan: label }, 'Stored-file cleanup scan failed');
-      return;
+      return { scanned: 0 };
     }
 
     let deleted = 0;
@@ -50,6 +54,7 @@ export class StoredFileReclaimerService {
     }
 
     if (deleted > 0) this.logger.log(`Deleted ${deleted} ${label} stored file(s)`);
+    return { scanned: candidates.length };
   }
 
   private async reclaimFile(file: ReclaimableFile, visibility: FileVisibility): Promise<boolean> {

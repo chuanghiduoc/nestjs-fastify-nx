@@ -38,27 +38,29 @@ export class PrismaStoredFileMaintenanceRepository implements StoredFileMaintena
   // so unlike `findStale()` above this runs once daily rather than hourly, trading a longer
   // worst-case window before a dangling S3 object is reclaimed (non-urgent — storage cost only,
   // no correctness impact) for 24x less scan work.
-  findWithoutUser(updatedBefore: Date, limit: number): Promise<ReclaimableFile[]> {
+  findWithoutUser({ before, after, limit }: FileScan): Promise<ReclaimableFile[]> {
     return this.prisma.runTenantScoped(
       (client) => client.$queryRaw<ReclaimableFile[]>`
         SELECT sf.id, sf.key, sf.bucket, sf.status, sf."updatedAt"
           FROM stored_files sf
           LEFT JOIN users u ON u.id = sf."userId"
-         WHERE u.id IS NULL AND sf."updatedAt" < ${updatedBefore}
-         ORDER BY sf."updatedAt"
+         WHERE u.id IS NULL AND sf."updatedAt" < ${before}
+           AND (sf."updatedAt", sf.id) > (${after.at}, ${after.id}::uuid)
+         ORDER BY sf."updatedAt", sf.id
          LIMIT ${limit}`,
       { readOnly: false },
     );
   }
 
-  findWithoutOrganization(updatedBefore: Date, limit: number): Promise<ReclaimableFile[]> {
+  findWithoutOrganization({ before, after, limit }: FileScan): Promise<ReclaimableFile[]> {
     return this.prisma.runTenantScoped(
       (client) => client.$queryRaw<ReclaimableFile[]>`
         SELECT sf.id, sf.key, sf.bucket, sf.status, sf."updatedAt"
           FROM stored_files sf
           LEFT JOIN organizations o ON o.id = sf."organizationId"
-         WHERE o.id IS NULL AND sf."updatedAt" < ${updatedBefore}
-         ORDER BY sf."updatedAt"
+         WHERE o.id IS NULL AND sf."updatedAt" < ${before}
+           AND (sf."updatedAt", sf.id) > (${after.at}, ${after.id}::uuid)
+         ORDER BY sf."updatedAt", sf.id
          LIMIT ${limit}`,
       { readOnly: false },
     );
