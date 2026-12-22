@@ -93,8 +93,9 @@ export function createTableOwnershipRule({ models, owners, grants }) {
       const reportedRelations = new Set();
 
       function reportRelation({ property, field, target, mode }) {
-        if (reportedRelations.has(property)) return;
-        reportedRelations.add(property);
+        const relation = `${property.range[0]}:${field}`;
+        if (reportedRelations.has(relation)) return;
+        reportedRelations.add(relation);
         report(property.key, target, mode, { messageId: 'foreignRelation', data: { field } });
       }
 

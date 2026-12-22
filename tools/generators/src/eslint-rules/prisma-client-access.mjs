@@ -44,10 +44,23 @@ function isCallbackOfTenantScope(node) {
   );
 }
 
+function constantValueOf({ type, node, parent }) {
+  const isConstant =
+    type === 'Variable' && parent.kind === 'const' && node.id.type === 'Identifier';
+  return isConstant ? node.init : undefined;
+}
+
 function isClientOfTenantScope(sourceCode, receiver) {
-  if (receiver?.type !== 'Identifier') return false;
-  const definition = findVariable(sourceCode.getScope(receiver), receiver.name)?.defs[0];
-  return definition?.type === 'Parameter' && isCallbackOfTenantScope(definition.node);
+  const visited = new Set();
+  let node = receiver;
+  while (node?.type === 'Identifier') {
+    const definition = findVariable(sourceCode.getScope(node), node.name)?.defs[0];
+    if (!definition || visited.has(definition)) return false;
+    if (definition.type === 'Parameter') return isCallbackOfTenantScope(definition.node);
+    visited.add(definition);
+    node = constantValueOf(definition);
+  }
+  return false;
 }
 
 const messages = {

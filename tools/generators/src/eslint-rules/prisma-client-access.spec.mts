@@ -81,6 +81,20 @@ typedRuleTester().run('libs-groups/prisma-client-access', rule, {
       filename: MODULE_FILE,
     },
     {
+      name: 'a relation into a tenant table that the query does not select',
+      code: repository(
+        'return this.client.organization.findMany({ include: { featureFlags: false, _count: false } });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
+      name: 'a tenant table through a constant that holds the client of a tenant scope',
+      code: repository(
+        'return this.database.runTenantScoped((client) => { const scoped = client; const { featureFlag } = scoped; return Promise.all([featureFlag.findMany(), scoped.organization.findMany({ include: { featureFlags: true } })]); }, { readOnly: true });',
+      ),
+      filename: MODULE_FILE,
+    },
+    {
       name: 'a relation into a table without row-level security',
       code: repository('return this.client.organization.findMany({ include: { members: true } });'),
       filename: MODULE_FILE,
@@ -194,6 +208,20 @@ typedRuleTester().run('libs-groups/prisma-client-access', rule, {
       name: 'a relation into a tenant table through a count',
       code: repository(
         'return this.client.organization.findMany({ include: { _count: { select: { featureFlags: true } } } });',
+      ),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through a count of every relation',
+      code: repository('return this.client.organization.findMany({ include: { _count: true } });'),
+      filename: MODULE_FILE,
+      errors: unscoped,
+    },
+    {
+      name: 'a relation into a tenant table through an alias of a client without a tenant scope',
+      code: repository(
+        'const alias = this.client; return alias.organization.findMany({ include: { featureFlags: true } });',
       ),
       filename: MODULE_FILE,
       errors: unscoped,

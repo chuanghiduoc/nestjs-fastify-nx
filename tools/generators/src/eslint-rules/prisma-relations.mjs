@@ -3,6 +3,7 @@ import { memberName, normalizePath, propertyKeyName } from './prisma-access.mjs'
 
 const PRISMA_MODEL_FILE = /\/generated\/prisma\/models\/(\w+)\.ts$/;
 const WRITE_INPUT_TYPE = /Create|Update|Upsert/;
+const COUNT_FIELD = '_count';
 
 function enclosingTypeName(declaration) {
   for (let node = declaration.parent; node; node = node.parent) {
@@ -68,14 +69,18 @@ function propertyMatches(checker, types, field) {
   });
 }
 
+function valueTypesOf(checker, matches) {
+  return flattenTypes(
+    matches.map(({ symbol }) => checker.getNonNullableType(checker.getTypeOfSymbol(symbol))),
+  );
+}
+
+function isLiteral(node, value) {
+  return node.type === 'Literal' && node.value === value;
+}
+
 function createTypeWalker({ checker, sourceCode, visitProperty }) {
   const resolving = new Set();
-
-  function valueTypesOf(matches) {
-    return flattenTypes(
-      matches.map(({ symbol }) => checker.getNonNullableType(checker.getTypeOfSymbol(symbol))),
-    );
-  }
 
   function walkObject(node, types) {
     for (const property of node.properties) {
@@ -87,7 +92,7 @@ function createTypeWalker({ checker, sourceCode, visitProperty }) {
       const matches = field ? propertyMatches(checker, types, field) : [];
       if (matches.length === 0) continue;
       visitProperty(property, field, matches);
-      walk(property.value, valueTypesOf(matches));
+      walk(property.value, valueTypesOf(checker, matches));
     }
   }
 
@@ -164,6 +169,25 @@ export function createRelationFinder({ models, sourceCode, types: { checker, tsN
     return flattenTypes([checker.getNonNullableType(checker.getTypeOfSymbol(parameter))]);
   }
 
+  function relationsOfFullCount(matches) {
+    const selects = propertyMatches(checker, valueTypesOf(checker, matches), 'select');
+    return valueTypesOf(checker, selects).flatMap((type) =>
+      checker
+        .getPropertiesOfType(type)
+        .map((symbol) => relationOfMatch(models, { type, symbol }, symbol.name))
+        .filter(Boolean),
+    );
+  }
+
+  function relationsAt(property, field, matches) {
+    if (field === COUNT_FIELD) {
+      return isLiteral(property.value, true) ? relationsOfFullCount(matches) : [];
+    }
+    if (!relationFieldNames.has(field) || isLiteral(property.value, false)) return [];
+    const relation = relationOfMatches(models, matches, field);
+    return relation ? [relation] : [];
+  }
+
   function relationsOfCall(memberNode) {
     const call = delegateCallOf(memberNode);
     const [argument] = call?.arguments ?? [];
@@ -173,9 +197,8 @@ export function createRelationFinder({ models, sourceCode, types: { checker, tsN
       checker,
       sourceCode,
       visitProperty(property, field, matches) {
-        if (!relationFieldNames.has(field)) return;
-        const relation = relationOfMatches(models, matches, field);
-        if (relation) relations.push({ property, ...relation });
+        const found = relationsAt(property, field, matches);
+        relations.push(...found.map((relation) => ({ property, ...relation })));
       },
     });
     walk(argument, argumentTypesOf(call));
@@ -188,7 +211,7 @@ export function createRelationFinder({ models, sourceCode, types: { checker, tsN
     const contextual = checker.getContextualType(tsNodeOf(property.parent));
     if (!contextual) return undefined;
     const matches = propertyMatches(checker, flattenTypes([contextual]), field);
-    const relation = relationOfMatches(models, matches, field);
+    const [relation] = relationsAt(property, field, matches);
     return relation && { property, ...relation };
   }
 

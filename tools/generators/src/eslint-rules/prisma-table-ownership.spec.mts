@@ -59,6 +59,10 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
     { code: moduleCode('return db.user.findMany();'), filename: USERS_FILE },
     { code: moduleCode('return tx.user.findMany();'), filename: USERS_FILE },
     {
+      code: moduleCode('return db.user.findMany({ include: { memberships: false } });'),
+      filename: USERS_FILE,
+    },
+    {
       code: moduleCode("return db.user.findUnique({ where: { id: 'u' } });"),
       filename: ORGANIZATIONS_FILE,
     },
@@ -208,6 +212,11 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
         'const include = { memberships: true }; return db.user.findMany({ include });',
       ),
       filename: USERS_FILE,
+      errors: [{ messageId: 'foreignRelation' }],
+    },
+    {
+      code: moduleCode('return db.organization.findMany({ include: { _count: true } });'),
+      filename: ORGANIZATIONS_FILE,
       errors: [{ messageId: 'foreignRelation' }],
     },
     {
