@@ -1,8 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import {
+  OBJECT_EXPIRY_PORT,
+  STORAGE_PORT,
+  type ObjectExpiryPort,
+  type StoragePort,
+} from '@nestjs-fastify-nx/core';
 import { LocalStorageAdapter } from './local-storage.adapter';
 import { S3StorageAdapter } from './s3-storage.adapter';
-import { STORAGE_PORT, type StoragePort } from './storage.port';
 
 export const STORAGE_DRIVERS = ['s3', 'local'] as const;
 export type StorageDriver = (typeof STORAGE_DRIVERS)[number];
@@ -29,6 +34,14 @@ function createStorage(config: ConfigService): StoragePort {
   }
 }
 
+const EXPIRED_BY_BUCKET_LIFECYCLE: ObjectExpiryPort = {
+  deleteObjectsOlderThan: () => Promise.resolve(0),
+};
+
+function createObjectExpiry(storage: StoragePort): ObjectExpiryPort {
+  return storage instanceof LocalStorageAdapter ? storage : EXPIRED_BY_BUCKET_LIFECYCLE;
+}
+
 @Module({
   imports: [ConfigModule],
   providers: [
@@ -37,7 +50,12 @@ function createStorage(config: ConfigService): StoragePort {
       inject: [ConfigService],
       useFactory: createStorage,
     },
+    {
+      provide: OBJECT_EXPIRY_PORT,
+      inject: [STORAGE_PORT],
+      useFactory: createObjectExpiry,
+    },
   ],
-  exports: [STORAGE_PORT],
+  exports: [STORAGE_PORT, OBJECT_EXPIRY_PORT],
 })
 export class StorageModule {}

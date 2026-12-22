@@ -5,6 +5,7 @@ import { architectureRules } from './architecture-rules.mjs';
 
 const WORKSPACE_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const CTX = 'libs/modules/src/orders';
+const CONFIG_LOAD_TIMEOUT_MS = 60_000;
 
 const isolated = new ESLint({
   cwd: WORKSPACE_ROOT,
@@ -101,12 +102,6 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
-    'a raw client in a listener',
-    `${CTX}/order-created.listener.ts`,
-    'class L { handle() { return this.prisma.db.order.findMany(); } }',
-    SYNTAX,
-  ],
-  [
     'the in-memory event bus in a handler',
     `${CTX}/application/commands/create-order.ts`,
     "import { EventBus } from '@nestjs/cqrs';",
@@ -149,30 +144,6 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
-    'a raw Prisma client in a repository',
-    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
-    'class R { f() { return this.prisma.db.order.findMany(); } }',
-    SYNTAX,
-  ],
-  [
-    'a raw Prisma client in a guard',
-    'libs/infra/src/auth/lib/order.guard.ts',
-    'class G { f() { return this.prisma.db.order.findMany(); } }',
-    SYNTAX,
-  ],
-  [
-    'a raw replica client in an app',
-    'apps/api/src/orders.ts',
-    'function f(prisma: PrismaService) { return prisma.dbRead.order.findMany(); }',
-    SYNTAX,
-  ],
-  [
-    'an alias of the raw client',
-    'apps/api/src/orders.ts',
-    'class C { f() { const client = this.prisma.db; return client.order.findMany(); } }',
-    SYNTAX,
-  ],
-  [
     'SQL from a string in a repository',
     `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
     'class R { f(sql: string) { return this.prisma.writeTarget().$queryRawUnsafe(sql); } }',
@@ -188,6 +159,145 @@ const REJECTED: [string, string, string, string][] = [
     'an SQL fragment from a string',
     `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
     'const column = Prisma.raw(name);',
+    SYNTAX,
+  ],
+  [
+    'an SQL fragment built outside the statement',
+    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
+    'const filter = Prisma.sql`AND "status" = ${status}`;',
+    SYNTAX,
+  ],
+  [
+    'an SQL fragment built in the database folder',
+    'libs/infra/src/database/lib/orders.ts',
+    'const list = Prisma.join(ids);',
+    SYNTAX,
+  ],
+  [
+    'an SQL object passed to $queryRaw',
+    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
+    'class R { f(statement: Sql) { return this.prisma.writeTarget().$queryRaw(statement); } }',
+    SYNTAX,
+  ],
+  [
+    'an SQL object passed to $executeRaw',
+    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
+    'class R { f(statement: Sql) { return this.prisma.writeTarget().$executeRaw(statement); } }',
+    SYNTAX,
+  ],
+  ['a wildcard export in a barrel', `${CTX}/index.ts`, "export * from './create-order';", SYNTAX],
+  [
+    'a handler in a barrel under another name',
+    `${CTX}/index.ts`,
+    "export { CreateOrderHandler as CreateOrder } from './create-order';",
+    SYNTAX,
+  ],
+  [
+    'an exported repository class',
+    `${CTX}/orders.module.ts`,
+    '@Module({ exports: [PrismaOrderRepository] }) class M {}',
+    SYNTAX,
+  ],
+  [
+    'an exported handler class',
+    `${CTX}/orders.module.ts`,
+    '@Module({ exports: [CreateOrderHandler] }) class M {}',
+    SYNTAX,
+  ],
+  [
+    'module exports kept in a variable',
+    `${CTX}/orders.module.ts`,
+    'const shared = [ORDER_REPOSITORY]; @Module({ exports: shared }) class M {}',
+    SYNTAX,
+  ],
+  [
+    'module exports spread from a variable',
+    `${CTX}/orders.module.ts`,
+    'const shared = [ORDER_REPOSITORY]; @Module({ exports: [...shared] }) class M {}',
+    SYNTAX,
+  ],
+  [
+    'an HTTP client in a listener of the infrastructure folder',
+    `${CTX}/infrastructure/listeners/order.listener.ts`,
+    "import axios from 'axios';",
+    IMPORTS,
+  ],
+  [
+    'an HTTP call through globalThis in a listener',
+    `${CTX}/order-created.listener.ts`,
+    "class L { async handle() { await globalThis.fetch('https://carrier.example'); } }",
+    SYNTAX,
+  ],
+  [
+    'an HTTP client in a file outside infrastructure',
+    `${CTX}/track-parcel.ts`,
+    "import axios from 'axios';",
+    IMPORTS,
+  ],
+  [
+    'an HTTP call in a file outside infrastructure',
+    `${CTX}/track-parcel.ts`,
+    "export const track = () => fetch('https://carrier.example');",
+    SYNTAX,
+  ],
+  [
+    'an HTTP client in a controller',
+    `${CTX}/orders.controller.ts`,
+    "import axios from 'axios';",
+    IMPORTS,
+  ],
+  [
+    'a repository adapter in a flat operation file',
+    `${CTX}/create-order.ts`,
+    "import { PrismaOrderRepository } from './prisma-order.repository';",
+    IMPORTS,
+  ],
+  [
+    'a dynamic import in a handler',
+    `${CTX}/application/commands/create-order.ts`,
+    "const load = () => import('bullmq');",
+    SYNTAX,
+  ],
+  [
+    'a dynamic import in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "const load = () => import('bullmq');",
+    SYNTAX,
+  ],
+  [
+    'a boolean flag that can be undefined',
+    'libs/shared/src/lib/orders.ts',
+    'function f(id: string, includeDeleted: boolean | undefined) {}',
+    SYNTAX,
+  ],
+  [
+    'all path parameters in one object',
+    `${CTX}/orders.controller.ts`,
+    'class C { f(@Param() params: { id: string }) {} }',
+    SYNTAX,
+  ],
+  [
+    'a cron in a context',
+    `${CTX}/purge-orders.ts`,
+    "class S { @Cron('0 3 * * *') purge() {} }",
+    SYNTAX,
+  ],
+  [
+    'a cron in the API',
+    'apps/api/src/orders.ts',
+    "class S { @Cron('0 3 * * *') purge() {} }",
+    SYNTAX,
+  ],
+  [
+    'a cron in the scheduler outside a task file',
+    'apps/scheduler/src/app/tasks/orders.ts',
+    "class S { @Cron('0 3 * * *') purge() {} }",
+    SYNTAX,
+  ],
+  [
+    'an interval in a task file',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    'class S { @Interval(1000) purge() {} }',
     SYNTAX,
   ],
   [
@@ -332,6 +442,102 @@ const REJECTED: [string, string, string, string][] = [
     '@typescript-eslint/ban-ts-comment',
   ],
   [
+    'the console in the migration CLI',
+    'apps/migration/src/main.ts',
+    "console.log('x');",
+    'no-console',
+  ],
+  [
+    'a Swagger decorator in an infra controller',
+    'libs/infra/src/storage/lib/orders.controller.ts',
+    "import { ApiProperty } from '@nestjs/swagger';",
+    IMPORTS,
+  ],
+  [
+    'a REST route that does not declare its access',
+    `${CTX}/orders.controller.ts`,
+    "@Controller('orders') class C { @Get() list() {} }",
+    SYNTAX,
+  ],
+  [
+    'a GraphQL operation that does not declare its access',
+    'apps/api/src/graphql/resolvers/order.resolver.ts',
+    '@Resolver() class R { @Query(() => Order) order() {} }',
+    SYNTAX,
+  ],
+  [
+    'class-validator in a controller',
+    `${CTX}/presentation/controllers/orders.controller.ts`,
+    "import { IsString } from 'class-validator';",
+    IMPORTS,
+  ],
+  [
+    'the database in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
+    IMPORTS,
+  ],
+  [
+    'a queue in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { Queue } from 'bullmq';",
+    IMPORTS,
+  ],
+  [
+    'the storage in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
+    IMPORTS,
+  ],
+  [
+    'the storage port in a listener',
+    `${CTX}/application/listeners/order.listener.ts`,
+    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
+    IMPORTS,
+  ],
+  [
+    'the mailer in a listener',
+    `${CTX}/application/listeners/order.listener.ts`,
+    "import { MailAdapter } from '@nestjs-fastify-nx/infra/mail';",
+    IMPORTS,
+  ],
+  [
+    'a framework in libs/shared',
+    'libs/shared/src/lib/order.ts',
+    "import { Injectable } from '@nestjs/common';",
+    IMPORTS,
+  ],
+  [
+    'class-validator in an app outside its DTO files',
+    'apps/worker/src/app/processors/order.processor.ts',
+    "import { IsString } from 'class-validator';",
+    IMPORTS,
+  ],
+  [
+    'an HTTP exception in the worker',
+    'apps/worker/src/app/processors/order.processor.ts',
+    "import { NotFoundException } from '@nestjs/common';",
+    IMPORTS,
+  ],
+  [
+    'a log with the message before the fields',
+    `${CTX}/create-order.ts`,
+    "class C { f(err: Error) { this.logger.error('Order failed', err); } }",
+    SYNTAX,
+  ],
+  [
+    'the text of an error inside a log message',
+    `${CTX}/create-order.ts`,
+    'class C { f(err: unknown) { this.logger.warn(`Order failed: ${(err as Error).message}`); } }',
+    SYNTAX,
+  ],
+  [
+    'an error wrapped only to add context',
+    `${CTX}/create-order.ts`,
+    "try { f(); } catch (err) { throw new Error('Order failed', { cause: err }); }",
+    SYNTAX,
+  ],
+  [
     'a rule disabled inline',
     `${CTX}/create-order.ts`,
     "// eslint-disable-next-line no-console\nconsole.log('x');",
@@ -386,19 +592,29 @@ const ACCEPTED: [string, string, string][] = [
     '@Module({ exports: [ORDER_DIRECTORY_PORT] }) class M {}',
   ],
   [
-    'a raw client in a spec',
-    `${CTX}/prisma-order.repository.integration.spec.ts`,
-    'await prisma.db.order.findMany();',
+    'an HTTP client in an infrastructure adapter',
+    `${CTX}/infrastructure/carriers/http-carrier.adapter.ts`,
+    "import axios from 'axios';\nexport const ping = () => fetch('https://carrier.example');",
   ],
   [
-    'the raw client in the folder that owns it',
-    'libs/infra/src/database/lib/orders.ts',
-    'class R { f() { return this.prisma.dbRead.order.findMany(); } }',
+    'the repository adapter in the module that binds it',
+    `${CTX}/orders.module.ts`,
+    "import { PrismaOrderRepository } from './prisma-order.repository';",
   ],
   [
-    'the raw client handed to a library that opens its own transactions',
-    'libs/infra/src/auth/lib/auth.module.ts',
-    'const auth = createAuth(prisma.db, mail);',
+    'a cron in a task file',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "class S { @Cron('0 3 * * *') purge() {} }",
+  ],
+  [
+    'an interval that each API replica runs',
+    'apps/api/src/common/metrics/order.collector.ts',
+    'class S { @Interval(1000) collect() {} }',
+  ],
+  [
+    'a dynamic import in the API',
+    'apps/api/src/common/swagger/orders.ts',
+    "const load = () => import('esm-only');",
   ],
   [
     'a boolean field of a command',
@@ -415,7 +631,38 @@ const ACCEPTED: [string, string, string][] = [
     `${CTX}/create-order.spec.ts`,
     `describe('x', () => {\n${'  it();\n'.repeat(60)}});`,
   ],
-  ['the console in the migration CLI', 'apps/migration/src/main.ts', "console.log('x');"],
+  [
+    'the process streams in the migration CLI',
+    'apps/migration/src/main.ts',
+    "process.stdout.write('x');",
+  ],
+  ...['Public()', "Roles('ADMIN')", "RequirePermission('order:read')", 'AnySignedInCaller()'].map(
+    (access): [string, string, string] => [
+      `a route that declares @${access}`,
+      `${CTX}/orders.controller.ts`,
+      `@Controller('orders') class C { @Get() @${access} list() {} }`,
+    ],
+  ),
+  [
+    'a route of a controller that declares its access',
+    'apps/api/src/common/health/orders.controller.ts',
+    "@Public() @Controller('orders') class C { @Get() list(@Query() query: ListQuery) {} }",
+  ],
+  [
+    'a scheduled task that dispatches a command',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { CommandBus } from '@nestjs/cqrs';\nimport { PurgeOrdersCommand } from '@nestjs-fastify-nx/modules/orders';\nimport { DatabaseVacuumService } from '@nestjs-fastify-nx/infra/database';",
+  ],
+  [
+    'a log with the fields before the message',
+    `${CTX}/create-order.ts`,
+    "class C { f(err: Error) { this.logger.error({ err }, 'Order failed'); this.logger.log('Done'); } }",
+  ],
+  [
+    'decorators in a GraphQL DTO of the API',
+    'apps/api/src/graphql/dto/order.args.ts',
+    "import { IsString } from 'class-validator';",
+  ],
 ];
 
 describe('architecture rules', () => {
@@ -438,6 +685,8 @@ describe('the workspace ESLint config', () => {
     if (!config) throw new Error(`ESLint ignores ${filePath}.`);
     return config;
   }
+
+  beforeAll(() => configOf(workspace, REJECTED[0][1]), CONFIG_LOAD_TIMEOUT_MS);
 
   it.each([...files])('keeps every architecture rule for %s', async (filePath) => {
     const [actual, expected] = await Promise.all([

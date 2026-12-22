@@ -174,7 +174,7 @@ async function mergeBetterAuthSpec(app: INestApplication, document: OpenAPIObjec
   try {
     authSchema = await auth.api.generateOpenAPISchema();
   } catch (err) {
-    logger.warn(`Failed to generate Better Auth OpenAPI schema: ${(err as Error).message}`);
+    logger.warn({ err }, 'Failed to generate Better Auth OpenAPI schema');
     return;
   }
 

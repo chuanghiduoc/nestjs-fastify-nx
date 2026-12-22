@@ -1,4 +1,5 @@
 export { UploadMaintenanceModule, UploadModule, UploadVerificationModule } from './upload.module';
+export { ExpireStagedUploadsCommand } from './application/commands/expire-staged-uploads';
 export { PurgeDeletedUploadsCommand } from './application/commands/purge-deleted-uploads';
 export { ReclaimOrphanedUploadsCommand } from './application/commands/reclaim-orphaned-uploads';
 export { ReclaimStaleUploadsCommand } from './application/commands/reclaim-stale-uploads';
@@ -7,11 +8,6 @@ export {
   VerifyUploadCommand,
   type VerifyUploadOutcome,
 } from './application/commands/verify-upload';
-export {
-  MALWARE_SCANNER_PORT,
-  type MalwareScannerPort,
-  type MalwareScanResult,
-} from './domain/ports/malware-scanner.port';
 export {
   uploadVerificationRequestSchema,
   type UploadVerificationRequest,

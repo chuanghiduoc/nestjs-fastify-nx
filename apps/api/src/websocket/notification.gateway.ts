@@ -23,6 +23,7 @@ import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
 import {
   applyWsMessageRateLimit,
   createWsAuthMiddleware,
+  isSessionRefusal,
   releaseWsConnectionLease,
   renewWsConnectionLease,
   revalidateWsSession,
@@ -46,6 +47,8 @@ type WsRedisEnv = Pick<
   | 'WS_MESSAGE_RATE_LIMIT_WINDOW_MS'
   | 'TRUST_PROXY_CIDRS'
 >;
+
+const MAX_FAILED_SESSION_READS = 5;
 
 // Empty allowlist in production rejects all cross-origin upgrades — never use origin: true with credentials.
 const wsCorsOrigin: (
@@ -202,18 +205,39 @@ export class NotificationGateway
   }
 
   private async revalidateSocket(socket: Socket): Promise<void> {
+    if (!(await this.mayStayConnected(socket))) {
+      socket.disconnect(true);
+      return;
+    }
+    await renewWsConnectionLease(this.rateLimitClient, socket).catch((err: unknown) => {
+      this.logger.warn({ err, socketId: socket.id }, 'WebSocket connection lease renewal failed');
+    });
+  }
+
+  private async mayStayConnected(socket: Socket): Promise<boolean> {
+    const data = wsData(socket);
     try {
       await revalidateWsSession(this.auth, socket);
-      await renewWsConnectionLease(this.rateLimitClient, socket).catch((err: unknown) => {
-        this.logger.warn({ err, socketId: socket.id }, 'WebSocket connection lease renewal failed');
-      });
+      return true;
     } catch (err) {
-      const user = wsData(socket).user;
-      this.logger.warn(
-        { err, userId: user?.userId, socketId: socket.id },
-        'Disconnecting revoked WebSocket',
-      );
-      socket.disconnect(true);
+      const context = { err, userId: data.user?.userId, socketId: socket.id };
+      if (isSessionRefusal(err)) {
+        this.logger.warn(context, 'Disconnecting revoked WebSocket');
+        return false;
+      }
+      const failedReads = (data.failedSessionReads ?? 0) + 1;
+      data.failedSessionReads = failedReads;
+      const unreadMs = Date.now() - (data.sessionReadAt ?? 0);
+      const longestUnreadMs = MAX_FAILED_SESSION_READS * this.revalidateIntervalMs;
+      if (failedReads >= MAX_FAILED_SESSION_READS || unreadMs >= longestUnreadMs) {
+        this.logger.error(
+          { ...context, failedReads, unreadMs },
+          'Disconnecting WebSocket: its session cannot be read',
+        );
+        return false;
+      }
+      this.logger.warn({ ...context, failedReads }, 'WebSocket session read failed; will retry');
+      return true;
     }
   }
 

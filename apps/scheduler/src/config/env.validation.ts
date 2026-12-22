@@ -58,6 +58,14 @@ const schedulerEnvSchema = z
     SESSION_PURGE_BATCH_SIZE: z.coerce.number().int().min(100).max(10_000).default(1_000),
     SESSION_PURGE_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(200),
 
+    NOTIFICATION_PURGE_RETENTION_DAYS: z.coerce.number().int().min(1).max(3_650).default(90),
+    NOTIFICATION_PURGE_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).default(1_000),
+    NOTIFICATION_PURGE_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(100),
+
+    INVITATION_PURGE_RETENTION_DAYS: z.coerce.number().int().min(1).max(3_650).default(30),
+    INVITATION_PURGE_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).default(500),
+    INVITATION_PURGE_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(100),
+
     STORAGE_ORPHAN_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(1),
 
     EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('outbox'),

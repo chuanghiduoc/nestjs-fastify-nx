@@ -16,18 +16,19 @@ import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import {
+  DomainException,
+  type ObjectExpiryPort,
+  type ObjectMetadata,
+  type PresignedUpload,
+  type PresignUploadOptions,
+  type StoragePort,
+  type StorageReadStream,
+  type StoredObject,
+  type StreamUploadOptions,
+} from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { generateId } from '@nestjs-fastify-nx/shared';
-import type {
-  ObjectMetadata,
-  PresignedUpload,
-  PresignUploadOptions,
-  StoragePort,
-  StorageReadStream,
-  StoredFile,
-  StreamUploadOptions,
-} from './storage.port';
 import { STORAGE_FAILURES, storageFailure, type StorageFailureContract } from './storage-failure';
 
 export const LOCAL_STORAGE_CONTROLLER_PATH = 'storage/local';
@@ -153,7 +154,7 @@ export function requireLocalStorage(storage: StoragePort): LocalStorageAdapter {
 }
 
 @Injectable()
-export class LocalStorageAdapter implements StoragePort {
+export class LocalStorageAdapter implements StoragePort, ObjectExpiryPort {
   private readonly logger = new Logger(LocalStorageAdapter.name);
   private readonly root: string;
   private readonly bucket: string;
@@ -172,7 +173,7 @@ export class LocalStorageAdapter implements StoragePort {
     key: string,
     body: Readable,
     options: StreamUploadOptions,
-  ): Promise<StoredFile> {
+  ): Promise<StoredObject> {
     const bucket = options.bucket ?? this.bucket;
     try {
       if (!Number.isSafeInteger(options.size) || options.size <= 0) {

@@ -37,6 +37,7 @@ export interface OrganizationPolicy {
 export type OrganizationPolicyFactory = (client: PrismaClient) => OrganizationPolicy;
 
 export interface ApiKeyAuthenticator {
+  recognizes(candidate: string): boolean;
   authenticate(presentedKey: string): Promise<AuthenticatedApiKey | null>;
 }
 

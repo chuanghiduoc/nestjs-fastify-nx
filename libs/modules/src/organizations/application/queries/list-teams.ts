@@ -27,9 +27,9 @@ export class ListTeamsQuery extends Query<ListTeamsResult> {
 }
 import { Inject } from '@nestjs/common';
 import { QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import { invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf } from '@nestjs-fastify-nx/shared';
 import { TEAM_REPOSITORY } from '../../domain/ports/team-repository.port';
 import type { TeamRepositoryPort } from '../../domain/ports/team-repository.port';
 import { toTeamDto, type TeamDto } from '../dto/organization-role-application.dto';
@@ -41,7 +41,7 @@ export class ListTeamsHandler implements IQueryHandler<ListTeamsQuery, ListTeams
   async execute(query: ListTeamsQuery): Promise<ListTeamsResult> {
     const { items, hasMore } = await this.teams.findAllCursor({
       organizationId: query.organizationId,
-      startingAfter: this.decodeStartingAfter(query.startingAfter),
+      startingAfter: decodeStartingAfter(query.startingAfter, invalidCursorProblem()),
       limit: query.limit,
       search: query.search,
     });
@@ -49,12 +49,5 @@ export class ListTeamsHandler implements IQueryHandler<ListTeamsQuery, ListTeams
     const data: TeamDto[] = items.map((team) => toTeamDto(team, team.memberCount));
 
     return { data, hasMore, lastCursor: lastCursorOf(items) };
-  }
-
-  private decodeStartingAfter(raw?: string): DecodedCursor | undefined {
-    if (!raw) return undefined;
-    const decoded = decodeCursor(raw);
-    if (!decoded) throw new DomainException(invalidCursorProblem());
-    return decoded;
   }
 }

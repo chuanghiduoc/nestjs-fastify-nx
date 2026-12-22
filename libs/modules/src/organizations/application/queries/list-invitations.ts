@@ -32,9 +32,9 @@ export class ListInvitationsQuery extends Query<ListInvitationsResult> {
 }
 import { Inject } from '@nestjs/common';
 import { QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import { invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf } from '@nestjs-fastify-nx/shared';
 import { INVITATION_REPOSITORY } from '../../domain/ports/invitation-repository.port';
 import type { InvitationRepositoryPort } from '../../domain/ports/invitation-repository.port';
 
@@ -50,7 +50,7 @@ export class ListInvitationsHandler implements IQueryHandler<
   async execute(query: ListInvitationsQuery): Promise<ListInvitationsResult> {
     const { items, hasMore } = await this.invitations.findAllCursor({
       organizationId: query.organizationId,
-      startingAfter: this.decodeStartingAfter(query.startingAfter),
+      startingAfter: decodeStartingAfter(query.startingAfter, invalidCursorProblem()),
       limit: query.limit,
       status: query.status,
       email: query.email,
@@ -68,12 +68,5 @@ export class ListInvitationsHandler implements IQueryHandler<
     }));
 
     return { data, hasMore, lastCursor: lastCursorOf(items) };
-  }
-
-  private decodeStartingAfter(raw?: string): DecodedCursor | undefined {
-    if (!raw) return undefined;
-    const decoded = decodeCursor(raw);
-    if (!decoded) throw new DomainException(invalidCursorProblem());
-    return decoded;
   }
 }

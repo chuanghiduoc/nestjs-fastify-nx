@@ -27,6 +27,16 @@ describe('validateSchedulerConfig', () => {
     ).toThrow('OUTBOX_TX_TIMEOUT_MS');
   });
 
+  it.each([
+    ['NOTIFICATION_PURGE_RETENTION_DAYS', '365d'],
+    ['INVITATION_PURGE_RETENTION_DAYS', '30d'],
+    ['DATABASE_TX_TIMEOUT_MS', '30s'],
+  ])('refuses to boot when %s is not a number', (name, value) => {
+    expect(() =>
+      validateSchedulerConfig({ DATABASE_URL: 'postgresql://localhost/app', [name]: value }),
+    ).toThrow(name);
+  });
+
   it('rejects an OUTBOX_POLL_INTERVAL_MS below the unified 100ms floor (was 50ms in api)', () => {
     expect(() =>
       validateSchedulerConfig({

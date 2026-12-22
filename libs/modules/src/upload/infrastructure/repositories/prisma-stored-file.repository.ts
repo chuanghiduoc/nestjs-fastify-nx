@@ -1,16 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import {
-  STORED_FILE_STATUS,
-  type MalwareScanOutcome,
-  type StoredFileStatus,
-} from '@nestjs-fastify-nx/shared';
 import { StoredFile, type StoredFileProps } from '../../domain/entities/stored-file.entity';
 import type {
   StoredFileCreateOutcome,
   StoredFileRepositoryPort,
   StoredFileTransitionFields,
 } from '../../domain/ports/stored-file-repository.port';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
+import type { MalwareScanOutcome } from '../../domain/malware-scan-outcome';
 
 interface StoredFileRow {
   id: string;

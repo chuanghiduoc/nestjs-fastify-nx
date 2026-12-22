@@ -199,11 +199,10 @@ describe('S3StorageAdapter', () => {
     it('fails startup in production when the configured bucket is inaccessible', async () => {
       process.env['NODE_ENV'] = 'production';
       const send = mockSend(adapter);
-      send.mockRejectedValueOnce(
-        Object.assign(new Error('Forbidden'), { $metadata: { httpStatusCode: 403 } }),
-      );
+      const refusal = Object.assign(new Error('Forbidden'), { $metadata: { httpStatusCode: 403 } });
+      send.mockRejectedValueOnce(refusal);
 
-      await expect(adapter.onModuleInit()).rejects.toThrow('Bucket head check failed');
+      await expect(adapter.onModuleInit()).rejects.toBe(refusal);
     });
 
     it('does not create a missing bucket in production', async () => {

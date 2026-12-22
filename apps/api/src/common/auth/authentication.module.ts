@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { BetterAuthModule, type AuthPolicies } from '@nestjs-fastify-nx/infra/auth';
-import { ApiKeysModule, AuthenticateApiKeyCommand } from '@nestjs-fastify-nx/modules/api-keys';
+import {
+  ApiKeysModule,
+  AuthenticateApiKeyCommand,
+  looksLikeApiKey,
+} from '@nestjs-fastify-nx/modules/api-keys';
 import {
   EnsurePersonalOrganizationCommand,
   OrganizationsModule,
@@ -21,6 +25,7 @@ import {
         },
         organization: createOrganizationPolicy,
         apiKeys: {
+          recognizes: looksLikeApiKey,
           authenticate: (presentedKey) =>
             commands.execute(new AuthenticateApiKeyCommand(presentedKey)),
         },

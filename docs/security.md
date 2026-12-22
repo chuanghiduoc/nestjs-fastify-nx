@@ -158,7 +158,9 @@ pull request
   └── main               (sync check, format, lint, typecheck, test, build)
 
 nightly (full-check.yml)
-  └── secret-scan, dep-scan, full-check (all projects)
+  ├── secret-scan, dep-scan, full-check (all projects)
+  ├── database-tests     (integration + e2e of all projects)
+  └── production-smoke   (build the production images, boot them, check health)
 
 tag v*.*.*
   ├── prime-build-cache  (shared build-prod stage → gha cache)
@@ -240,9 +242,10 @@ that matter, all enforced in code and pinned by tests:
   calling member actually holds; anything beyond them is refused with
   `api_key_scope_exceeds_grant`. Without this, `api_key:create` is a grant of the whole catalog.
 - **A key does not outlive the members of its organization.** When the last member goes, the
-  database revokes every key of the organization in the same transaction. Key creation locks the
-  membership of the issuer, so a departure at the same time cannot leave a live key.
-- **A new key holds only usable scopes.** `API_KEY_SCOPES` (`libs/shared/src/lib/permissions.ts`)
+  database revokes every key of the organization in the same transaction. The
+  `api_keys_issuer_is_member` trigger refuses a key of an issuer who is not a member and locks the
+  membership, so a departure at the same time cannot leave a live key.
+- **A new key holds only usable scopes.** `API_KEY_SCOPES` (`libs/modules/src/api-keys/domain/api-key-scopes.ts`)
   lists the permissions of the routes that carry `@AllowApiKey()`. When you open a route to keys,
   add its permission to this list. `apps/api/src/app/api-key-scopes.spec.ts` fails if they differ.
 - **Keys are for servers only.** The CORS policy does not allow the `X-Api-Key` header, so a
@@ -297,5 +300,11 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
 - The signed session cookie cache lasts 60 seconds. `/api/v1/*` and the WebSocket revalidation
   always read the session row, so revocation there is immediate. `/api/auth/organization/*` can
   accept a cached cookie for up to 60 seconds.
+- The WebSocket revalidation disconnects a socket when the session is revoked or expired, or when the
+  account is not active. If the server cannot read the session, it keeps the socket and tries again in
+  the next cycle. It disconnects the socket at the fifth failed read in a row, or at a failed read
+  after five times `WS_SESSION_REVALIDATE_MS` without a successful read. With the default value, a
+  session that is revoked while the database is down can stay connected for five minutes plus
+  one cycle. A new connection is always refused while the server cannot read the session.
 - There is no server-side cap on concurrent sessions. Users can list and revoke their own devices
   through `/api/v1/sessions`. A cap is a product decision, not a security invariant.

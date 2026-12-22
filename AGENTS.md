@@ -60,15 +60,28 @@ Table ownership is enforced too. `libs-groups/prisma-table-ownership` (type-awar
 
 **The scheduler holds no rule.** A cron method in `apps/scheduler` keeps the schedule, runs through `LeaderJobRunner` and dispatches a command of the context that owns the data.
 
-The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `database`, `i18n`, `messaging`, `observability`, `redis`, `storage` — one Nx project (`infra`, tag `scope:infra`) and one workspace package. `libs/infra/package.json` maps `./<folder>` → `./src/<folder>/index.ts` (plus `./authorization/testing`, and `./auth/testing` for specs only); consumers import `@nestjs-fastify-nx/infra/<folder>` and deep subpaths are an error. Sibling folders may import only along the documented DAG — `auth → database, i18n`, `authorization → auth, database`, `messaging → database`; every other cross-folder import is an error. Cross-group imports (`modules → infra`, `apps → infra`) are allowed and stay with `@nx/enforce-module-boundaries`.
+The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `database`, `i18n`, `mail`, `messaging`, `observability`, `redis`, `storage` — one Nx project (`infra`, tag `scope:infra`) and one workspace package. `libs/infra/package.json` maps `./<folder>` → `./src/<folder>/index.ts` (plus `./authorization/testing`, and `./auth/testing` for specs only); consumers import `@nestjs-fastify-nx/infra/<folder>` and deep subpaths are an error. Sibling folders may import only along the documented DAG — `auth → database, i18n`, `authorization → auth, database`, `messaging → database`; every other cross-folder import is an error. Cross-group imports (`modules → infra`, `apps → infra`) are allowed and stay with `@nx/enforce-module-boundaries`.
 
 `scope:composition` libs are **orchestrators only**: wire routes, call CQRS handlers from several modules. A `domain/` or `application/` layer growing inside one means the rule is being broken — the logic belongs in the owning module, and what is missing is a domain event. Lint refuses both folders and the database there.
 
-Test files (`*.spec.ts`, `*.integration.ts`, `e2e/**`) are exempt from boundary rules.
+The boundary rules apply to production code. They do not apply to `*.spec.ts`, `*.integration.ts` and `e2e/**`.
 
 ## Module anatomy (tier ladder)
 
 Read `docs/domain-module-anatomy.md` before you create, promote, or restructure a context. A new context starts as a flat leaf. Promote it to engine only when invariants or the listener count force it.
+
+### Create a module with the generator
+
+**Always create a context with `pnpm gen:module <name>`, and an orchestrator with `pnpm gen:composition <name>`.** Do not create the folder by hand, and do not copy another context. The generator writes the exports-map entry, the permissions and the scope of the resource, and guards each route with `@RequirePermission()`. A folder made by hand misses one of them.
+
+After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
+
+1. Add the Prisma model, and fold its SQL into `init`. A table with an `organizationId` column needs `ENABLE ROW LEVEL SECURITY` and a policy in the same file.
+2. Add the owner of the model to `TABLE_OWNERS` in `tools/generators/src/eslint-rules/table-ownership.map.mjs`.
+3. Import the module in `apps/api/src/app/app.module.ts` and in `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`.
+4. Replace the example fields and operations with the real ones. Give the permissions to the roles that need them.
+
+If the generated code breaks a rule, correct the template in `tools/generators/src/generators/module/`, not only the copy. Remove a context with `pnpm rm:module <name>`, and a composition project with `pnpm rm:project composition-<name>`.
 
 Rules that bite:
 
@@ -103,14 +116,14 @@ pnpm nx affected -t lint test build typecheck --base=origin/main   # the gate
 pnpm nx test <project> -- --coverage    # coverage is CI-only locally; reproduce before pushing
 pnpm nx run api:e2e                     # Testcontainers; TESTCONTAINERS_REUSE=true to persist
 
-pnpm db:migrate --name <slug>           # new migration; see the migration policy below
+pnpm db:migrate --create-only --name <slug>   # SQL to fold into init; see the migration policy below
 pnpm codegen:full                       # OpenAPI spec → orval → libs/api-client
 pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:project
 ```
 
 **A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `libs/modules` group package's exports map the moment the folder + entry exist. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
 
-**Every schema change is a new migration.** Change `prisma/schema.prisma`, then run `pnpm db:migrate --name <slug>`. Prisma creates the folder `prisma/migrations/<timestamp>_<slug>/`. Never edit a migration that a database has applied: Prisma records a checksum for each applied migration and reports a changed file as a mismatch. `20260501000000_init` is the frozen baseline. Do not edit it and do not fold new changes into it. Make each migration additive where possible (expand, backfill, contract), so that a deploy never needs a reset.
+**The boilerplate keeps one migration: `20260501000000_init`.** Fold each schema change into it. Change `prisma/schema.prisma`, run `pnpm db:migrate --create-only --name <slug>`, move the SQL into `init` as the final state (change the `CREATE TABLE`, do not add an `ALTER TABLE`), and delete the new folder. `pnpm check:workspace` refuses a second migration. `prisma migrate deploy` does not apply a changed `init` to a database that recorded it, so reset the local database with `pnpm prisma migrate reset`, which deletes its data. Ask the maintainer before you reset a database. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
 
 ## Conventions agents must respect
 
@@ -122,7 +135,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 5. **Conventional Commits** (lefthook + commitlint): `feat|fix|chore|test|docs|refactor|ci|perf|build|revert|style`, subject lowercase, ≤100 chars.
 6. **Validation is declarative.** Pipes and decorators, not hand-rolled `if`/regex. Id path params MUST be `@Param('id', new ParseUUIDPipe({ version: '7' }))` — a bare `ParseUUIDPipe` accepts any version. Read the caller via `@CurrentUser() user: AuthenticatedSession` from `@nestjs-fastify-nx/infra/auth` — never `@Req() req: FastifyRequest & { user }`, and never a per-module copy of that decorator. Reserve `if`/`else` for authorization logic no decorator can express.
 7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
-8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/contributor-gotchas.md`.
+8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Lint refuses a route that declares none of `@RequirePermission()`, `@Roles()`, `@Public()` and `@AnySignedInCaller()`; use the last one only when the operation itself decides. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/contributor-gotchas.md`.
 
 ### API contract (fixed)
 

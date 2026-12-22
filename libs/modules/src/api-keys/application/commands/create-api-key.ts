@@ -1,6 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { EVENT_PUBLISHER_PORT, type EventPublisherPort } from '@nestjs-fastify-nx/core';
+import {
+  AUTHORIZATION_PORT,
+  EVENT_PUBLISHER_PORT,
+  type AuthorizationPort,
+  type EventPublisherPort,
+} from '@nestjs-fastify-nx/core';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import {
@@ -8,7 +13,6 @@ import {
   type ApiKeyRepositoryPort,
 } from '../../domain/ports/api-key-repository.port';
 import { ApiKey } from '../../domain/entities/api-key.entity';
-import { ApiKeyIssuerService } from '../api-key-issuer.service';
 import { toApiKeyDto, type IssuedApiKeyDto } from '../dto/api-key.dto';
 import type { ApiKeyIssuedPayload } from '../../contract';
 
@@ -41,13 +45,17 @@ export class CreateApiKeyCommand extends Command<IssuedApiKeyDto> {
 export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand, IssuedApiKeyDto> {
   constructor(
     @Inject(API_KEY_REPOSITORY) private readonly apiKeys: ApiKeyRepositoryPort,
-    private readonly issuer: ApiKeyIssuerService,
+    @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
     private readonly prisma: PrismaService,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
   async execute(command: CreateApiKeyCommand): Promise<IssuedApiKeyDto> {
-    const grantedToIssuer = await this.issuer.permissionsOf(command);
+    const grantedToIssuer = await this.authorization.permissionsFor({
+      type: 'user',
+      userId: command.userId,
+      organizationId: command.organizationId,
+    });
 
     const { entity, raw } = ApiKey.issue({
       organizationId: command.organizationId,
@@ -66,7 +74,6 @@ export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand,
     };
 
     await this.prisma.transaction(async () => {
-      await this.issuer.holdMembership(command);
       await this.apiKeys.create(entity);
       await this.events.publish({
         eventId: generateId(),

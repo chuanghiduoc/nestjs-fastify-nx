@@ -6,9 +6,9 @@ import {
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
 import type { StoredFileProps } from '../../domain/entities/stored-file.entity';
 import { PrismaStoredFileRepository } from './prisma-stored-file.repository';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-540800000001';
 const USER_ID = '019dd1a5-9235-70db-8d57-540800000002';

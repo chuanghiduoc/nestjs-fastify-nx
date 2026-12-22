@@ -56,6 +56,8 @@ pre-push:
     # stays in CI because it needs Docker and several minutes.
     affected-lint-typecheck:
       run: pnpm nx affected -t lint typecheck --base=origin/main
+    workspace-checks:
+      run: pnpm check:workspace
     # Secret scan the full history before the remote sees it — the one gate that
     # must not reach a public remote. Skips silently without Docker; CI re-checks.
     gitleaks-full:

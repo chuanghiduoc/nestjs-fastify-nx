@@ -1,8 +1,8 @@
 import { Inject } from '@nestjs/common';
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { DomainException, decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS, invalidCursorProblem } from '@nestjs-fastify-nx/contracts';
-import { decodeCursor, lastCursorOf, type DecodedCursor } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf } from '@nestjs-fastify-nx/shared';
 import {
   AUDIT_LOG_REPOSITORY_PORT,
   type AuditLogRepositoryPort,
@@ -72,7 +72,7 @@ export class ListAuditLogsCursorHandler implements IQueryHandler<
 
     const { items, hasMore } = await this.repository.findAllCursor({
       organizationId: query.organizationId,
-      startingAfter: this.decodeStartingAfter(query.startingAfter),
+      startingAfter: decodeStartingAfter(query.startingAfter, invalidCursorProblem()),
       limit: query.limit,
       action: query.action,
       resource: query.resource,
@@ -113,14 +113,5 @@ export class ListAuditLogsCursorHandler implements IQueryHandler<
         },
       ],
     });
-  }
-
-  private decodeStartingAfter(raw?: string): DecodedCursor | undefined {
-    if (!raw) return undefined;
-
-    const decoded = decodeCursor(raw);
-    if (!decoded) throw new DomainException(invalidCursorProblem());
-
-    return decoded;
   }
 }

@@ -16,7 +16,7 @@ describe('GetUserProfileHandler', () => {
 
   it('returns a UserProfileResult for an existing user', async () => {
     const user = UserFactory.create({ email: 'profile@example.com' });
-    await userRepo.save(user);
+    userRepo.add(user);
 
     const result = await handler.execute(new GetUserProfileQuery(user.id));
 
@@ -34,7 +34,7 @@ describe('GetUserProfileHandler', () => {
 
   it('does not expose the password hash in the DTO', async () => {
     const user = UserFactory.create({ email: 'nohash@example.com' });
-    await userRepo.save(user);
+    userRepo.add(user);
 
     const result = await handler.execute(new GetUserProfileQuery(user.id));
 

@@ -61,7 +61,8 @@ The scheduler has no grant. It keeps the cron schedule and dispatches to the own
 A split must replace each read with an event or an API call. Lint cannot see two more kinds of access,
 and a split must replace them too:
 
-- SQL triggers in `prisma/migrations`. For example, `members_owner_retained` revokes rows of `api_keys`.
+- SQL triggers in `prisma/migrations`. For example, `members_owner_retained` revokes rows of `api_keys`, and
+  `api_keys_issuer_is_member` reads `members`.
 - The writes of Better Auth, which reach `users`, `sessions` and the organization tables through its own
   Prisma adapter.
 

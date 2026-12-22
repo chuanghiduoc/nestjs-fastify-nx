@@ -112,6 +112,9 @@ jobs:
       - name: Set NX base and head
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5
 
+      - name: Verify the single migration and shared exports
+        run: pnpm check:workspace
+
       - name: Verify generated API client is up to date
         run: |
           pnpm codegen:full

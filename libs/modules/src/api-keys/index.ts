@@ -1,4 +1,6 @@
 export { ApiKeysModule } from './api-keys.module';
+export { API_KEY_SCOPES } from './domain/api-key-scopes';
+export { looksLikeApiKey } from './domain/api-key-secret';
 
 export { ListApiKeysQuery, type ListApiKeysResult } from './application/queries/list-api-keys';
 export {

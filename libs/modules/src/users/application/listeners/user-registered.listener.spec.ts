@@ -44,6 +44,16 @@ describe('UserRegisteredListener', () => {
     });
   });
 
+  it('parks an event whose payload holds no address', async () => {
+    const event = { ...makeEvent('user-789', ''), payload: {} };
+
+    await expect(listener.handle(event)).rejects.toMatchObject({
+      kind: 'malformed',
+      permanent: true,
+    });
+    expect(emailQueue.add).not.toHaveBeenCalled();
+  });
+
   it('propagates an async queue failure through emitAsync', async () => {
     vi.mocked(emailQueue.add).mockRejectedValueOnce(new Error('queue unavailable'));
     const moduleRef = await Test.createTestingModule({

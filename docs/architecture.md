@@ -31,7 +31,8 @@ nestjs-fastify-nx/
 │   │       ├── i18n/           # locale resolution + validation message keys used by the error filter
 │   │       ├── redis/          # Cache + Queue modules + DLQ helpers
 │   │       ├── messaging/      # Event bus, transactional outbox publisher + relay
-│   │       ├── storage/        # S3 adapter (StoragePort)
+│   │       ├── mail/           # SMTP adapter (nodemailer)
+│   │       ├── storage/        # S3 and local-disk adapters of StoragePort (the port is in libs/core)
 │   │       └── observability/  # OpenTelemetry SDK bootstrap, metrics, Sentry init
 │   ├── core/         # Cross-cutting: base classes, decorators, errors
 │   ├── shared/       # Pure utilities (uuid v7, pagination, queue names)
@@ -84,6 +85,7 @@ flowchart TD
         redis["redis"]
         messaging["messaging"]
         storage["storage"]
+        mail["mail"]
         observability["observability"]
     end
 
@@ -110,7 +112,7 @@ flowchart TD
     class api,worker,scheduler,migration appBox;
     class comp compBox;
     class users,audit,upload,orgs,apikeys,notif,flags,terms,sess modBox;
-    class infraAuth,infraAuthorization,database,i18n,redis,messaging,storage,observability infraBox;
+    class infraAuth,infraAuthorization,database,i18n,redis,messaging,storage,mail,observability infraBox;
     class core,contracts,shared baseBox;
 ```
 
@@ -137,9 +139,9 @@ the examples.
 project (`infra`, tag `scope:infra`) and one workspace package whose `exports`
 map resolves `@nestjs-fastify-nx/infra/<folder>` to that folder's `index.ts`
 (plus `@nestjs-fastify-nx/infra/auth/testing` and
-`@nestjs-fastify-nx/infra/authorization/testing`). The eight folders are
-`auth`, `authorization`, `database`, `i18n`, `messaging`, `observability`,
-`redis`, `storage`. Sibling folders may import only along the documented DAG —
+`@nestjs-fastify-nx/infra/authorization/testing`). The nine folders are
+`auth`, `authorization`, `database`, `i18n`, `mail`, `messaging`,
+`observability`, `redis`, `storage`. Sibling folders may import only along the documented DAG —
 `auth → database, i18n`, `authorization → auth, database`, `messaging →
 database`; every other cross-folder import is an error. Cross-group imports
 (`modules → infra`) are allowed and stay with `@nx/enforce-module-boundaries`.
@@ -650,7 +652,7 @@ flowchart TD
     BA["Better Auth (read-after-write)"] --> db
     OR["Outbox relay (tx)"] --> db
     CH["Command handlers (tx)"] --> db
-    FW["findById / findByEmail<br/>read-your-writes"] --> db
+    FW["findById<br/>read-your-writes"] --> db
     FA["findAllCursor (member list)"] --> dbRead
 
     classDef primary fill:#1e3a8a,stroke:#1e40af,color:#fff;
@@ -667,7 +669,6 @@ flowchart TD
 | Outbox relay (`OutboxRelayService`)         | The claim transaction (`FOR UPDATE SKIP LOCKED`) and the mark-processed write must see the latest rows.                                                                                                 |
 | Command handlers (`prisma.transaction(fn)`) | Aggregate write + outbox row must commit atomically on the primary.                                                                                                                                     |
 | `PrismaUserRepository.findById`             | Serves `/users/me` immediately after sign-up — routing to a replica would surface a 404 on any non-zero replication lag. Point-lookup cost on primary is negligible vs. the read-your-writes guarantee. |
-| `PrismaUserRepository.findByEmail`          | Same rationale as `findById` — UK point lookup that may follow a write on the same request.                                                                                                             |
 
 ### What uses `dbRead` (replica, falls back to primary)
 
@@ -677,7 +678,7 @@ flowchart TD
 
 ### Read-your-writes pattern
 
-Single-row PK/UK lookups (`findById`, `findByEmail`) stay on the primary so a
+Single-row PK/UK lookups (`findById`) stay on the primary so a
 caller reading immediately after a write on the same request always observes
 the latest row. List/aggregate queries (`findAllCursor`) ride the replica. When
 introducing a new finder, ask "could a request write then read this row in the

@@ -51,7 +51,6 @@ export const I18N_KEYS = {
     },
     users: {
       not_found: 'errors.users.not_found',
-      already_exists: 'errors.users.already_exists',
     },
     pagination: {
       invalid_cursor: 'errors.pagination.invalid_cursor',

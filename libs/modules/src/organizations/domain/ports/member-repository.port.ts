@@ -1,4 +1,4 @@
-import type { DecodedCursor, UserStatusValue } from '@nestjs-fastify-nx/shared';
+import type { CursorKeyed, DecodedCursor, UserStatusValue } from '@nestjs-fastify-nx/shared';
 
 export const MEMBER_REPOSITORY = Symbol('MEMBER_REPOSITORY');
 
@@ -10,6 +10,7 @@ export interface MemberRecord {
   readonly status: UserStatusValue;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  readonly membership: CursorKeyed;
 }
 
 export interface FindMembersCursorOptions {

@@ -15,9 +15,8 @@ import {
 import { UploadVerificationModule } from '@nestjs-fastify-nx/modules/upload';
 import { EmailNotificationProcessor } from './processors/email-notification.processor';
 import { UploadVerificationProcessor } from './processors/upload-verification.processor';
-import { MailModule } from './mail/mail.module';
+import { MailModule } from '@nestjs-fastify-nx/infra/mail';
 import { validateWorkerConfig } from '../config/env.validation';
-import { MalwareScannerModule } from './security/malware-scanner.module';
 
 @Module({
   imports: [
@@ -30,7 +29,7 @@ import { MalwareScannerModule } from './security/malware-scanner.module';
     DatabaseModule,
     RedisQueueCommandsModule,
     StorageModule,
-    UploadVerificationModule.forRoot({ imports: [MalwareScannerModule] }),
+    UploadVerificationModule,
     // Worker is the single owner of the DLQ router for these queues.
     // forFeature() also registers the source queue with BullMQ, so no
     // separate BullModule.registerQueue is needed.

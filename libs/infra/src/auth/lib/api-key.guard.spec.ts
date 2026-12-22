@@ -4,16 +4,14 @@ import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 import type { ClsService } from 'nestjs-cls';
 import { REQUEST_CONTEXT_KEYS } from '@nestjs-fastify-nx/core';
-import { PERMISSIONS, generateApiKey, generateId } from '@nestjs-fastify-nx/shared';
+import { PERMISSIONS, generateId } from '@nestjs-fastify-nx/shared';
 import { ApiKeyGuard } from './api-key.guard';
 import { ALLOW_API_KEY_KEY } from './allow-api-key.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import type { AuthenticatedApiKey } from './api-key.types';
 import type { AuthPolicies } from './auth-policies';
 
-// Minted through the production helper rather than hardcoded: a literal that looks like a
-// live credential trips secret scanning, and this also pins the guard to the real key format.
-const RAW_KEY = generateApiKey().raw;
+const RAW_KEY = generateId();
 const AUTHENTICATED: AuthenticatedApiKey = {
   apiKeyId: generateId(),
   organizationId: generateId(),
@@ -62,7 +60,8 @@ function makeGuard(
 ) {
   const { result = AUTHENTICATED, isPublic, allowApiKey = true, cls = makeCls() } = options;
   const authenticate = vi.fn().mockResolvedValue(result);
-  const policies = { apiKeys: { authenticate } } as unknown as AuthPolicies;
+  const recognizes = (candidate: string) => candidate === RAW_KEY;
+  const policies = { apiKeys: { recognizes, authenticate } } as unknown as AuthPolicies;
   const guard = new ApiKeyGuard(makeReflector({ isPublic, allowApiKey }), policies, cls);
   return { guard, authenticate, cls };
 }

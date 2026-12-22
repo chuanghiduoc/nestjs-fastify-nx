@@ -78,7 +78,7 @@ export class <%= className %>Controller {
 }
 <% } else { %>import { Controller, Get, HttpCode, HttpStatus, Inject, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { DomainException } from '@nestjs-fastify-nx/core';
+import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
 import {
   ApiCommonErrors,
   ApiPaginatedResponse,
@@ -88,7 +88,7 @@ import {
 } from '@nestjs-fastify-nx/contracts';
 import { CurrentUser, requireOrganizationId, type AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
-import { decodeCursor, lastCursorOf, PERMISSIONS } from '@nestjs-fastify-nx/shared';
+import { lastCursorOf, PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import {
   <%= constantName %>_REPOSITORY,
   type <%= className %>RepositoryPort,
@@ -118,12 +118,9 @@ export class <%= className %>Controller {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: List<%= className %>FilterDto,
   ): Promise<ListResponseDto<<%= className %>ResponseDto>> {
-    const startingAfter = filter.startingAfter ? decodeCursor(filter.startingAfter) : undefined;
-    if (startingAfter === null) throw new DomainException(invalidCursorProblem());
-
     const { items, hasMore } = await this.<%= propertyName %>.findAllCursor({
       organizationId: requireOrganizationId(user),
-      startingAfter,
+      startingAfter: decodeStartingAfter(filter.startingAfter, invalidCursorProblem()),
       limit: filter.limit,
     });
 

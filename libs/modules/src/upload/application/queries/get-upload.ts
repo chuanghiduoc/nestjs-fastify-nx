@@ -2,15 +2,15 @@ import { Inject } from '@nestjs/common';
 import { Query, QueryHandler, type IQueryHandler } from '@nestjs/cqrs';
 import { AUTHORIZATION_PORT, type AuthorizationPort } from '@nestjs-fastify-nx/core';
 import { PERMISSIONS, RESOURCE_TYPES } from '@nestjs-fastify-nx/shared';
-import type { StoredFile } from '@nestjs-fastify-nx/infra/storage';
 import { objectNotFound } from '../../domain/entities/stored-file.entity';
 import {
   STORED_FILE_REPOSITORY,
   type StoredFileRepositoryPort,
 } from '../../domain/ports/stored-file-repository.port';
 import { UploadPublicationService } from '../upload-publication.service';
+import type { StoredFileResult } from '../dto/stored-file-result';
 
-export class GetUploadQuery extends Query<StoredFile> {
+export class GetUploadQuery extends Query<StoredFileResult> {
   constructor(
     readonly organizationId: string,
     readonly userId: string,
@@ -21,14 +21,14 @@ export class GetUploadQuery extends Query<StoredFile> {
 }
 
 @QueryHandler(GetUploadQuery)
-export class GetUploadHandler implements IQueryHandler<GetUploadQuery, StoredFile> {
+export class GetUploadHandler implements IQueryHandler<GetUploadQuery, StoredFileResult> {
   constructor(
     @Inject(STORED_FILE_REPOSITORY) private readonly files: StoredFileRepositoryPort,
     @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
     private readonly publication: UploadPublicationService,
   ) {}
 
-  async execute(query: GetUploadQuery): Promise<StoredFile> {
+  async execute(query: GetUploadQuery): Promise<StoredFileResult> {
     const file = await this.files.findById(query.fileId);
     if (!file || file.organizationId !== query.organizationId) {
       throw objectNotFound();

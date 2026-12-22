@@ -205,8 +205,6 @@ export const USER_REPOSITORY_PORT = Symbol('USER_REPOSITORY_PORT');
 
 export interface UserRepositoryPort {
   findById(id: string): Promise<User | null>;
-  findByEmail(email: string): Promise<User | null>;
-  save(user: User): Promise<void>;
 }
 ```
 
@@ -444,7 +442,7 @@ export class PrismaUserRepository implements UserRepositoryPort {
 }
 ```
 
-`this.prisma.writeTarget()` serves `findById`, `findByEmail`, `save` — the
+`this.prisma.writeTarget()` serves `findById` and every write — the
 primary client, or the ambient transaction when `prisma.transaction(...)` is
 open. `this.prisma.readTarget()` serves the `findAllCursor` lists — the replica when
 `DATABASE_REPLICA_URL` is set, falling back to the primary. Lint refuses a query
@@ -635,7 +633,7 @@ Swagger metadata, but still needs `UserRegisteredListener` alive to process
 
 **Rules**: one context folder can never import another (`libs-groups/no-cross-context-imports`).
 Cross-context data sharing goes through `scope:composition` or a domain
-event. The only exception is a declared edge to another context's `contract/`
+event, or through a declared edge to the `contract/` of another context
 (see below).
 
 ### `index.ts` — the public barrel
@@ -688,19 +686,17 @@ export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAd
   `libs/composition/*` import the package subpath freely. Another context
   imports it only along an edge in `CONTRACT_EDGES`
   (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the
-  edges must stay acyclic. Today the edges are `api-keys → organizations`,
-  `notifications → organizations` and `organizations → users`.
+  edges must stay acyclic. Today the edges are `notifications → organizations` and
+  `organizations → users`.
 - A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files
   inside its own `contract/` folder. Lint rejects anything else.
 - A consumer that records every stream (`audit-log`) keeps its own tolerant
   local schema with only the fields it reads. It needs no edge.
 - Event names stay in `DOMAIN_EVENTS` in `@nestjs-fastify-nx/shared`.
 - A port in a contract is an interface, its injection token, and its input and
-  result types. `organizations` publishes `ORGANIZATION_MEMBERSHIP_PORT`, and
-  `users` publishes `USER_DIRECTORY_PORT`.
-- A port that takes a row lock must run in the transaction of the caller. Read
-  `prisma.currentTransaction` and throw if there is none.
-  `holdMembership` in `organizations` is the example.
+  result types. `users` publishes `USER_DIRECTORY_PORT`.
+- A port does not take a row lock for its caller. A rule across two contexts
+  that must hold at the commit is a constraint or a trigger.
 - The types of a port use primitives and types from `@nestjs-fastify-nx/shared`.
   A value object stays inside the owning context.
 - The owning context implements the port. Do not put a port of a context in
@@ -732,8 +728,8 @@ An in-memory repository implementing the same port as the Prisma adapter
 unit tests fast and DB-free, while the colocated `*.integration.spec.ts`
 exercises the real adapter against Testcontainers Postgres.
 
-**Rules**: fakes (like `*.spec.ts`, `*.integration.ts`) are exempt from the
-boundary lint rule, but keep them behaviorally faithful — an in-memory
+**Rules**: the boundary lint rule applies to production code. It does not apply
+to fakes, `*.spec.ts` and `*.integration.ts`. Keep a fake behaviorally faithful — an in-memory
 `findAllCursor` replicates the same sort/cursor semantics as Postgres so
 handler tests catch real pagination bugs. A fake that always returns
 everything turns a tenant-scoping bug into a passing test.
@@ -746,8 +742,8 @@ Two mechanical points that cost a CI round trip each when missed:
 - **Generate id and secret fixtures rather than hardcoding them.** A literal
   UUID or `sk_…` string assigned to a name containing `key`/`credential` trips
   the Gitleaks pre-commit hook, and renaming the constant only moves the
-  problem. Use `generateId()` / `generateApiKey()` from
-  `@nestjs-fastify-nx/shared`.
+  problem. Use `generateId()` from `@nestjs-fastify-nx/shared`, or the
+  `generateApiKey()` of the `api-keys` context.
 
 **Coverage**: the group's threshold is aggregate over the whole of
 `libs/modules/src/**`; repository adapters are excluded from the unit
@@ -766,11 +762,11 @@ Say you're adding "update display name" to `users`. Touch files in order
    `User` for the invariant, a `UserNameChanged` event if other contexts must
    react.
 2. **`domain/ports/user-repository.port.ts`** — extend `UserRepositoryPort`
-   only if a new persistence operation is needed (usually `save()` already
-   covers updates).
+   with the persistence operation that the feature needs, for example
+   `rename()`. Better Auth creates the user, so the port has no `save()`.
 3. **`application/commands/update-user-name.ts`** — colocate
    `UpdateUserNameCommand` + `UpdateUserNameHandler`: load the entity via the
-   port, call the domain method, `save()`.
+   port, call the domain method, write through the port.
 4. **`infrastructure/repositories/prisma-user.repository.ts`** — update the
    adapter if the new field needs mapping.
 5. **`presentation/dto/auth-response.dto.ts`** — request DTO (`class-validator`);

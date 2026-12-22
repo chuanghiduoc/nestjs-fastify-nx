@@ -1,13 +1,12 @@
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { DomainException, isDomainException } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
-  MALWARE_SCAN_OUTCOME,
-  STORED_FILE_STATUS,
-  type MalwareScanOutcome,
-} from '@nestjs-fastify-nx/shared';
-import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
+  DomainException,
+  isDomainException,
+  STORAGE_PORT,
+  type StoragePort,
+} from '@nestjs-fastify-nx/core';
+import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
   STORED_FILE_REPOSITORY,
   type StoredFileRepositoryPort,
@@ -20,6 +19,8 @@ import {
 import type { StoredFile } from '../../domain/entities/stored-file.entity';
 import { UPLOAD_LIMITS, type UploadLimits } from '../upload-limits';
 import { readHeadAndAssertMagicBytes } from '../ports/read-magic-bytes';
+import { MALWARE_SCAN_OUTCOME, type MalwareScanOutcome } from '../../domain/malware-scan-outcome';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 export type VerifyUploadOutcome = 'verified' | 'rejected' | 'skipped';
 

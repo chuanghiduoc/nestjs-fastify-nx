@@ -77,7 +77,7 @@ Queue producers and raw commands have a two-second connection, socket and comman
 short-lived (5 min) S3 presigned-POST policy, upload the bytes browser→S3
 directly, then call `POST /api/v1/upload/confirm` so the server HEADs the
 object and verifies size + MIME via magic-byte detection
-(`libs/shared/src/lib/file-signature.ts`). The
+(`libs/modules/src/upload/domain/file-signature.ts`). The
 allow-list is hard-coded to `image/jpeg`, `image/png`, `image/gif`,
 `image/webp`, `application/pdf`. Both the multipart parser and the presign
 policy honour `UPLOAD_MAX_FILE_BYTES` so the two layers reject at the same
@@ -326,13 +326,13 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 | `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change before an inactive user is purged                              |
 | `USER_PURGE_BATCH_SIZE`                | `500`   | Users deleted per cleanup batch                                                                  |
 | `USER_PURGE_MAX_BATCHES`               | `200`   | Maximum user cleanup batches per run                                                             |
-| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Stored-file lifecycle records scanned per hour                                                   |
+| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Stored-file records read per page by the cleanup jobs                                            |
 | `STORED_FILE_FINALIZING_STALE_MINUTES` | `90`    | FINALIZING age considered abandoned. Minimum `90`, above the longest `UPLOAD_REQUEST_TIMEOUT_MS` |
 | `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | VERIFYING age that logs an error. The row is removed only if its object is missing               |
 | `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | REJECTED row retained after its bytes are purged                                                 |
 | `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before an owner-deleted file is reclaimed                                                  |
 | `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window before a soft-deleted file dies                                                  |
-| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Maximum retention purge batches per run                                                          |
+| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Maximum pages per run of the retention purge and of each orphan sweep                            |
 | `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Age past `expiresAt` before a token is deleted                                                   |
 | `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  | Verification rows deleted per batch                                                              |
 | `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   | Maximum verification purge batches per run                                                       |

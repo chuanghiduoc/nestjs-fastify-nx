@@ -4,8 +4,8 @@ import { I18N_KEYS } from '../i18n-keys';
 /**
  * Payload for the `DomainException` a handler raises when `startingAfter` fails to decode. It lives
  * here rather than in core because the copy and the error code are contract surface, and core may
- * not depend on contracts. Handlers construct the exception themselves:
- * `throw new DomainException(invalidCursorProblem())`.
+ * not depend on contracts. A handler passes it to core:
+ * `decodeStartingAfter(startingAfter, invalidCursorProblem())`.
  */
 export function invalidCursorProblem(path = 'startingAfter') {
   return {

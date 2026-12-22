@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { Prisma, type TransactionClient } from '@nestjs-fastify-nx/infra/database';
 import {
+  groupPermissionsByResource,
   parsePermissionStatements,
-  serializePermissionStatements,
+  type Permission,
 } from '@nestjs-fastify-nx/shared';
 import { OrganizationRole } from '../../domain/entities/organization-role.entity';
 import type {
@@ -22,6 +23,10 @@ type OrganizationRoleRow = {
   updatedAt: Date | null;
   version: number;
 };
+
+function permissionStatements(permissions: readonly Permission[]): string {
+  return JSON.stringify(groupPermissionsByResource(permissions));
+}
 
 const RAW_QUERY_FAILED = 'P2010';
 const HELD_ROLE_CONSTRAINT = 'organization_roles_unheld';
@@ -91,7 +96,7 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
           id: role.id,
           organizationId: role.organizationId,
           role: role.role,
-          permission: serializePermissionStatements(role.permissions),
+          permission: permissionStatements(role.permissions),
           createdAt: role.createdAt,
         },
       });
@@ -112,7 +117,7 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
         role: role.role,
         version: role.version,
       },
-      data: { permission: serializePermissionStatements(role.permissions) },
+      data: { permission: permissionStatements(role.permissions) },
     });
     if (count > 0) return 'updated';
 

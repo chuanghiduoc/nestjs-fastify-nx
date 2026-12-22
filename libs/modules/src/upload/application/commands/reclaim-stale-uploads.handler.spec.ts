@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { StoragePort } from '@nestjs-fastify-nx/infra/storage';
+import type { StoragePort } from '@nestjs-fastify-nx/core';
 import type {
   ReclaimableFile,
   StoredFileMaintenanceRepositoryPort,

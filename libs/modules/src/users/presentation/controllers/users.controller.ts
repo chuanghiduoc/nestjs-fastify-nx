@@ -2,7 +2,11 @@ import { Controller, Get } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 import { ApiTags, ApiOperation, ApiOkResponse, ApiCookieAuth } from '@nestjs/swagger';
 import { ApiCommonErrors } from '@nestjs-fastify-nx/contracts';
-import { CurrentUser, type AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
+import {
+  AnySignedInCaller,
+  CurrentUser,
+  type AuthenticatedSession,
+} from '@nestjs-fastify-nx/infra/auth';
 import { UserProfileResponseDto } from '../dto/auth-response.dto';
 import { GetUserProfileQuery } from '../../application/queries/get-user-profile';
 
@@ -13,6 +17,7 @@ export class UsersController {
   constructor(private readonly queryBus: QueryBus) {}
 
   @Get('me')
+  @AnySignedInCaller()
   @ApiOperation({
     summary: 'Get the authenticated user profile',
     description:

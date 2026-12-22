@@ -1,12 +1,5 @@
 export { generateId, generateCorrelationId } from './lib/id';
 export { ACCESS_FILTER_TRUNCATED_CODE } from './lib/access-filter-code';
-export {
-  buildPageMeta,
-  paginationSkip,
-  type Page,
-  type PageMeta,
-  type PaginationOptions,
-} from './lib/pagination.types';
 export { QUEUE_NAMES, BULL_JOB_NAMES, type QueueName } from './lib/queue-names';
 export { RETRIED_JOB_OPTIONS } from './lib/job-options';
 export {
@@ -17,12 +10,7 @@ export {
   type EmailTemplate,
   redactSecretEmailBody,
 } from './lib/email-contract';
-export {
-  DOMAIN_EVENTS,
-  DOMAIN_EVENT_STREAMS,
-  PUBLISHER_DOMAIN_EVENTS,
-  type DomainEventType,
-} from './lib/domain-events';
+export { DOMAIN_EVENTS, type DomainEventType } from './lib/domain-events';
 export {
   SENSITIVE_REDACT_PATHS,
   SENSITIVE_REDACT_CENSOR,
@@ -32,13 +20,7 @@ export {
   serializeErrorSafely,
   type SafeSerializedError,
 } from './lib/logger-redact';
-export {
-  ALLOWED_MIME_TYPES,
-  MIME_EXTENSIONS,
-  detectFileType,
-  type DetectedFileType,
-} from './lib/file-signature';
-export { intEnv, positiveIntEnv, boolEnv, stripEmptyEnvStrings } from './lib/env-readers';
+export { intEnv, positiveIntEnv, boolEnv } from './lib/env-readers';
 export {
   envFlag,
   databaseEnvShape,
@@ -61,7 +43,6 @@ export {
 } from './lib/env-schema';
 export { redisReconnectStrategy } from './lib/redis-reconnect';
 export {
-  compareNewestFirst,
   decodeCursor,
   encodeCursor,
   keysetAfter,
@@ -75,17 +56,14 @@ export {
 export { injectDatabasePassword } from './lib/db-password-file';
 export { withTimeout } from './lib/with-timeout';
 export { runBatchedPurge, type BatchedPurge, type PurgeLogger } from './lib/batched-purge';
-export { STORED_FILE_STATUS, type StoredFileStatus } from './lib/stored-file-status';
 export {
   PLATFORM_ROLES,
   USER_STATUS,
   type PlatformRole,
   type UserStatusValue,
 } from './lib/user-status';
-export { MALWARE_SCAN_OUTCOME, type MalwareScanOutcome } from './lib/malware-scan-outcome';
 export {
   ALL_PERMISSIONS,
-  API_KEY_SCOPES,
   PERMISSIONS,
   RESOURCE_TYPES,
   SYSTEM_ROLES,
@@ -95,16 +73,8 @@ export {
   groupPermissionsByResource,
   parseMemberRoles,
   parsePermissionStatements,
-  serializePermissionStatements,
   type ParsedPermissionStatements,
   type Permission,
   type ResourceType,
   type SystemRole,
 } from './lib/permissions';
-export {
-  API_KEY_PREFIX,
-  generateApiKey,
-  hashApiKey,
-  looksLikeApiKey,
-  type GeneratedApiKey,
-} from './lib/api-key';

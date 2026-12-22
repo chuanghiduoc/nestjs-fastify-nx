@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { MALWARE_SCAN_OUTCOME, STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
-import { DomainException } from '@nestjs-fastify-nx/core';
-import type { StoragePort } from '@nestjs-fastify-nx/infra/storage';
+import { DomainException, type StoragePort } from '@nestjs-fastify-nx/core';
 import type { StoredFileRepositoryPort } from '../../domain/ports/stored-file-repository.port';
 import type { MalwareScannerPort } from '../../domain/ports/malware-scanner.port';
 import type { UploadLimits } from '../upload-limits';
 import { VerifyUploadCommand } from './verify-upload';
 import { VerifyUploadHandler } from './verify-upload';
+import { MALWARE_SCAN_OUTCOME } from '../../domain/malware-scan-outcome';
+import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 const KEY = 'files/019dd1a5-9235-70db-8d57-54ef901d8185/file-1.png';
 const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

@@ -8,4 +8,5 @@ export interface TableGrant {
 }
 
 export declare const TABLE_OWNERS: Readonly<Record<string, string>>;
+export declare const TABLES_WITHOUT_RLS: Readonly<Record<string, string>>;
 export declare const TABLE_GRANTS: readonly TableGrant[];

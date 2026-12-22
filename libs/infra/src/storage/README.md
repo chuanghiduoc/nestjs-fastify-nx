@@ -1,50 +1,29 @@
 # storage
 
-Object storage adapter — S3 SDK v3 with presigned URLs, served by Garage in
-dev. The application talks to a `StoragePort` interface; the concrete S3
-implementation is owned by this lib.
+The object storage adapters: S3 (SDK v3 with presigned URLs, served by Garage in
+dev) and the local disk. `STORAGE_DRIVER` selects the adapter.
 
 **Tag**: `scope:infra`.
 
 ## Public API
 
-```ts
-import {
-  StorageModule,
-  STORAGE_PORT,
-  type StoragePort,
-  type StoredFile,
-  type UploadOptions,
-  type ObjectMetadata,
-  type PresignedUpload,
-  type PresignUploadOptions,
-} from '@nestjs-fastify-nx/infra/storage';
-```
+| Import                                                       | Purpose                                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `StorageModule` from `@nestjs-fastify-nx/infra/storage`      | Registers the adapter of the driver. Not `@Global`: import it where you need it |
+| `STORAGE_PORT`, `StoragePort` from `@nestjs-fastify-nx/core` | The port. Inject it with `@Inject(STORAGE_PORT) private readonly storage`       |
+| `OBJECT_EXPIRY_PORT` from `@nestjs-fastify-nx/core`          | Deletes expired staging objects. S3 does it with a lifecycle rule of the bucket |
 
-| Export                 | Purpose                                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------------------------- |
-| `StorageModule`        | Registers the S3 client + adapter. Not `@Global` — import it where you need it                      |
-| `STORAGE_PORT`         | DI token; inject as `@Inject(STORAGE_PORT) port: StoragePort`                                       |
-| `StoragePort`          | Interface: `upload`, `presignUpload`, `head`, `getSignedUrl`, `delete`, `finalize`, `readRange`     |
-| `StoredFile`           | Result envelope (`key`, `url`, `bucket`, `size`)                                                    |
-| `UploadOptions`        | Per-upload knobs (`bucket`, `contentType`, `metadata`)                                              |
-| `ObjectMetadata`       | What `head()` returns (`contentType`, `size`, `bucket`, `etag`) — `null` when the object is missing |
-| `PresignedUpload`      | Presigned POST policy (`url`, `fields`, `key`, `bucket`, `expiresAt`, `maxBytes`)                   |
-| `PresignUploadOptions` | Policy inputs (`contentType`, `maxBytes`, optional `bucket`/`expiresInSeconds`)                     |
+The types of the port are in `libs/core/src/lib/storage/storage.port.ts`.
 
 ## Why a port?
 
-Domain and application code never reference S3 SDK types directly — they
-depend on `StoragePort`. Swapping S3 for GCS or local disk is a single-file
-change in this lib, and tests can substitute an in-memory implementation
-without touching Nest's DI tree.
+Application code does not know the S3 SDK. It depends on `StoragePort`, so a new
+provider is a new adapter in this folder.
 
-Three places inject `STORAGE_PORT` today: the upload controller
-(`libs/modules/src/upload`) issues policies and confirms objects, the worker's
-`upload-verification.processor` re-reads magic bytes off the final object, and
-the scheduler's `stored-file-cleanup.task` deletes abandoned ones. Feature
-modules that attach a file to a domain entity do the same and store the
-returned `key`.
+The operations of the `upload` context inject the port. The API, the worker and
+the scheduler dispatch commands of that context. `LocalStorageController` also
+injects the port, because it serves the HTTP routes of the local driver. A context that attaches a file
+to an entity stores the id of the file.
 
 ## Configuration
 

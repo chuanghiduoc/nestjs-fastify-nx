@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import type { StoragePort } from '@nestjs-fastify-nx/infra/storage';
-import { generateId, STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import { generateId } from '@nestjs-fastify-nx/shared';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
   systemScoped,
   type TestDatabase,
 } from '@nestjs-fastify-nx/testing';
+import type { StoragePort } from '@nestjs-fastify-nx/core';
 import { PurgeDeletedUploadsHandler } from '../../application/commands/purge-deleted-uploads';
 import { ReclaimOrphanedUploadsHandler } from '../../application/commands/reclaim-orphaned-uploads';
 import { ReclaimStaleUploadsHandler } from '../../application/commands/reclaim-stale-uploads';
@@ -16,6 +16,7 @@ import type { UploadVerificationRequest } from '../../application/ports/upload-v
 import { StoredFileReclaimerService } from '../../application/stored-file-reclaimer.service';
 import { readUploadRetention } from '../../application/upload-retention';
 import { PrismaStoredFileMaintenanceRepository } from './prisma-stored-file-maintenance.repository';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
 
 const { FINALIZING, VERIFYING, READY, REJECTED } = STORED_FILE_STATUS;
 const USER_ID = '019dd1a5-9235-70db-8d57-540800000102';
@@ -81,7 +82,7 @@ describe('PrismaStoredFileMaintenanceRepository (integration)', () => {
     }
   });
 
-  function setup(overrides: { batchSize?: number } = {}) {
+  function setup(overrides: { batchSize?: number; purgeMaxBatches?: number } = {}) {
     const storage = {
       head: vi.fn<StoragePort['head']>().mockResolvedValue(null),
       delete: vi.fn<StoragePort['delete']>().mockResolvedValue(undefined),
@@ -242,6 +243,57 @@ describe('PrismaStoredFileMaintenanceRepository (integration)', () => {
         withoutUser.key,
         withoutOrganization.key,
       ]);
+    });
+
+    describe.each(['user', 'organization'] as const)('of a deleted %s', (deletedOwner) => {
+      const waitingObject = { contentType: 'image/png', size: 1, bucket: 'uploads', etag: 'etag' };
+
+      function orphan(status: StoredFileStatus, updatedAt: Date) {
+        const owner =
+          deletedOwner === 'user' ? { userId: generateId() } : { organizationId: generateId() };
+        return { ...storedFile(status, null), ...owner, updatedAt };
+      }
+
+      beforeEach(async () => {
+        await prisma.db.user.create({
+          data: { id: USER_ID, name: 'Uploader', email: 'uploader@orphans.local' },
+        });
+        await prisma.db.organization.create({
+          data: { id: ORGANIZATION_ID, name: 'Orphans', slug: 'orphans' },
+        });
+      });
+
+      it('reclaims every page in one run and steps over a page that waits for a scan', async () => {
+        const waiting = [orphan(VERIFYING, STALE_AT), orphan(VERIFYING, STALE_AT)];
+        const later = new Date(+STALE_AT + 1_000);
+        const removable = Array.from({ length: 5 }, () => orphan(READY, later));
+        await prisma.db.storedFile.createMany({ data: [...waiting, ...removable] });
+        const { storage, files, retention, reclaimer } = setup({ batchSize: 2 });
+        storage.head.mockResolvedValue(waitingObject);
+
+        await new ReclaimOrphanedUploadsHandler(files, reclaimer, retention).execute();
+
+        expect(await remainingIds()).toEqual(idsOf(waiting));
+      });
+
+      it('stops at the page limit and continues there in the next run', async () => {
+        const waiting = [orphan(VERIFYING, STALE_AT), orphan(VERIFYING, STALE_AT)];
+        const removable = orphan(READY, new Date(+STALE_AT + 1_000));
+        await prisma.db.storedFile.createMany({ data: [...waiting, removable] });
+        const { storage, files, retention, reclaimer } = setup({
+          batchSize: 2,
+          purgeMaxBatches: 1,
+        });
+        storage.head.mockResolvedValue(waitingObject);
+        const handler = new ReclaimOrphanedUploadsHandler(files, reclaimer, retention);
+
+        await handler.execute();
+        const afterFirstRun = await remainingIds();
+        await handler.execute();
+
+        expect(afterFirstRun).toEqual(idsOf([...waiting, removable]));
+        expect(await remainingIds()).toEqual(idsOf(waiting));
+      });
     });
   });
 

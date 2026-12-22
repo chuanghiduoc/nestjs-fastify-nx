@@ -227,7 +227,7 @@ pnpm sync                           # nx sync (project references)
 pnpm clean                          # nx reset + wipe dist/tmp/.nx cache
 
 # Database
-pnpm db:migrate --name <slug>       # create + apply a new migration
+pnpm db:migrate --create-only --name <slug>   # write the SQL to fold into init
 pnpm db:studio                      # browse data
 pnpm db:seed                        # seed admin
 

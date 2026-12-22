@@ -1,15 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { STORED_FILE_STATUS } from '@nestjs-fastify-nx/shared';
-import {
-  STORAGE_PORT,
-  type StoragePort,
-  type StoredFile as StoredFileResult,
-} from '@nestjs-fastify-nx/infra/storage';
+import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/core';
 import { StoredFile } from '../domain/entities/stored-file.entity';
+import type { StoredFileResult } from './dto/stored-file-result';
 import {
   UPLOAD_VERIFICATION_DISPATCHER,
   type UploadVerificationDispatcher,
 } from './ports/upload-verification.dispatcher';
+import { STORED_FILE_STATUS } from '../domain/stored-file-status';
 
 @Injectable()
 export class UploadPublicationService {

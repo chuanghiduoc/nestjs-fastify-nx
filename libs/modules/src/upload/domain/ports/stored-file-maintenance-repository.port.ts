@@ -1,4 +1,4 @@
-import type { StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import type { StoredFileStatus } from '../stored-file-status';
 
 export const STORED_FILE_MAINTENANCE_REPOSITORY = Symbol('STORED_FILE_MAINTENANCE_REPOSITORY');
 
@@ -51,8 +51,8 @@ export interface UnverifiedFile {
 
 export interface StoredFileMaintenanceRepositoryPort {
   findStale(scan: StaleFileScan): Promise<ReclaimableFile[]>;
-  findWithoutUser(updatedBefore: Date, limit: number): Promise<ReclaimableFile[]>;
-  findWithoutOrganization(updatedBefore: Date, limit: number): Promise<ReclaimableFile[]>;
+  findWithoutUser(scan: FileScan): Promise<ReclaimableFile[]>;
+  findWithoutOrganization(scan: FileScan): Promise<ReclaimableFile[]>;
   findDeleted(scan: FileScan): Promise<DeletedFile[]>;
   findAwaitingVerification(scan: FileScan): Promise<UnverifiedFile[]>;
   claim(file: ReclaimableFile, visibility: FileVisibility): Promise<boolean>;

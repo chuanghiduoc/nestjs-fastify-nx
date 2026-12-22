@@ -28,7 +28,7 @@ export class HttpMetricsHook implements OnApplicationBootstrap {
       try {
         this.record(request, reply);
       } catch (err) {
-        this.logger.error('Failed to record HTTP metric', err as Error);
+        this.logger.error({ err }, 'Failed to record HTTP metric');
       }
       done();
     });

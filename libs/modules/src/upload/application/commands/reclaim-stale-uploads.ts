@@ -1,6 +1,5 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
 import {
   SCAN_START,
   STORED_FILE_MAINTENANCE_REPOSITORY,
@@ -9,8 +8,10 @@ import {
   type ScanPosition,
   type StoredFileMaintenanceRepositoryPort,
 } from '../../domain/ports/stored-file-maintenance-repository.port';
+import { positionAfter } from '../scan-position';
 import { StoredFileReclaimerService } from '../stored-file-reclaimer.service';
 import { UPLOAD_RETENTION, type UploadRetention } from '../upload-retention';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../../domain/stored-file-status';
 
 interface StaleRule {
   readonly label: string;
@@ -83,12 +84,7 @@ export class ReclaimStaleUploadsHandler implements ICommandHandler<
       after: this.positions.get(status) ?? SCAN_START,
       limit,
     });
-    const last = page.at(-1);
-    if (last && page.length === limit) {
-      this.positions.set(status, { at: last.updatedAt, id: last.id });
-    } else {
-      this.positions.delete(status);
-    }
+    this.positions.set(status, positionAfter(page, limit));
     return page;
   }
 }

@@ -464,11 +464,23 @@ describe('module generator', () => {
       expect(tree.exists('libs/composition/billing/src/billing-listeners.module.ts')).toBe(false);
     });
 
-    it('leaves the group package.json and the permission catalog untouched', async () => {
-      await moduleGenerator(tree, { name: 'admin', directory: 'composition', withCqrs: false });
+    it('guards the generated route with a permission of its own', async () => {
+      await moduleGenerator(tree, { name: 'billing', directory: 'composition', withCqrs: false });
 
-      expect(tree.read(PERMISSIONS_FILE, 'utf-8')).toBe(PERMISSIONS_FIXTURE);
-      expect(tree.read(ACCESS_POLICY_FILE, 'utf-8')).toBe(ACCESS_POLICY_FIXTURE);
+      const controller =
+        tree.read(
+          'libs/composition/billing/src/presentation/controllers/billing.controller.ts',
+          'utf-8',
+        ) ?? '';
+      expect(controller).toContain('@RequirePermission(PERMISSIONS.BILLING_READ)');
+      expect(tree.read(PERMISSIONS_FILE, 'utf-8')).toContain("BILLING_READ: 'billing:read',");
+      expect(tree.read(ACCESS_POLICY_FILE, 'utf-8')).toContain(
+        "[RESOURCE_TYPES.BILLING]: 'organization',",
+      );
+    });
+
+    it('leaves the group package.json untouched', async () => {
+      await moduleGenerator(tree, { name: 'admin', directory: 'composition', withCqrs: false });
 
       const pkg = readJson(tree, GROUP_PACKAGE);
       expect(Object.keys(pkg.exports)).toEqual(['.']);

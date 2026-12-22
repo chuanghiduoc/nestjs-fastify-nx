@@ -20,8 +20,8 @@ import type {
   StoragePort,
   StorageReadStream,
   StreamUploadOptions,
-  StoredFile,
-} from './storage.port';
+  StoredObject,
+} from '@nestjs-fastify-nx/core';
 import {
   STORAGE_FAILURES as FAILURES,
   storageFailure,
@@ -188,7 +188,8 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnModuleDest
 
   private handleStartupFailure(error: unknown, message: string): void {
     if (process.env['NODE_ENV'] === 'production') {
-      throw new Error(`StorageModule: ${message} for "${this.bucket}"`, { cause: error });
+      this.logger.error({ err: error, bucket: this.bucket }, message);
+      throw error;
     }
     this.logger.warn({ err: error, bucket: this.bucket }, `${message} — continuing in dev`);
   }
@@ -217,7 +218,7 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnModuleDest
     key: string,
     body: Readable,
     options: StreamUploadOptions,
-  ): Promise<StoredFile> {
+  ): Promise<StoredObject> {
     const bucket = options.bucket ?? this.bucket;
     try {
       if (!Number.isSafeInteger(options.size) || options.size <= 0) {

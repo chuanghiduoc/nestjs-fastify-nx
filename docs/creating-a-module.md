@@ -24,9 +24,9 @@ The generator also registers the permissions of the new module. For `products` i
 
 The generated controller guards each route with `@RequirePermission()`. Only `owner` and `admin` hold the new permissions, because they hold every permission. To give them to `member` or `viewer`, add them to that role's list in `permissions.ts`. If a resource type or permission with the same name exists, the generator stops and changes nothing.
 
-`pnpm gen:composition` scaffolds an orchestrator **project** under `libs/composition/` and runs `nx sync` + `pnpm install` (a new package needs its workspace symlink before it resolves).
+`pnpm gen:composition` scaffolds an orchestrator **project** under `libs/composition/` and runs `nx sync` + `pnpm install` (a new package needs its workspace symlink before it resolves). It registers a `<NAME>_READ` permission, which guards the example route.
 
-To remove a folder module later: `pnpm rm:module products` (deletes the folder, drops the exports-map entry, prints leftover references). To remove a composition project: `pnpm rm:project composition-billing-report`.
+To remove a folder module later: `pnpm rm:module products` (deletes the folder, drops the exports-map entry, prints leftover imports, permissions and table owners). To remove a composition project: `pnpm rm:project composition-billing-report`.
 
 Omit `--name` on the raw generator to be prompted interactively. Use `--directory=composition` when the module is a cross-cutting aggregate (default is `modules`).
 
@@ -45,7 +45,7 @@ libs/modules/src/products/
 └── prisma-products.repository.integration.spec.ts   # Testcontainers spec, colocated with the adapter
 ```
 
-The scaffold references the `products` Prisma delegate, so **add the Prisma model and migrate before the first typecheck** (`pnpm db:migrate --name add-products`). The integration spec is a real Testcontainers test of create / tenant-scoped find / keyset pagination — adapt its seed once the model's columns are final.
+The scaffold references the `products` Prisma delegate, so **add the Prisma model and generate the client before the first typecheck** (`pnpm db:generate`). The integration spec is a real Testcontainers test of create / tenant-scoped find / keyset pagination — adapt its seed once the model's columns are final.
 
 The import path `@nestjs-fastify-nx/modules/products` resolves through the group package's exports map — there is no `tsconfig` path alias and no per-context package. Typecheck, lint and test run on the **group project**: `pnpm nx run modules:typecheck`, `pnpm nx test modules` (the colocated unit specs) and `pnpm nx test modules -- integration` for the integration lane (`integration` is a vitest filename filter that matches only `*.integration.spec.ts`).
 
@@ -85,7 +85,7 @@ The generator does not scaffold the engine tier — promotion is a deliberate ma
 pnpm rm:module products
 ```
 
-Deletes `libs/modules/src/products/`, drops the `./products` exports-map entry, and greps `apps/` + `libs/` for leftover `@nestjs-fastify-nx/modules/products` references so nothing dangles. Finish with the affected gate.
+Deletes `libs/modules/src/products/`, drops the `./products` exports-map entry, and lists what remains: imports of `@nestjs-fastify-nx/modules/products` in `apps/` and `libs/`, the permissions of the module, and its table owners. Remove each one. Finish with the affected gate.
 
 ## Composition Variant
 
@@ -145,7 +145,7 @@ the integration lane).
 ## After Generating
 
 1. **Add Prisma model** to `prisma/schema.prisma` (the scaffold's port and adapter assume it)
-2. **Run migration**: `pnpm db:migrate --name add-products`. If the table is tenant-owned, enable row-level security in the same migration. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy.
+2. **Add the table to `init`**: run `pnpm db:migrate --create-only --name add-products`, then fold the SQL into `20260501000000_init`. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, enable row-level security in the same file. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy. Lint fails if a table with an `organizationId` column has no row-level security.
    - **Declare the table owner**: add the model to `TABLE_OWNERS` in `tools/generators/src/eslint-rules/table-ownership.map.mjs`. Lint fails until the model has an owner.
    - **Add a `version` column** if a command updates the row after it reads the row. Refer to "Concurrent writes" in `domain-module-anatomy.md`.
 3. **Adapt the record type**: adjust `products-repository.port.ts` and the adapter's `create`/`find` shapes to the real columns

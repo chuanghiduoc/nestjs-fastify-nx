@@ -1,12 +1,11 @@
-import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
-import { Linter, RuleTester } from 'eslint';
+import { Linter } from 'eslint';
 import tseslint from 'typescript-eslint';
-import { createTableOwnershipRule, rawSqlTables } from './prisma-table-ownership.mjs';
+import { fixtureFile, typedRuleTester } from './__fixtures__/typed-rule-tester.mjs';
+import { rawSqlTables } from './prisma-access.mjs';
+import { createTableOwnershipRule } from './prisma-table-ownership.mjs';
 import { loadPrismaSchema } from './prisma-schema.mjs';
 import { TABLE_OWNERS, type TableGrant } from './table-ownership.map.mjs';
 
-const FIXTURE_ROOT = fileURLToPath(new URL('./__fixtures__/table-ownership', import.meta.url));
 const MODULE_CLIENT = '../../../../generated/prisma/client';
 const APP_CLIENT = '../../../generated/prisma/client';
 
@@ -24,10 +23,6 @@ const MEMBERSHIP_GRANT: TableGrant = {
 
 function ruleWith(grants: readonly TableGrant[]) {
   return createTableOwnershipRule({ models: loadPrismaSchema(), owners: TABLE_OWNERS, grants });
-}
-
-function fixtureFile(relativePath: string): string {
-  return join(FIXTURE_ROOT, relativePath);
 }
 
 const USERS_FILE = fixtureFile('libs/modules/src/users/sample.ts');
@@ -57,22 +52,7 @@ export async function run(): Promise<unknown> {
 `;
 }
 
-const ruleTester = new RuleTester({
-  languageOptions: {
-    parser: tseslint.parser,
-    parserOptions: {
-      projectService: {
-        allowDefaultProject: [
-          'libs/modules/src/*/*.ts',
-          'libs/infra/src/*/*.ts',
-          'apps/*/src/*.ts',
-        ],
-        defaultProject: 'tsconfig.fixture.json',
-      },
-      tsconfigRootDir: FIXTURE_ROOT,
-    },
-  },
-});
+const ruleTester = typedRuleTester();
 
 ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
   valid: [
@@ -371,6 +351,18 @@ ruleTester.run(
     ],
   },
 );
+
+describe('prisma-table-ownership with a model that has no owner', () => {
+  it('stops lint and names the model', () => {
+    const owners = Object.fromEntries(
+      Object.entries(TABLE_OWNERS).filter(([model]) => model !== 'User'),
+    );
+
+    expect(() =>
+      createTableOwnershipRule({ models: loadPrismaSchema(), owners, grants: [] }),
+    ).toThrow(/without an owner in TABLE_OWNERS: User$/);
+  });
+});
 
 describe('prisma-table-ownership without type information', () => {
   it('fails loud instead of silently skipping the file', () => {

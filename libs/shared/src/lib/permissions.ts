@@ -67,8 +67,6 @@ export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(PERMISSIONS);
 
-export const API_KEY_SCOPES: readonly Permission[] = [PERMISSIONS.FEATURE_FLAG_READ];
-
 export function resourceTypeOf(permission: Permission): ResourceType {
   return permission.split(':')[0] as ResourceType;
 }
@@ -112,10 +110,6 @@ export function parsePermissionStatements(raw: string): ParsedPermissionStatemen
     }
   }
   return { granted, unknown };
-}
-
-export function serializePermissionStatements(permissions: readonly Permission[]): string {
-  return JSON.stringify(groupPermissionsByResource(permissions));
 }
 
 // System roles ship with the product and cannot be edited by a tenant; custom roles live in

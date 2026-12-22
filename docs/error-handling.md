@@ -152,7 +152,7 @@ if a code exists without a doc entry or the other way round.
 
 | Area             | Codes                                                                                                                                                                                     |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Users            | `user_not_found`, `user_already_exists`, `organization_context_required`                                                                                                                  |
+| Users            | `user_not_found`, `organization_context_required`                                                                                                                                         |
 | Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_in_use`, `organization_role_exceeds_grant`, `organization_owner_required` |
 | Teams            | `team_not_found`, `team_name_taken`                                                                                                                                                       |
 | Invitations      | `invitation_not_found`, `invitation_not_pending`, `invitation_single_team_only`                                                                                                           |

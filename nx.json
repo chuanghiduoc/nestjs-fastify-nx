@@ -38,7 +38,9 @@
       "{workspaceRoot}/vitest.shared.ts",
       "{workspaceRoot}/prisma/schema.prisma",
       "{workspaceRoot}/prisma.config.ts",
-      "{workspaceRoot}/prisma/migrations/**/*"
+      "{workspaceRoot}/prisma/migrations/**/*",
+      "{workspaceRoot}/docker/compose.yml",
+      "{workspaceRoot}/docker/postgres/provision-runtime-roles.sh"
     ],
     "e2eTest": [
       "default",
@@ -51,7 +53,9 @@
       "!{projectRoot}/vitest.config.*",
       "{workspaceRoot}/prisma/schema.prisma",
       "{workspaceRoot}/prisma.config.ts",
-      "{workspaceRoot}/prisma/migrations/**/*"
+      "{workspaceRoot}/prisma/migrations/**/*",
+      "{workspaceRoot}/docker/compose.yml",
+      "{workspaceRoot}/docker/postgres/provision-runtime-roles.sh"
     ]
   },
   "targetDefaults": {
@@ -77,6 +81,7 @@
         "{workspaceRoot}/eslint.config.mjs",
         "{workspaceRoot}/tsconfig.base.json",
         "{workspaceRoot}/prisma/schema.prisma",
+        "{workspaceRoot}/prisma/migrations/**/*",
         "{workspaceRoot}/tools/generators/src/eslint-rules/**/*",
         "{workspaceRoot}/.prettierrc"
       ],

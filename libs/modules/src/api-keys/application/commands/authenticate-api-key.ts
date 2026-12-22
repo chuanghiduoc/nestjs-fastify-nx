@@ -1,6 +1,7 @@
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { hashApiKey, type Permission } from '@nestjs-fastify-nx/shared';
+import type { Permission } from '@nestjs-fastify-nx/shared';
+import { hashApiKey } from '../../domain/api-key-secret';
 import {
   API_KEY_REPOSITORY,
   type ApiKeyRepositoryPort,

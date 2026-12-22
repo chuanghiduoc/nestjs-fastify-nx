@@ -4,9 +4,9 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { DOMAIN_EVENT_STREAMS } from '@nestjs-fastify-nx/shared';
 import { z } from 'zod';
 import { RecordAuditLogCommand } from '../commands/record-audit-log';
+import { AUDITED_EVENT_STREAMS } from './audited-event-streams';
 
 const configurationEventActorSchema = z.looseObject({
   userId: z.uuid().optional(),
@@ -18,7 +18,7 @@ export class AuditLogListener {
 
   // Audit records every users.* event, including ones whose payload this context does not model —
   // unknown keys pass through into metadata rather than being validated away.
-  @OnEvent(DOMAIN_EVENT_STREAMS.USERS, { async: true, promisify: true, suppressErrors: false })
+  @OnEvent(AUDITED_EVENT_STREAMS.USERS, { async: true, promisify: true, suppressErrors: false })
   async handleUserEvent(event: DomainEvent): Promise<void> {
     const { ip, userAgent, ...metadata } = event.payload;
 
@@ -40,7 +40,7 @@ export class AuditLogListener {
 
   // On this stream `aggregateId` is the organization and the payload names the affected member.
   // The database triggers that write these events do not know the actor, so userId stays null.
-  @OnEvent(DOMAIN_EVENT_STREAMS.ORGANIZATIONS, {
+  @OnEvent(AUDITED_EVENT_STREAMS.ORGANIZATIONS, {
     async: true,
     promisify: true,
     suppressErrors: false,
@@ -69,7 +69,7 @@ export class AuditLogListener {
     );
   }
 
-  @OnEvent(DOMAIN_EVENT_STREAMS.FEATURE_FLAGS, {
+  @OnEvent(AUDITED_EVENT_STREAMS.FEATURE_FLAGS, {
     async: true,
     promisify: true,
     suppressErrors: false,
@@ -78,7 +78,7 @@ export class AuditLogListener {
     await this.recordConfigurationEvent(event, 'feature_flag');
   }
 
-  @OnEvent(DOMAIN_EVENT_STREAMS.API_KEYS, {
+  @OnEvent(AUDITED_EVENT_STREAMS.API_KEYS, {
     async: true,
     promisify: true,
     suppressErrors: false,

@@ -11,7 +11,7 @@ import {
 // boundary allow-list — schema rollouts must stay decoupled from runtime business code.
 
 const log = (msg: string): void => {
-  console.log(`[migration] ${new Date().toISOString()} ${msg}`);
+  process.stdout.write(`[migration] ${new Date().toISOString()} ${msg}\n`);
 };
 
 const isScalar = (value: unknown): value is string | number =>
@@ -27,7 +27,7 @@ const describeError = (err: unknown): string => {
 };
 
 const fail = (msg: string, err: unknown): never => {
-  console.error(`[migration] ${new Date().toISOString()} ${msg}\n${describeError(err)}`);
+  process.stderr.write(`[migration] ${new Date().toISOString()} ${msg}\n${describeError(err)}\n`);
   process.exit(1);
 };
 
@@ -44,10 +44,7 @@ function run(command: string, label: string): void {
     if (stdout.length > 0) process.stdout.write(stdout);
   } catch (err) {
     const text = stderrText(err);
-    if (text) {
-      process.stderr.write(text);
-      throw new Error(`${(err as Error).message}\n${text}`, { cause: err });
-    }
+    if (text) process.stderr.write(text);
     throw err;
   }
 }

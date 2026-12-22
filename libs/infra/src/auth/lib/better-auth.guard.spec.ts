@@ -43,27 +43,11 @@ function makeCls(active = true): ClsService {
   } as unknown as ClsService;
 }
 
-function makePrisma(options?: { member?: boolean; teamMember?: boolean }): PrismaService {
-  const client = {
-    member: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue(
-          options?.member === false ? null : { organizationId: 'org-1', role: 'owner,auditor' },
-        ),
-    },
-    teamMember: {
-      findFirst: vi
-        .fn()
-        .mockResolvedValue(options?.teamMember === false ? null : { teamId: 'team-1' }),
-    },
-  };
-  return { writeTarget: () => client } as unknown as PrismaService;
-}
+const UNREAD_DATABASE = {} as PrismaService;
 
 describe('BetterAuthGuard', () => {
   it('throws UnauthorizedException when no session', async () => {
-    const guard = new BetterAuthGuard(makeAuth(null), makeReflector(), makeCls(), makePrisma());
+    const guard = new BetterAuthGuard(makeAuth(null), makeReflector(), makeCls(), UNREAD_DATABASE);
     await expect(guard.canActivate(makeContext())).rejects.toThrow(UnauthorizedException);
   });
 
@@ -77,7 +61,7 @@ describe('BetterAuthGuard', () => {
         makeAuth(session),
         makeReflector(),
         makeCls(),
-        makePrisma(),
+        UNREAD_DATABASE,
       );
 
       await expect(guard.canActivate(makeContext())).rejects.toThrow(ForbiddenException);
@@ -98,7 +82,12 @@ describe('BetterAuthGuard', () => {
       switchToHttp: () => ({ getRequest: () => request }),
     } as unknown as ExecutionContext;
 
-    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), makeCls(), makePrisma());
+    const guard = new BetterAuthGuard(
+      makeAuth(session),
+      makeReflector(),
+      makeCls(),
+      UNREAD_DATABASE,
+    );
     const result = await guard.canActivate(ctx);
     expect(result).toBe(true);
     expect(request['user']).toMatchObject({ userId: 'u1', email: 'a@b.com', role: 'USER' });
@@ -109,7 +98,7 @@ describe('BetterAuthGuard', () => {
       user: { id: 'u1', email: 'a@b.com', name: 'A', role: 'USER', status: 'ACTIVE' },
       session: { id: 's1', token: 'tok' },
     });
-    const guard = new BetterAuthGuard(auth, makeReflector(), makeCls(), makePrisma());
+    const guard = new BetterAuthGuard(auth, makeReflector(), makeCls(), UNREAD_DATABASE);
 
     await guard.canActivate(makeContext({ cookie: 'better-auth.session_token=tok' }));
 
@@ -124,7 +113,7 @@ describe('BetterAuthGuard', () => {
       session: { id: 's1', token: 'tok123' },
     };
     const cls = makeCls();
-    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), cls, makePrisma());
+    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), cls, UNREAD_DATABASE);
 
     await guard.canActivate(makeContext());
 
@@ -138,94 +127,11 @@ describe('BetterAuthGuard', () => {
       session: { id: 's1', token: 'tok123' },
     };
     const cls = makeCls(false);
-    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), cls, makePrisma());
+    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), cls, UNREAD_DATABASE);
 
     await guard.canActivate(makeContext());
 
     expect(cls.set).not.toHaveBeenCalled();
     expect(Sentry.setUser).toHaveBeenCalledWith({ id: 'u1' });
-  });
-
-  it('drops a stale organization and team scope after membership removal', async () => {
-    const session = {
-      user: { id: 'u1', email: 'a@b.com', name: 'Alice', role: 'USER', status: 'ACTIVE' },
-      session: {
-        id: 's1',
-        token: 'tok123',
-        activeOrganizationId: 'org-1',
-        activeTeamId: 'team-1',
-      },
-    };
-    const request: Record<string, unknown> = { headers: {}, user: undefined };
-    const context = {
-      getHandler: () => undefined,
-      getClass: () => undefined,
-      getType: () => 'http',
-      switchToHttp: () => ({ getRequest: () => request }),
-    } as unknown as ExecutionContext;
-    const cls = makeCls();
-    const guard = new BetterAuthGuard(
-      makeAuth(session),
-      makeReflector(),
-      cls,
-      makePrisma({ member: false }),
-    );
-
-    await guard.canActivate(context);
-
-    expect(request['user']).not.toHaveProperty('organizationId');
-    expect(request['user']).not.toHaveProperty('teamId');
-    expect(cls.set).not.toHaveBeenCalledWith('organizationId', expect.anything());
-  });
-
-  it('keeps only a team scope that belongs to the active organization and user', async () => {
-    const session = {
-      user: { id: 'u1', email: 'a@b.com', name: 'Alice', role: 'USER', status: 'ACTIVE' },
-      session: {
-        id: 's1',
-        token: 'tok123',
-        activeOrganizationId: 'org-1',
-        activeTeamId: 'team-1',
-      },
-    };
-    const request: Record<string, unknown> = { headers: {}, user: undefined };
-    const context = {
-      getHandler: () => undefined,
-      getClass: () => undefined,
-      getType: () => 'http',
-      switchToHttp: () => ({ getRequest: () => request }),
-    } as unknown as ExecutionContext;
-    const guard = new BetterAuthGuard(
-      makeAuth(session),
-      makeReflector(),
-      makeCls(),
-      makePrisma({ teamMember: false }),
-    );
-
-    await guard.canActivate(context);
-
-    expect(request['user']).toMatchObject({ organizationId: 'org-1' });
-    expect(request['user']).not.toHaveProperty('teamId');
-  });
-
-  it('hands the member role it read to the rest of the request', async () => {
-    const session = {
-      user: { id: 'u1', email: 'a@b.com', name: 'Alice', role: 'USER', status: 'ACTIVE' },
-      session: { id: 's1', token: 'tok123', activeOrganizationId: 'org-1' },
-    };
-    const request: Record<string, unknown> = { headers: {}, user: undefined };
-    const context = {
-      getHandler: () => undefined,
-      getClass: () => undefined,
-      getType: () => 'http',
-      switchToHttp: () => ({ getRequest: () => request }),
-    } as unknown as ExecutionContext;
-    const cls = makeCls();
-    const guard = new BetterAuthGuard(makeAuth(session), makeReflector(), cls, makePrisma());
-
-    await guard.canActivate(context);
-
-    expect(cls.set).toHaveBeenCalledWith('organizationId', 'org-1');
-    expect(cls.set).toHaveBeenCalledWith('memberRole', 'owner,auditor');
   });
 });

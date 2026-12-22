@@ -13,8 +13,7 @@
     "magic_bytes_unknown": "Object at \"{key}\" has no recognized binary signature"
   },
   "users": {
-    "not_found": "User not found",
-    "already_exists": "A record with this value already exists"
+    "not_found": "User not found"
   },
   "auth": {
     "session_missing": "Session not found or expired",

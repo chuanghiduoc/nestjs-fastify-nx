@@ -26,17 +26,23 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ClsService } from 'nestjs-cls';
-import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
+import {
+  REQUEST_CONTEXT_KEYS,
+  type RequestContextStore,
+  type PresignedUpload,
+} from '@nestjs-fastify-nx/core';
 import {
   ApiCommonErrors,
   ApiUnpaginatedListResponse,
+  IDEMPOTENT_REPLAY,
+  IdempotentReplay,
   ListResponseDto,
   toUnpaginatedListResponse,
 } from '@nestjs-fastify-nx/contracts';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
-import type { PresignedUpload, StoredFile } from '@nestjs-fastify-nx/infra/storage';
 import {
+  AnySignedInCaller,
   CurrentUser,
   requireOrganizationId,
   type AuthenticatedSession,
@@ -55,6 +61,7 @@ import {
 } from '../multipart/prepare-multipart-upload';
 import { UploadFilesCommand } from '../../application/commands/upload-files';
 import { GetUploadQuery } from '../../application/queries/get-upload';
+import type { StoredFileResult } from '../../application/dto/stored-file-result';
 
 const PRESIGN_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 const CONFIRM_LIMIT = { default: { limit: 30, ttl: 60_000 } };
@@ -101,7 +108,7 @@ export class UploadController {
     @CurrentUser() user: AuthenticatedSession,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<StoredFile> {
+  ): Promise<StoredFileResult> {
     const file = await prepareMultipartUpload(request, reply);
     const [result] = await this.commandBus.execute(this.buildUploadFilesCommand(user, [file]));
     return result;
@@ -128,25 +135,27 @@ export class UploadController {
     @CurrentUser() user: AuthenticatedSession,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<ListResponseDto<StoredFile>> {
+  ): Promise<ListResponseDto<StoredFileResult>> {
     const files = await prepareMultipartUploads(request, reply);
     const data = await this.commandBus.execute(this.buildUploadFilesCommand(user, files));
     return toUnpaginatedListResponse('/api/v1/upload/batch', data);
   }
 
   @Get(':id')
+  @AnySignedInCaller()
   @ApiOkResponse({ type: StoredFileDto })
   @ApiCommonErrors({ notFound: true })
   @ApiOperation({ summary: 'Read upload status and a download URL when ready.' })
   getUpload(
     @CurrentUser() user: AuthenticatedSession,
     @Param('id', new ParseUUIDPipe({ version: '7' })) id: string,
-  ): Promise<StoredFile> {
+  ): Promise<StoredFileResult> {
     return this.queryBus.execute(new GetUploadQuery(requireOrganizationId(user), user.userId, id));
   }
 
   @Post('presign')
   @RequirePermission(PERMISSIONS.FILE_CREATE)
+  @IdempotentReplay(IDEMPOTENT_REPLAY.DISABLED)
   @Throttle(PRESIGN_LIMIT)
   @ApiOperation({
     summary: 'Issue a presigned POST policy for a direct browser→S3 upload.',
@@ -182,7 +191,7 @@ export class UploadController {
   confirm(
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: ConfirmUploadDto,
-  ): Promise<StoredFile> {
+  ): Promise<StoredFileResult> {
     // BullMQ processing runs outside the request's CLS context, so the id travels on the command.
     const correlationId = this.cls.get(REQUEST_CONTEXT_KEYS.correlationId);
     return this.commandBus.execute(
@@ -194,6 +203,7 @@ export class UploadController {
   // permissions without a resource. Gating at the route would 403 an owner of the file before the
   // handler could apply that grant, so the check lives in DeleteUploadHandler where the file is loaded.
   @Delete(':id')
+  @AnySignedInCaller()
   @Throttle(DELETE_LIMIT)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({

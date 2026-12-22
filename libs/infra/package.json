@@ -33,6 +33,10 @@
       "types": "./src/i18n/index.ts",
       "default": "./src/i18n/index.ts"
     },
+    "./mail": {
+      "types": "./src/mail/index.ts",
+      "default": "./src/mail/index.ts"
+    },
     "./messaging": {
       "types": "./src/messaging/index.ts",
       "default": "./src/messaging/index.ts"

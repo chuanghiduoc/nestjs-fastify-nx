@@ -1,17 +1,21 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
-import { STORED_FILE_STATUS, type StoredFileStatus } from '@nestjs-fastify-nx/shared';
+import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/core';
 import {
   STORED_FILE_MAINTENANCE_REPOSITORY,
   type FileVisibility,
   type ReclaimableFile,
   type StoredFileMaintenanceRepositoryPort,
 } from '../domain/ports/stored-file-maintenance-repository.port';
+import { STORED_FILE_STATUS, type StoredFileStatus } from '../domain/stored-file-status';
 
 export interface ReclaimScan {
   readonly label: string;
   readonly visibility: FileVisibility;
   readonly findFiles: () => Promise<ReclaimableFile[]>;
+}
+
+export interface ReclaimedPage {
+  readonly scanned: number;
 }
 
 function isUnverified(status: StoredFileStatus): boolean {
@@ -28,13 +32,13 @@ export class StoredFileReclaimerService {
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
   ) {}
 
-  async reclaim({ label, visibility, findFiles }: ReclaimScan): Promise<void> {
+  async reclaim({ label, visibility, findFiles }: ReclaimScan): Promise<ReclaimedPage> {
     let candidates: ReclaimableFile[];
     try {
       candidates = await findFiles();
     } catch (err) {
       this.logger.error({ err, scan: label }, 'Stored-file cleanup scan failed');
-      return;
+      return { scanned: 0 };
     }
 
     let deleted = 0;
@@ -50,6 +54,7 @@ export class StoredFileReclaimerService {
     }
 
     if (deleted > 0) this.logger.log(`Deleted ${deleted} ${label} stored file(s)`);
+    return { scanned: candidates.length };
   }
 
   private async reclaimFile(file: ReclaimableFile, visibility: FileVisibility): Promise<boolean> {

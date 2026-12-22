@@ -5,13 +5,11 @@ import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
 import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
-import { ApiKeyIssuerService } from '../../application/api-key-issuer.service';
 import {
   CreateApiKeyCommand,
   CreateApiKeyHandler,
 } from '../../application/commands/create-api-key';
 import { ApiKey, type ApiKeyProps } from '../../domain/entities/api-key.entity';
-import { PrismaOrganizationMembershipRepository } from '../../../organizations/infrastructure/repositories/prisma-organization-membership.repository';
 import { PrismaApiKeyRepository } from './prisma-api-key.repository';
 
 const ORG_A = '019dd1a5-9235-70db-8d57-540700000001';
@@ -72,6 +70,13 @@ describe('PrismaApiKeyRepository (integration)', () => {
         { id: ORG_B, name: 'Other Keys', slug: 'other-keys' },
       ],
     });
+    await prisma.db.member.createMany({
+      data: [ORG_A, ORG_B].map((organizationId) => ({
+        organizationId,
+        userId: USER_ID,
+        role: SYSTEM_ROLES.OWNER,
+      })),
+    });
   });
 
   it('persists only the digest of an issued key', async () => {
@@ -98,12 +103,9 @@ describe('PrismaApiKeyRepository (integration)', () => {
     function issueWith(publish: () => Promise<void>): Promise<unknown> {
       const handler = new CreateApiKeyHandler(
         repository,
-        new ApiKeyIssuerService(
-          {
-            permissionsFor: () => Promise.resolve([PERMISSIONS.FEATURE_FLAG_READ]),
-          } as unknown as AuthorizationPort,
-          new PrismaOrganizationMembershipRepository(prisma),
-        ),
+        {
+          permissionsFor: () => Promise.resolve([PERMISSIONS.FEATURE_FLAG_READ]),
+        } as unknown as AuthorizationPort,
         prisma,
         { publish } as unknown as EventPublisherPort,
       );
@@ -120,12 +122,6 @@ describe('PrismaApiKeyRepository (integration)', () => {
     async function leave(): Promise<void> {
       await prisma.db.member.deleteMany({ where: { userId: USER_ID } });
     }
-
-    beforeEach(async () => {
-      await prisma.db.member.create({
-        data: { organizationId: ORG_A, userId: USER_ID, role: SYSTEM_ROLES.OWNER },
-      });
-    });
 
     it('leaves no live key when the last member goes before the key is committed', async () => {
       let departure: Promise<void> = Promise.resolve();
@@ -148,6 +144,45 @@ describe('PrismaApiKeyRepository (integration)', () => {
       });
       expect(await prisma.db.apiKey.count()).toBe(0);
     });
+
+    it('refuses an issuer whose account is deleted at the same time', async () => {
+      let refusal: Promise<unknown> = Promise.resolve();
+
+      await prisma.db.$transaction(async (deletion) => {
+        await deletion.user.delete({ where: { id: USER_ID } });
+        refusal = issueWith(() => Promise.resolve()).catch((error: unknown) => error);
+        await Promise.race([refusal, sleep(BLOCKED_STATEMENT_MS)]);
+      });
+
+      expect(await refusal).toMatchObject({ kind: 'forbidden' });
+      expect(await prisma.db.apiKey.count()).toBe(0);
+    });
+
+    it('refuses an issuer whose organization is deleted at the same time', async () => {
+      let refusal: Promise<unknown> = Promise.resolve();
+
+      await prisma.db.$transaction(async (deletion) => {
+        await deletion.organization.delete({ where: { id: ORG_A } });
+        refusal = issueWith(() => Promise.resolve()).catch((error: unknown) => error);
+        await Promise.race([refusal, sleep(BLOCKED_STATEMENT_MS)]);
+      });
+
+      expect(await refusal).toMatchObject({ kind: 'forbidden' });
+    });
+  });
+
+  it('refuses a key without an issuer', async () => {
+    const key = apiKey('019dd1a5-9235-70db-8d57-540700000071', { createdById: null });
+
+    await expect(repository.create(key)).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+
+  it('refuses an issuer who is a member of another organization only', async () => {
+    await prisma.db.member.deleteMany({ where: { organizationId: ORG_A } });
+
+    await expect(
+      repository.create(apiKey('019dd1a5-9235-70db-8d57-540700000081')),
+    ).rejects.toMatchObject({ kind: 'forbidden' });
   });
 
   it('hides revoked keys unless includeRevoked is true', async () => {

@@ -8,18 +8,7 @@ export class MockUserRepository implements UserRepositoryPort {
     return Promise.resolve(this.store.get(id) ?? null);
   }
 
-  findByEmail(email: string): Promise<User | null> {
-    return Promise.resolve(
-      [...this.store.values()].find((u) => u.email.toString() === email) ?? null,
-    );
-  }
-
-  save(user: User): Promise<void> {
+  add(user: User): void {
     this.store.set(user.id, user);
-    return Promise.resolve();
-  }
-
-  clear(): void {
-    this.store.clear();
   }
 }

@@ -23,6 +23,8 @@ import {
 import {
   ApiCommonErrors,
   ApiPaginatedResponse,
+  IDEMPOTENT_REPLAY,
+  IdempotentReplay,
   ListResponseDto,
   toCursorListResponse,
 } from '@nestjs-fastify-nx/contracts';
@@ -86,6 +88,7 @@ export class ApiKeysController {
 
   @Post()
   @RequirePermission(PERMISSIONS.API_KEY_CREATE)
+  @IdempotentReplay(IDEMPOTENT_REPLAY.WITHHELD)
   @Throttle(CREATE_LIMIT)
   @ApiOperation({
     summary: 'Issue an API key for machine-to-machine access',

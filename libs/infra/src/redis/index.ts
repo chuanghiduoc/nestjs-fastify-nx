@@ -5,6 +5,8 @@ export {
 } from './lib/redis-queue.module';
 export { QUEUE_COMMAND_OPTIONS, QUEUE_PRODUCER_OPTIONS } from './lib/queue-connection';
 export { DeadLetterModule, dlqNameFor } from './lib/dead-letter.module';
+export { DeadLetterMonitorModule } from './lib/dead-letter-monitor.module';
+export { DeadLetterMonitorService } from './lib/dead-letter-monitor.service';
 export {
   createDeadLetterRouterClass,
   dlqJobIdFor,

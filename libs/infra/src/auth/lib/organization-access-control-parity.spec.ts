@@ -4,7 +4,7 @@ import {
   SYSTEM_ROLES,
   SYSTEM_ROLE_PERMISSIONS,
   parsePermissionStatements,
-  serializePermissionStatements,
+  groupPermissionsByResource,
   type SystemRole,
 } from '@nestjs-fastify-nx/shared';
 import { organizationRoles } from './organization-access-control';
@@ -67,7 +67,7 @@ describe('custom role wire format round-trip', () => {
     const permissions = [...ALL_PERMISSIONS];
 
     const { granted, unknown } = parsePermissionStatements(
-      serializePermissionStatements(permissions),
+      JSON.stringify(groupPermissionsByResource(permissions)),
     );
 
     expect(unknown).toEqual([]);

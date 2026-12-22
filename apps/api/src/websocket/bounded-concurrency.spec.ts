@@ -51,7 +51,7 @@ describe('jitterDelay', () => {
     vi.useFakeTimers();
     try {
       const spy = vi.fn();
-      jitterDelay(1000).then(spy);
+      void jitterDelay(1000).then(spy);
 
       await vi.advanceTimersByTimeAsync(1000);
 
@@ -72,7 +72,7 @@ describe('jitterDelay', () => {
     try {
       const controller = new AbortController();
       const spy = vi.fn();
-      jitterDelay(60_000, controller.signal).then(spy);
+      void jitterDelay(60_000, controller.signal).then(spy);
 
       controller.abort();
       await Promise.resolve();

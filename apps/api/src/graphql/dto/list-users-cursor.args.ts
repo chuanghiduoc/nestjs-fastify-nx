@@ -19,6 +19,7 @@ export class ListUsersCursorArgs {
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   role?: string;
 
   @Field(() => UserStatus, { nullable: true })

@@ -1,10 +1,12 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'socket.io';
+import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
 import proxyaddr from 'proxy-addr';
 import type { BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
 import { USER_STATUS } from '@nestjs-fastify-nx/shared';
 import type Redis from 'ioredis';
+import { clientNetworkKey } from '../common/auth-http/client-network';
 import { extractBearerToken } from '../common/http/bearer-token';
 
 const WS_CONN_KEY_PREFIX = 'ws:conn:';
@@ -41,6 +43,8 @@ export interface WsSocketData {
   user?: { userId: string; email: string; role: string };
   connectionLease?: WsConnectionLease;
   messageBudget?: WsMessageBudget;
+  sessionReadAt?: number;
+  failedSessionReads?: number;
 }
 
 export interface WsMessageRateLimitOptions {
@@ -102,6 +106,13 @@ export interface WsAuthOptions {
 
 class WsPublicError extends Error {}
 
+const FIRST_SERVER_ERROR_STATUS = 500;
+
+export function isSessionRefusal(error: unknown): boolean {
+  if (error instanceof WsPublicError) return true;
+  return isAPIError(error) && error.statusCode < FIRST_SERVER_ERROR_STATUS;
+}
+
 export async function revalidateWsSession(auth: BetterAuthInstance, socket: Socket): Promise<void> {
   const cookieHeader = socket.handshake.headers['cookie'];
   const bearerToken =
@@ -143,11 +154,11 @@ export async function revalidateWsSession(auth: BetterAuthInstance, socket: Sock
     throw new WsPublicError('UNAUTHORIZED: Account not active');
   }
 
-  wsData(socket).user = {
-    userId: user.id,
-    email: user.email,
-    role: user.role,
-  };
+  Object.assign(wsData(socket), {
+    user: { userId: user.id, email: user.email, role: user.role },
+    sessionReadAt: Date.now(),
+    failedSessionReads: 0,
+  } satisfies WsSocketData);
 }
 
 export async function renewWsConnectionLease(redis: Redis, socket: Socket): Promise<void> {
@@ -179,7 +190,7 @@ async function holdConnectionLease(
   ip: string,
   maxConcurrentPerIp: number,
 ): Promise<boolean> {
-  const key = `${WS_CONN_KEY_PREFIX}${ip}`;
+  const key = `${WS_CONN_KEY_PREFIX}${clientNetworkKey(ip)}`;
   try {
     const count = Number(
       await redis.eval(

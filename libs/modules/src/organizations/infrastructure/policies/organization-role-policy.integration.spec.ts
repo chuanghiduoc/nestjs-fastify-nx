@@ -11,7 +11,7 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import {
   PERMISSIONS,
   SYSTEM_ROLES,
-  serializePermissionStatements,
+  groupPermissionsByResource,
   type Permission,
 } from '@nestjs-fastify-nx/shared';
 import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
@@ -49,7 +49,11 @@ describe('Better Auth organization role policy (integration)', () => {
 
   async function defineRole(role: string, permissions: readonly Permission[]): Promise<void> {
     await admin.db.organizationRole.create({
-      data: { organizationId, role, permission: serializePermissionStatements(permissions) },
+      data: {
+        organizationId,
+        role,
+        permission: JSON.stringify(groupPermissionsByResource(permissions)),
+      },
     });
   }
 

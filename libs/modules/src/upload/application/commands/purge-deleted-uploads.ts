@@ -1,6 +1,6 @@
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/infra/storage';
+import { STORAGE_PORT, type StoragePort } from '@nestjs-fastify-nx/core';
 import {
   SCAN_START,
   STORED_FILE_MAINTENANCE_REPOSITORY,

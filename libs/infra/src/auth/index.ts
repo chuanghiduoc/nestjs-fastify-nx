@@ -21,6 +21,7 @@ export { BetterAuthGuard } from './lib/better-auth.guard';
 export { RolesGuard } from './lib/roles.guard';
 export { Roles } from './lib/roles.decorator';
 export { Public, IS_PUBLIC_KEY } from './lib/public.decorator';
+export { AnySignedInCaller, ANY_SIGNED_IN_CALLER_KEY } from './lib/any-signed-in-caller.decorator';
 export { CurrentUser } from './lib/current-user.decorator';
 export { requireOrganizationId } from './lib/require-organization';
 export { sessionCookieName } from './lib/session-cookie';

@@ -73,8 +73,26 @@ describe('PrismaMemberRepository (integration)', () => {
         status: USER_STATUS.ACTIVE,
         createdAt: expect.any(Date),
         updatedAt: expect.any(Date),
+        membership: { id: expect.any(String), createdAt: expect.any(Date) },
       },
     ]);
+  });
+
+  it('returns the newest membership first, whatever the age of the account', async () => {
+    const oldAccount = await createUser('old-account@test.com');
+    const newAccount = await join('new-account@test.com');
+    await prisma.db.member.create({
+      data: { organizationId: ORG_ID, userId: oldAccount, role: SYSTEM_ROLES.MEMBER },
+    });
+
+    const first = await repository.findAllCursor({ organizationId: ORG_ID, limit: 1 });
+    const second = await repository.findAllCursor({
+      organizationId: ORG_ID,
+      limit: 1,
+      startingAfter: first.items[0].membership,
+    });
+
+    expect([...first.items, ...second.items].map(({ id }) => id)).toEqual([oldAccount, newAccount]);
   });
 
   it('paginates 30 members into 3 pages of 10 with no overlaps', async () => {
@@ -91,8 +109,7 @@ describe('PrismaMemberRepository (integration)', () => {
       expect(page.items).toHaveLength(10);
       expect(page.hasMore).toBe(hasMore);
       page.items.forEach(({ id }) => seenIds.add(id));
-      const last = page.items[page.items.length - 1];
-      startingAfter = { createdAt: last.createdAt, id: last.id };
+      startingAfter = page.items[page.items.length - 1].membership;
     }
 
     expect(seenIds.size).toBe(30);
@@ -187,10 +204,9 @@ describe('PrismaMemberRepository (integration)', () => {
     const filter = { organizationId: ORG_ID, limit: 2, role: SYSTEM_ROLES.ADMIN };
 
     const first = await repository.findAllCursor(filter);
-    const last = first.items[first.items.length - 1];
     const second = await repository.findAllCursor({
       ...filter,
-      startingAfter: { createdAt: last.createdAt, id: last.id },
+      startingAfter: first.items[first.items.length - 1].membership,
     });
 
     expect(first.items).toHaveLength(2);

@@ -8,7 +8,7 @@ describe('UserDirectory', () => {
   it('returns only the name and the email of a user', async () => {
     const users = new MockUserRepository();
     const user = UserFactory.create({ name: 'Ada', email: 'ada@test.com' });
-    await users.save(user);
+    users.add(user);
 
     await expect(new UserDirectory(users).getIdentity(user.id)).resolves.toEqual({
       name: 'Ada',

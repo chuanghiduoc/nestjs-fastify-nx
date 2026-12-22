@@ -4,11 +4,15 @@ import tseslint from 'typescript-eslint';
 import { defineConfig } from 'eslint/config';
 import { architectureRules } from './tools/generators/src/eslint-rules/architecture-rules.mjs';
 import noCrossContextImports from './tools/generators/src/eslint-rules/no-cross-context-imports.mjs';
+import outboxPublishInTransaction from './tools/generators/src/eslint-rules/outbox-publish-in-transaction.mjs';
+import prismaClientAccess from './tools/generators/src/eslint-rules/prisma-client-access.mjs';
 import prismaTableOwnership from './tools/generators/src/eslint-rules/prisma-table-ownership.mjs';
 
 const libsGroupsPlugin = {
   rules: {
     'no-cross-context-imports': noCrossContextImports,
+    'outbox-publish-in-transaction': outboxPublishInTransaction,
+    'prisma-client-access': prismaClientAccess,
     'prisma-table-ownership': prismaTableOwnership,
   },
 };
@@ -242,6 +246,7 @@ export default defineConfig(
     rules: {
       // Core hygiene applies to tests too, but not the type-aware preset — mocks legitimately
       // lean on `any`/non-null assertions that would otherwise drown tests in noise.
+      '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
@@ -306,6 +311,8 @@ export default defineConfig(
       'libs-groups': libsGroupsPlugin,
     },
     rules: {
+      'libs-groups/outbox-publish-in-transaction': 'error',
+      'libs-groups/prisma-client-access': 'error',
       'libs-groups/prisma-table-ownership': 'error',
     },
   },

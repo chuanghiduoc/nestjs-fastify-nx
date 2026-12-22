@@ -48,18 +48,34 @@ Smoke boot uses project-specific image tags and checks for both labelled resourc
 
 ## Database Migrations
 
-`20260501000000_init` is the frozen baseline. It creates the full schema, including the custom
-SQL for row-level security, partitions and triggers. Every later schema change is a new migration:
+The boilerplate keeps one migration, `20260501000000_init`. It creates the full schema, including the
+custom SQL for row-level security, partitions and triggers. One file shows the full schema, and the
+boilerplate has no database with data to keep. `pnpm check:workspace` refuses a second migration.
+
+To change the schema:
 
 1. Change `prisma/schema.prisma`.
-2. Run `pnpm db:migrate --name <slug>`. Prisma creates `prisma/migrations/<timestamp>_<slug>/`.
-3. Add any custom SQL (RLS policies, triggers, grants) to that new `migration.sql`.
-4. Commit the new folder together with the schema change.
+2. Run `pnpm db:migrate --create-only --name <slug>`. Prisma writes the SQL to a new folder and does
+   not apply it.
+3. Move the SQL into `20260501000000_init/migration.sql`. Write the final state: change the
+   `CREATE TABLE` statement, and do not add an `ALTER TABLE`.
+4. Add any custom SQL (RLS policies, triggers) to the same file.
+5. Delete the new folder.
+6. Run `pnpm prisma migrate reset`. It deletes all data of your local database and applies `init` again.
 
-Do not edit a migration that a database has applied, and do not fold changes into
-`20260501000000_init`. Prisma stores a checksum for each applied migration, so a changed file
-causes drift on every database that applied the old version. If a migration is wrong, write a new
-migration that corrects it.
+**A database that already recorded `init` does not get the change.** `prisma migrate deploy` prints
+"No pending migrations to apply" and exits with code 0, although the file is different. Reset the
+database, or run the new statements by hand. Refer to
+[Checksum drift on an applied migration](./runbook.md#5a-checksum-drift-on-an-applied-migration).
+
+### Before your project goes to production
+
+Stop the fold before the first deploy to a database with data to keep:
+
+1. Remove the `extraMigrations` check from `tools/generators/src/workspace-checks/check.mjs`.
+2. Write each later schema change as a new migration: `pnpm db:migrate --name <slug>`.
+3. Do not edit a migration that a database has applied. If a migration is wrong, write a new migration
+   that corrects it.
 
 Make each migration additive where possible. To change a column on a live table, expand first,
 backfill the data, and then contract in a later release. Do not reset a database that holds data,

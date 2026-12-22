@@ -37,7 +37,7 @@ export class AdminUsersController {
   @ApiOperation({
     summary: 'List members of the active organization',
     description:
-      "Returns a Stripe-style cursor-paginated list envelope of the users who belong to the caller's active organization. Pass `startingAfter` from the previous response to fetch the next page. Filterable by `role`, `status`, and `search` (case-insensitive across `email` and `name`). Requires the `member:read` permission.",
+      "Returns a Stripe-style cursor-paginated list envelope of the users who belong to the caller's active organization. The newest membership is first. Pass `startingAfter` from the previous response to fetch the next page. Filterable by `role`, `status`, and `search` (case-insensitive across `email` and `name`). Requires the `member:read` permission.",
   })
   @ApiCommonErrors({ auth: true, forbidden: true, validation: true })
   @ApiPaginatedResponse(UserListItemResponseDto, {
