@@ -303,7 +303,6 @@ CREATE INDEX "verifications_identifier_createdAt_idx" ON "verifications"("identi
 CREATE INDEX "verifications_expiresAt_idx" ON "verifications"("expiresAt");
 
 CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
-CREATE INDEX "organizations_createdAt_id_desc_idx" ON "organizations"("createdAt" DESC, "id" DESC);
 
 CREATE UNIQUE INDEX "members_organizationId_userId_key" ON "members"("organizationId", "userId");
 CREATE INDEX "members_userId_idx" ON "members"("userId");
@@ -327,12 +326,9 @@ CREATE UNIQUE INDEX "organization_roles_organizationId_role_key" ON "organizatio
 
 CREATE INDEX "outbox_events_pending_idx" ON "outbox_events"("createdAt", "id") WHERE ("processedAt" IS NULL);
 CREATE INDEX "outbox_events_processed_idx" ON "outbox_events"("createdAt") WHERE ("processedAt" IS NOT NULL);
--- Ops debugging path — "show me all undelivered users.registered events".
-CREATE INDEX "outbox_events_eventType_processedAt_idx" ON "outbox_events"("eventType", "processedAt");
 
 CREATE INDEX "audit_logs_userId_createdAt_idx" ON "audit_logs"("userId", "createdAt");
 CREATE INDEX "audit_logs_action_createdAt_idx" ON "audit_logs"("action", "createdAt");
-CREATE INDEX "audit_logs_createdAt_idx" ON "audit_logs"("createdAt");
 -- Compliance query path — "every admin action on resource X in window Y".
 CREATE INDEX "audit_logs_resource_createdAt_idx" ON "audit_logs"("resource", "createdAt");
 CREATE INDEX "audit_logs_organizationId_createdAt_id_idx" ON "audit_logs"("organizationId", "createdAt" DESC, "id" DESC);
@@ -344,7 +340,6 @@ CREATE INDEX "stored_files_org_createdAt_id_desc_idx" ON "stored_files"("organiz
 CREATE INDEX "stored_files_deleted_idx" ON "stored_files"("deletedAt", "id") WHERE ("deletedAt" IS NOT NULL);
 
 CREATE UNIQUE INDEX "api_keys_keyHash_key" ON "api_keys"("keyHash");
-CREATE INDEX "api_keys_organizationId_revokedAt_idx" ON "api_keys"("organizationId", "revokedAt");
 CREATE INDEX "api_keys_org_createdAt_id_desc_idx" ON "api_keys"("organizationId", "createdAt" DESC, "id" DESC);
 CREATE INDEX "api_keys_createdById_idx" ON "api_keys"("createdById");
 
@@ -696,23 +691,6 @@ EXCEPTION
   WHEN SQLSTATE '55000' THEN
     RAISE NOTICE 'pg_stat_statements not yet active (SQLSTATE: %) — extension registered but stats unavailable until Postgres restarts with shared_preload_libraries=pg_stat_statements configured.', SQLSTATE;
 END $$;
-
--- ─────────────────────────────────────────────────────────────────────────────
--- Cursor pagination composite index on users
---
--- Repository query:
---   ORDER BY "createdAt" DESC, "id" DESC
---   WHERE ("createdAt", "id") < ($cursorCreatedAt, $cursorId)  -- row-comparison form
---
--- The composite index below makes the seek O(log N) and
--- lets Postgres satisfy the ORDER BY directly from the index without a
--- separate sort step.
---
--- DESC matches the handler's ordering so reverse index scans aren't needed.
--- Idempotent via IF NOT EXISTS so re-runs / branch overlaps are safe.
--- ─────────────────────────────────────────────────────────────────────────────
-CREATE INDEX IF NOT EXISTS "users_createdAt_id_desc_idx"
-  ON "users" ("createdAt" DESC, "id" DESC);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Member role integrity
