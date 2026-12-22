@@ -1109,9 +1109,9 @@ export type AuditLogsListParams = {
   limit?: number;
   /** Opaque cursor for the next page — pass the previous response's `lastCursor` value verbatim. The encoded format is `base64url(sortField.toISOString():id)` and clients MUST NOT construct it manually. */
   startingAfter?: string;
-  /** Exact domain event name to filter by, e.g. `users.registered`. */
+  /** Exact domain event name to filter by, e.g. `organizations.member_added`. */
   action?: string;
-  /** Exact resource label to filter by, e.g. `user` or `organization`. */
+  /** Exact resource label to filter by, e.g. `organization` or `api_key`. */
   resource?: string;
   /** Restrict to entries recorded for a single acting user (UUID v7). */
   userId?: string;

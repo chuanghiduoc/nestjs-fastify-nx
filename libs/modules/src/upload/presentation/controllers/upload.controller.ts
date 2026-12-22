@@ -26,11 +26,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ClsService } from 'nestjs-cls';
-import {
-  REQUEST_CONTEXT_KEYS,
-  type RequestContextStore,
-  type PresignedUpload,
-} from '@nestjs-fastify-nx/core';
+import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
 import {
   ApiCommonErrors,
   ApiUnpaginatedListResponse,
@@ -61,7 +57,6 @@ import {
 } from '../multipart/prepare-multipart-upload';
 import { UploadFilesCommand } from '../../application/commands/upload-files';
 import { GetUploadQuery } from '../../application/queries/get-upload';
-import type { StoredFileResult } from '../../application/dto/stored-file-result';
 
 const PRESIGN_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 const CONFIRM_LIMIT = { default: { limit: 30, ttl: 60_000 } };
@@ -108,7 +103,7 @@ export class UploadController {
     @CurrentUser() user: AuthenticatedSession,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<StoredFileResult> {
+  ): Promise<StoredFileDto> {
     const file = await prepareMultipartUpload(request, reply);
     const [result] = await this.commandBus.execute(this.buildUploadFilesCommand(user, [file]));
     return result;
@@ -135,7 +130,7 @@ export class UploadController {
     @CurrentUser() user: AuthenticatedSession,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<ListResponseDto<StoredFileResult>> {
+  ): Promise<ListResponseDto<StoredFileDto>> {
     const files = await prepareMultipartUploads(request, reply);
     const data = await this.commandBus.execute(this.buildUploadFilesCommand(user, files));
     return toUnpaginatedListResponse('/api/v1/upload/batch', data);
@@ -149,7 +144,7 @@ export class UploadController {
   getUpload(
     @CurrentUser() user: AuthenticatedSession,
     @Param('id', new ParseUUIDPipe({ version: '7' })) id: string,
-  ): Promise<StoredFileResult> {
+  ): Promise<StoredFileDto> {
     return this.queryBus.execute(new GetUploadQuery(requireOrganizationId(user), user.userId, id));
   }
 
@@ -168,7 +163,7 @@ export class UploadController {
   presign(
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: PresignUploadDto,
-  ): Promise<PresignedUpload> {
+  ): Promise<PresignedUploadDto> {
     return this.commandBus.execute(
       new PresignUploadCommand(requireOrganizationId(user), user.userId, dto.contentType),
     );
@@ -176,6 +171,7 @@ export class UploadController {
 
   @Post('confirm')
   @RequirePermission(PERMISSIONS.FILE_CREATE)
+  @IdempotentReplay(IDEMPOTENT_REPLAY.DISABLED)
   @Throttle(CONFIRM_LIMIT)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -191,7 +187,7 @@ export class UploadController {
   confirm(
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: ConfirmUploadDto,
-  ): Promise<StoredFileResult> {
+  ): Promise<StoredFileDto> {
     // BullMQ processing runs outside the request's CLS context, so the id travels on the command.
     const correlationId = this.cls.get(REQUEST_CONTEXT_KEYS.correlationId);
     return this.commandBus.execute(

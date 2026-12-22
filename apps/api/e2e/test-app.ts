@@ -192,7 +192,7 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
   app.enableCors({
     origin: [E2E_CORS_ORIGIN],
     credentials: true,
-    exposedHeaders: ['Idempotent-Replayed', 'X-Request-Id', 'X-Correlation-Id'],
+    exposedHeaders: ['Idempotent-Replayed', 'Retry-After', 'X-Request-Id', 'X-Correlation-Id'],
   });
   app.useGlobalPipes(new ProblemDetailsValidationPipe());
 

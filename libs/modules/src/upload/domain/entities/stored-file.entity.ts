@@ -151,11 +151,13 @@ export interface SourceKeyOwner {
 }
 
 export function assertOwnsSourceKey(sourceKey: string, owner: SourceKeyOwner): void {
-  const [prefix, userId, ...rest] = sourceKey.split('/');
-  if (prefix !== STAGING_PREFIX || userId !== owner.userId) throw objectNotFound();
-  const issuedBeforeOrganizationScope = rest.length === 1;
-  if (issuedBeforeOrganizationScope) return;
-  if (rest.length !== 2 || rest[0] !== owner.organizationId) throw objectNotFound();
+  const [prefix, userId, organizationId, ...file] = sourceKey.split('/');
+  const issuedToOwner =
+    prefix === STAGING_PREFIX &&
+    userId === owner.userId &&
+    organizationId === owner.organizationId &&
+    file.length === 1;
+  if (!issuedToOwner) throw objectNotFound();
 }
 
 export function objectNotFound(): DomainException {

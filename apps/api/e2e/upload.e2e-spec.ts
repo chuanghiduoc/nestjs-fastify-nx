@@ -133,7 +133,7 @@ describe('Upload E2E', () => {
       await request(ctx.app.getHttpServer())
         .post('/api/v1/upload/confirm')
         .set('Cookie', cookie)
-        .send({ key: 'uploads/not-an-id/file.png' })
+        .send({ key: 'uploads/not-an-id/not-an-id/file.png' })
         .expect(404);
     });
 

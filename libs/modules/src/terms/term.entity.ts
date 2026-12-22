@@ -1,5 +1,5 @@
 import { DomainException } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { generateId } from '@nestjs-fastify-nx/shared';
 
 export const TERM_TYPE = {
@@ -35,19 +35,17 @@ export interface CreateTermInput {
 function assertVersion(version: string): string {
   if (VERSION_PATTERN.test(version)) return version;
 
-  throw new DomainException({
-    kind: 'validation',
-    code: ERROR_CODES.VALIDATION_FAILED,
-    title: I18N_KEYS.common.unprocessable_entity,
-    violations: [
-      {
-        path: 'version',
-        code: 'invalid_version',
-        message:
-          'version must be 1-50 characters of letters, digits, dot, hyphen or underscore, starting with a letter or digit',
-      },
-    ],
-  });
+  throw new DomainException(
+    fieldProblem({
+      kind: 'validation',
+      code: ERROR_CODES.VALIDATION_FAILED,
+      violationCode: 'invalid_version',
+      messageKey: I18N_KEYS.errors.terms.invalid_version,
+      path: 'version',
+      message:
+        'version must be 1-50 characters of letters, digits, dot, hyphen or underscore, starting with a letter or digit',
+    }),
+  );
 }
 
 export class Term {

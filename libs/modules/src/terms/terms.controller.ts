@@ -37,7 +37,6 @@ import { ListMyTermAcceptancesQuery } from './list-my-term-acceptances';
 import { CreateTermCommand } from './create-term';
 import { PublishTermCommand } from './publish-term';
 import { AcceptTermCommand } from './accept-term';
-import type { TermAcceptanceDto, TermDto } from './term.types';
 import { TERM_TYPE, TERM_TYPES, type TermType } from './term.entity';
 import { CreateTermDto, TermAcceptanceResponseDto, TermResponseDto } from './terms.dto';
 
@@ -65,7 +64,7 @@ export class TermsController {
     description: 'Published terms. Not paginated.',
   })
   @ApiCommonErrors()
-  async list(): Promise<ListResponseDto<TermDto>> {
+  async list(): Promise<ListResponseDto<TermResponseDto>> {
     const result = await this.queryBus.execute(new ListPublishedTermsQuery());
 
     return toUnpaginatedListResponse(TERMS_PATH, result.data);
@@ -84,7 +83,7 @@ export class TermsController {
   @ApiCommonErrors()
   async acceptances(
     @CurrentUser() user: AuthenticatedSession,
-  ): Promise<ListResponseDto<TermAcceptanceDto>> {
+  ): Promise<ListResponseDto<TermAcceptanceResponseDto>> {
     const result = await this.queryBus.execute(new ListMyTermAcceptancesQuery(user.userId));
 
     return toUnpaginatedListResponse(ACCEPTANCES_PATH, result.data);
@@ -99,7 +98,7 @@ export class TermsController {
   })
   @ApiUnpaginatedListResponse(TermResponseDto, { description: 'Draft terms. Not paginated.' })
   @ApiCommonErrors()
-  async drafts(): Promise<ListResponseDto<TermDto>> {
+  async drafts(): Promise<ListResponseDto<TermResponseDto>> {
     const result = await this.queryBus.execute(new ListDraftTermsQuery());
 
     return toUnpaginatedListResponse(DRAFTS_PATH, result.data);
@@ -111,7 +110,7 @@ export class TermsController {
   @ApiParam({ name: 'type', enum: TERM_TYPES })
   @ApiOkResponse({ type: TermResponseDto, description: 'Latest published version.' })
   @ApiCommonErrors({ validation: true, notFound: true })
-  latest(@Param('type', new ParseEnumPipe(TERM_TYPE)) type: TermType): Promise<TermDto> {
+  latest(@Param('type', new ParseEnumPipe(TERM_TYPE)) type: TermType): Promise<TermResponseDto> {
     return this.queryBus.execute(new GetLatestTermQuery(type));
   }
 
@@ -124,7 +123,7 @@ export class TermsController {
   })
   @ApiCreatedResponse({ type: TermResponseDto, description: 'Version created.' })
   @ApiCommonErrors({ validation: true, conflict: true, payloadTooLarge: true })
-  create(@Body() dto: CreateTermDto): Promise<TermDto> {
+  create(@Body() dto: CreateTermDto): Promise<TermResponseDto> {
     return this.commandBus.execute(
       new CreateTermCommand({
         type: dto.type,
@@ -146,7 +145,7 @@ export class TermsController {
   @ApiParam({ name: 'id', format: 'uuid', description: 'Term id (UUID v7).' })
   @ApiOkResponse({ type: TermResponseDto, description: 'Version published.' })
   @ApiCommonErrors({ notFound: true })
-  publish(@Param('id', new ParseUUIDPipe({ version: '7' })) id: string): Promise<TermDto> {
+  publish(@Param('id', new ParseUUIDPipe({ version: '7' })) id: string): Promise<TermResponseDto> {
     return this.commandBus.execute(new PublishTermCommand(id));
   }
 
