@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { globSync } from 'node:fs';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { deployTestMigrations } from './helpers/deploy-test-migrations';
-import { provisionRlsRole } from './helpers/rls-role';
 import { provisionRuntimeRoles, withRuntimeRoleScript } from './helpers/runtime-roles';
 import { TEMPLATE_URL_ENV, databaseUrl, withServerClient } from './helpers/test-database';
 import { EPHEMERAL_POSTGRES_COMMAND } from './containers/test-containers';
@@ -27,7 +26,6 @@ export async function setup(): Promise<void> {
   await withServerClient(server, (client) => client.query(`CREATE DATABASE "${templateName}"`));
   const url = databaseUrl(server, templateName);
   deployTestMigrations(url);
-  await provisionRlsRole(url);
   await provisionRuntimeRoles(container, templateName);
   process.env[TEMPLATE_URL_ENV] = url;
   process.env['DATABASE_REPLICA_URL'] = '';

@@ -22,6 +22,9 @@
   ],
   "references": [
     {
+      "path": "../../libs/testing/tsconfig.lib.json"
+    },
+    {
       "path": "../../libs/shared/tsconfig.lib.json"
     },
     {

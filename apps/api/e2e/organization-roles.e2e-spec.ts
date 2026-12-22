@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import { createTestApp, cookieHeaderFromSetCookies, type TestAppContext } from './test-app';
 
@@ -21,7 +20,7 @@ describe('Organization roles and teams E2E', () => {
       .send({ email, password: 'password1234', name: 'Owner' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
 
-    const membership = await ctx.app.get(PrismaService).db.member.findFirstOrThrow();
+    const membership = await ctx.prisma.db.member.findFirstOrThrow();
     organizationId = membership.organizationId;
   });
 
@@ -66,7 +65,7 @@ describe('Organization roles and teams E2E', () => {
         .send({ role: 'auditor', permissions: [PERMISSIONS.AUDIT_LOG_READ] })
         .expect(201);
 
-      await ctx.app.get(PrismaService).db.member.updateMany({ data: { role: 'auditor' } });
+      await ctx.prisma.db.member.updateMany({ data: { role: 'auditor' } });
 
       await request(ctx.app.getHttpServer())
         .get('/api/v1/audit-logs')
@@ -135,7 +134,7 @@ describe('Organization roles and teams E2E', () => {
         .set('Cookie', cookie)
         .send({ role: 'auditor', permissions: [PERMISSIONS.ROLE_DELETE] })
         .expect(201);
-      await ctx.app.get(PrismaService).db.member.updateMany({ data: { role: 'auditor' } });
+      await ctx.prisma.db.member.updateMany({ data: { role: 'auditor' } });
 
       const res = await request(ctx.app.getHttpServer())
         .delete('/api/v1/organizations/current/roles/auditor')
@@ -212,7 +211,7 @@ describe('Organization roles and teams E2E', () => {
     });
 
     it('never returns a team of another organization', async () => {
-      const prisma = ctx.app.get(PrismaService).db;
+      const prisma = ctx.prisma.db;
       const otherOrg = await prisma.organization.create({
         data: { name: 'Other', slug: `other-${Date.now()}` },
       });

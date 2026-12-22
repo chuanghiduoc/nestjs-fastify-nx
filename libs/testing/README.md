@@ -23,7 +23,9 @@ import {
 Starts ephemeral Postgres and Redis containers with the images of `docker/compose.yml`. It returns the two started
 containers plus a `teardown()` hook. It does **not** migrate — call
 `deployTestMigrations(databaseUrl)` yourself once the URL is known, or every
-query fails with `relation does not exist`. Use it in `beforeAll`; tear down in
+query fails with `relation does not exist`. After the migrations, call
+`provisionRuntimeRoles(containers.postgres, databaseName)`. It creates the runtime roles with the
+grants of production. Connect the application with `apiRoleUrl(databaseUrl)`. Use it in `beforeAll`; tear down in
 `afterAll`.
 
 The containers start concurrently; if one fails the started one is stopped before the error is rethrown
@@ -43,9 +45,9 @@ deployTestMigrations(databaseUrl);
 await containers.teardown();
 ```
 
-### `schedulerRoleUrl(databaseUrl)`
+### `apiRoleUrl(databaseUrl)`, `workerRoleUrl(databaseUrl)`, `schedulerRoleUrl(databaseUrl)`
 
-Returns the URL of the same database for `scheduler_user`. The integration setup runs
+Each returns the URL of the same database for `api_user`, `worker_user` or `scheduler_user`. The integration setup runs
 `docker/postgres/provision-runtime-roles.sh` on the template database, so a database of
 `createMigratedTestDatabase()` has the same table grants as production. Use this URL for the code
 under test, and the admin URL to add rows and to read the result.

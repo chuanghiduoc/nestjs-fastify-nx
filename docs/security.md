@@ -247,7 +247,7 @@ that matter, all enforced in code and pinned by tests:
   membership, so a departure at the same time cannot leave a live key.
 - **A new key holds only usable scopes.** `API_KEY_SCOPES` (`libs/modules/src/api-keys/domain/api-key-scopes.ts`)
   lists the permissions of the routes that carry `@AllowApiKey()`. When you open a route to keys,
-  add its permission to this list. `apps/api/src/app/api-key-scopes.spec.ts` fails if they differ.
+  add its permission to this list. `apps/api/src/app/route-access.spec.ts` fails if they differ.
 - **Keys are for servers only.** The CORS policy does not allow the `X-Api-Key` header, so a
   browser on another origin cannot send a key.
 - **Routes opt in explicitly** with `@AllowApiKey()`. A key presented to any other route is

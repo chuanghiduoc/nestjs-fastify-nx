@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Client } from 'pg';
-import { createMigratedTestDatabase, rlsRoleUrl } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase, apiRoleUrl } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 
 const ORG_A = '01900000-0000-7000-8000-00000000a201';
@@ -59,7 +59,7 @@ describe('audit_logs partition tenant isolation (integration)', () => {
     await admin.connect();
     partition = await currentPartition(admin);
 
-    tenant = new Client({ connectionString: rlsRoleUrl(dbUrl) });
+    tenant = new Client({ connectionString: apiRoleUrl(dbUrl) });
     await tenant.connect();
   }, 120_000);
 
