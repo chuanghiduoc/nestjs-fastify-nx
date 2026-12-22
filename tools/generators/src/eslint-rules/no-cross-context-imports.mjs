@@ -73,14 +73,20 @@ export function assertAcyclic(edges) {
 assertAcyclic(CONTRACT_EDGES);
 assertAcyclic(INFRA_EDGES);
 
+function isGroupRoot(segments, group) {
+  const rootIndex = findRootIndex(segments, group.root);
+  if (rootIndex === -1) return false;
+  const [candidate, ...nested] = segments.slice(rootIndex + group.root.length);
+  if (nested.length > 0) return false;
+  return candidate === undefined || candidate === GROUP_BARREL || candidate.includes('.');
+}
+
 function folderAtRoot(segments, group) {
   const rootIndex = findRootIndex(segments, group.root);
   if (rootIndex === -1) return undefined;
   const candidateIndex = rootIndex + group.root.length;
-  if (segments.length <= candidateIndex) return undefined;
   const candidate = segments[candidateIndex];
-  if (!candidate || candidate.includes('.')) return undefined;
-  if (candidate === GROUP_BARREL && segments.length === candidateIndex + 1) return undefined;
+  if (!candidate) return undefined;
   return {
     group,
     folder: candidate,
@@ -152,6 +158,15 @@ function crossFolderAllowed(group, importerFolder, importedFolder) {
   return (group.allowedEdges[importerFolder] ?? []).includes(importedFolder);
 }
 
+function isEmptyExport(statement) {
+  return (
+    statement.type === 'ExportNamedDeclaration' &&
+    !statement.declaration &&
+    !statement.source &&
+    statement.specifiers.length === 0
+  );
+}
+
 function contractEdgeDeclared(group, importerFolder, importedFolder) {
   if (!group.contractEdges) return false;
   return (group.contractEdges[importerFolder] ?? []).includes(importedFolder);
@@ -174,6 +189,10 @@ export default {
         'Import the contract of "{{imported}}" through "@nestjs-fastify-nx/modules/{{imported}}/contract", never by a relative path.',
       impureContract:
         'A contract file may import only zod, @nestjs-fastify-nx/shared and files inside its own contract folder; "{{source}}" is not allowed.',
+      relativeGroupRoot:
+        'The root of the "{{group}}" group publishes nothing. Import a file of your own folder, or the barrel of a folder along an allowed edge.',
+      groupRootFile:
+        'No folder owns a file at the root of the "{{group}}" group, so no boundary rule can check it. Keep only an index.ts with "export {}", and move this code into a folder.',
       unresolvableImport:
         'Import specifiers inside the "{{group}}" group must be static strings so the folder boundary can be checked.',
     },
@@ -199,6 +218,14 @@ export default {
       if (!resolved) return;
       if (importer.contractRoot && !isInside(resolved, importer.contractRoot)) {
         reportImpureContract(sourceNode);
+        return;
+      }
+      if (isGroupRoot(resolved, importerGroup)) {
+        context.report({
+          node: sourceNode,
+          messageId: 'relativeGroupRoot',
+          data: { group: importerGroup.name },
+        });
         return;
       }
       const target = folderAtRoot(resolved, importerGroup);
@@ -297,6 +324,19 @@ export default {
         data: { group: importerGroup.name },
       });
     }
+
+    function checkGroupRootFile(program) {
+      for (const statement of program.body) {
+        if (isEmptyExport(statement)) continue;
+        context.report({
+          node: statement,
+          messageId: 'groupRootFile',
+          data: { group: importerGroup.name },
+        });
+      }
+    }
+
+    if (importerGroup && !importer.folder) return { Program: checkGroupRootFile };
 
     return {
       ImportDeclaration: (node) => checkSource(node.source),

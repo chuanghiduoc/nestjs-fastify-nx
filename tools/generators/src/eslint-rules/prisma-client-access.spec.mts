@@ -235,6 +235,14 @@ typedRuleTester().run('libs-groups/prisma-client-access', rule, {
       errors: unscoped,
     },
     {
+      name: 'a value that can hold a relation into a tenant table',
+      code: repository(
+        'const find = (include: { featureFlags?: boolean }) => this.client.organization.findMany({ include }); return find({});',
+      ),
+      filename: MODULE_FILE,
+      errors: [{ messageId: 'unresolvedTenantQuery' }],
+    },
+    {
       name: 'a relation into a tenant table kept in a constant',
       code: repository(
         'const withFlags = { featureFlags: true }; return this.client.organization.findMany({ include: withFlags });',

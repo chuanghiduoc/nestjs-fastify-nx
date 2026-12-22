@@ -62,10 +62,6 @@ ruleTester.run('libs-groups/no-cross-context-imports', rule, {
       filename: 'libs/infra/src/authorization/lib/authorization.module.ts',
     },
     {
-      code: `import { ModulesGroup } from '../index';`,
-      filename: 'libs/modules/src/users/users.module.ts',
-    },
-    {
       code: 'const mod = await import(`./users.controller`);',
       filename: 'libs/modules/src/users/users.module.ts',
     },
@@ -289,8 +285,46 @@ typeScriptRuleTester.run('libs-groups/no-cross-context-imports (TypeScript synta
       code: `import port = require('./users-repository.port');`,
       filename: 'libs/modules/src/users/users.module.ts',
     },
+    {
+      name: 'the empty barrel at the group root',
+      code: 'export {};',
+      filename: 'libs/modules/src/index.ts',
+    },
+    {
+      name: 'the barrel of the own folder',
+      code: `import { UsersModule } from '../index';`,
+      filename: 'libs/modules/src/users/application/get-user.ts',
+    },
   ],
   invalid: [
+    ...[
+      `export { UsersModule } from './users';`,
+      `import { PrismaService } from '${INFRA}/database';`,
+      'export const purge = (client: PrismaClient) => client.member.deleteMany({});',
+    ].map((code) => ({
+      name: `a group-root file: ${code}`,
+      code,
+      filename: 'D:/repo/libs/modules/src/helpers.ts',
+      errors: [{ messageId: 'groupRootFile' }],
+    })),
+    {
+      name: 'a wildcard export in the group barrel of infra',
+      code: `export * from './database';`,
+      filename: 'libs/infra/src/index.ts',
+      errors: [{ messageId: 'groupRootFile' }],
+    },
+    ...['..', '../index', '../index.js', '../helpers.ts'].map((source) => ({
+      name: `the group root through ${source}`,
+      code: `import { helper } from '${source}';`,
+      filename: 'libs/modules/src/users/users.module.ts',
+      errors: [{ messageId: 'relativeGroupRoot' }],
+    })),
+    {
+      name: 'the group root from a nested file of infra',
+      code: `import { helper } from '../../index';`,
+      filename: 'libs/infra/src/auth/lib/better-auth.guard.ts',
+      errors: [{ messageId: 'relativeGroupRoot' }],
+    },
     {
       code: `type Module = import('../sessions/sessions.module').SessionsModule;`,
       filename: 'libs/modules/src/users/users.module.ts',

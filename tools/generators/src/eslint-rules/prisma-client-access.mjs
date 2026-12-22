@@ -68,6 +68,8 @@ const messages = {
     'The raw client ignores the active transaction. Use writeTarget(), readTarget() or runTenantScoped().',
   unscopedTenantTable:
     'Table "{{table}}" has row-level security. Without a tenant scope a query returns no row and no error. Use the client that runTenantScoped() passes to its callback.',
+  unresolvedTenantQuery:
+    'Lint cannot read this value, and its type can reach table "{{table}}", which has row-level security. Write the object in the query, or use the client that runTenantScoped() passes to its callback.',
 };
 
 export default {
@@ -95,13 +97,22 @@ export default {
       }
     }
 
+    function reportUnresolved({ node, reachable }) {
+      const table = reachable
+        .map(({ target }) => models.get(target).table)
+        .find((name) => tenantTables.has(name));
+      if (table) context.report({ node, messageId: 'unresolvedTenantQuery', data: { table } });
+    }
+
     function checkDelegate(node, model) {
       if (!isUnscopedClient(node.object)) return;
-      const reached = [model, ...relationsOfCall(node).map(({ target }) => target)];
+      const { relations, unresolved } = relationsOfCall(node);
+      const reached = [model, ...relations.map(({ target }) => target)];
       reportTenantTables(
         node,
         reached.map((name) => models.get(name).table),
       );
+      unresolved.forEach(reportUnresolved);
     }
 
     function checkDestructuredDelegate(property) {

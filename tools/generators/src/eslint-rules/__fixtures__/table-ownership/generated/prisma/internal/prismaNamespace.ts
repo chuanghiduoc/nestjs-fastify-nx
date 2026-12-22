@@ -18,3 +18,6 @@ export type XOR<T, U> = T extends object
 export type GetSelect<Base, KR extends PropertyKey = never> = {
   [K in KR | keyof Base]?: K extends keyof Base ? Base[K] : boolean;
 };
+
+export declare function sql(query: TemplateStringsArray, ...values: unknown[]): unknown;
+export declare function join(values: unknown[]): unknown;
