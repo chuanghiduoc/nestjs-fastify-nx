@@ -1,10 +1,15 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
+import { EVENT_PUBLISHER_PORT, type EventPublisherPort } from '@nestjs-fastify-nx/core';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import { TERM_REPOSITORY, type TermRepositoryPort } from './term-repository.port';
 import { Term, type TermType } from './term.entity';
 import { toTermDto, type TermDto } from './term.types';
+import type { TermCreatedPayload } from './contract';
 
 export interface CreateTermInput {
+  readonly userId: string;
   readonly type: TermType;
   readonly version: string;
   readonly content: string;
@@ -12,6 +17,7 @@ export interface CreateTermInput {
 }
 
 export class CreateTermCommand extends Command<TermDto> {
+  readonly userId: string;
   readonly type: TermType;
   readonly version: string;
   readonly content: string;
@@ -19,6 +25,7 @@ export class CreateTermCommand extends Command<TermDto> {
 
   constructor(input: CreateTermInput) {
     super();
+    this.userId = input.userId;
     this.type = input.type;
     this.version = input.version;
     this.content = input.content;
@@ -28,7 +35,11 @@ export class CreateTermCommand extends Command<TermDto> {
 
 @CommandHandler(CreateTermCommand)
 export class CreateTermHandler implements ICommandHandler<CreateTermCommand, TermDto> {
-  constructor(@Inject(TERM_REPOSITORY) private readonly terms: TermRepositoryPort) {}
+  constructor(
+    @Inject(TERM_REPOSITORY) private readonly terms: TermRepositoryPort,
+    private readonly prisma: PrismaService,
+    @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
+  ) {}
 
   async execute(command: CreateTermCommand): Promise<TermDto> {
     const term = Term.create({
@@ -38,7 +49,24 @@ export class CreateTermHandler implements ICommandHandler<CreateTermCommand, Ter
       publishedAt: command.publish ? new Date() : null,
     });
 
-    await this.terms.create(term);
+    const payload: TermCreatedPayload = {
+      userId: command.userId,
+      type: term.type,
+      version: term.version,
+      publishedAt: term.publishedAt?.toISOString() ?? null,
+    };
+
+    await this.prisma.transaction(async () => {
+      await this.terms.create(term);
+      await this.events.publish({
+        eventId: generateId(),
+        eventType: DOMAIN_EVENTS.TERMS_CREATED,
+        aggregateId: term.id,
+        occurredAt: term.createdAt,
+        organizationId: null,
+        payload,
+      });
+    });
 
     return toTermDto(term);
   }

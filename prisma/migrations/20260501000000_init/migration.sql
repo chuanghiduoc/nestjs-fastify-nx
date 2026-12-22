@@ -667,6 +667,52 @@ BEGIN
 END; $$ LANGUAGE plpgsql;
 CREATE TRIGGER organization_role_changed_outbox AFTER INSERT OR UPDATE OR DELETE ON "organization_roles" FOR EACH ROW EXECUTE FUNCTION emit_organization_role_changed_outbox();
 
+CREATE OR REPLACE FUNCTION emit_organization_team_created_outbox() RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO "outbox_events" ("id", "organizationId", "eventType", "aggregateId", "payload", "attempts")
+  VALUES (uuidv7(), NEW."organizationId", 'organizations.team_created', NEW."organizationId"::text,
+    jsonb_build_object('schemaVersion', 1, 'eventId', uuidv7()::text,
+      'occurredAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'payload', jsonb_build_object('teamId', NEW."id"::text, 'name', NEW."name")), 0);
+  RETURN NEW;
+END; $$ LANGUAGE plpgsql;
+CREATE TRIGGER organization_team_created_outbox AFTER INSERT ON "teams" FOR EACH ROW EXECUTE FUNCTION emit_organization_team_created_outbox();
+
+CREATE OR REPLACE FUNCTION emit_organization_team_renamed_outbox() RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO "outbox_events" ("id", "organizationId", "eventType", "aggregateId", "payload", "attempts")
+  VALUES (uuidv7(), NEW."organizationId", 'organizations.team_renamed', NEW."organizationId"::text,
+    jsonb_build_object('schemaVersion', 1, 'eventId', uuidv7()::text,
+      'occurredAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'payload', jsonb_build_object('teamId', NEW."id"::text, 'oldName', OLD."name", 'name', NEW."name")), 0);
+  RETURN NEW;
+END; $$ LANGUAGE plpgsql;
+CREATE TRIGGER organization_team_renamed_outbox AFTER UPDATE OF "name" ON "teams" FOR EACH ROW WHEN (OLD."name" IS DISTINCT FROM NEW."name") EXECUTE FUNCTION emit_organization_team_renamed_outbox();
+
+CREATE OR REPLACE FUNCTION emit_organization_team_deleted_outbox() RETURNS TRIGGER AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM "organizations" WHERE "id" = OLD."organizationId") THEN
+    INSERT INTO "outbox_events" ("id", "organizationId", "eventType", "aggregateId", "payload", "attempts")
+    VALUES (uuidv7(), OLD."organizationId", 'organizations.team_deleted', OLD."organizationId"::text,
+      jsonb_build_object('schemaVersion', 1, 'eventId', uuidv7()::text,
+        'occurredAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'payload', jsonb_build_object('teamId', OLD."id"::text, 'name', OLD."name")), 0);
+  END IF;
+  RETURN OLD;
+END; $$ LANGUAGE plpgsql;
+CREATE TRIGGER organization_team_deleted_outbox AFTER DELETE ON "teams" FOR EACH ROW EXECUTE FUNCTION emit_organization_team_deleted_outbox();
+
+CREATE OR REPLACE FUNCTION emit_organization_invitation_canceled_outbox() RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO "outbox_events" ("id", "organizationId", "eventType", "aggregateId", "payload", "attempts")
+  VALUES (uuidv7(), NEW."organizationId", 'organizations.invitation_canceled', NEW."organizationId"::text,
+    jsonb_build_object('schemaVersion', 1, 'eventId', uuidv7()::text,
+      'occurredAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'payload', jsonb_build_object('invitationId', NEW."id"::text, 'email', NEW."email", 'role', NEW."role")), 0);
+  RETURN NEW;
+END; $$ LANGUAGE plpgsql;
+CREATE TRIGGER organization_invitation_canceled_outbox AFTER UPDATE OF "status" ON "invitations" FOR EACH ROW WHEN (OLD."status" IS DISTINCT FROM NEW."status" AND NEW."status" = 'canceled') EXECUTE FUNCTION emit_organization_invitation_canceled_outbox();
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- pg_stat_statements (scaling readiness)
 --

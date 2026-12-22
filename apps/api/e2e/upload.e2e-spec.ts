@@ -254,6 +254,12 @@ describe('Upload E2E', () => {
           file.id,
         ]);
         expect(after.rows[0].deletedAt).toEqual(rows[0].deletedAt);
+
+        const events = await admin.query(
+          'SELECT "eventType" FROM outbox_events WHERE "aggregateId" = $1',
+          [file.id],
+        );
+        expect(events.rows).toEqual([{ eventType: 'files.deleted' }]);
       } finally {
         await admin.end();
       }

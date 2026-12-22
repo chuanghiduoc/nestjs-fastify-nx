@@ -2,6 +2,7 @@ import { Module, type Provider } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
 import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
+import { MessagingModule } from '@nestjs-fastify-nx/infra/messaging';
 import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
 import { UploadController } from './presentation/controllers/upload.controller';
 import { PresignUploadHandler } from './application/commands/presign-upload';
@@ -83,6 +84,7 @@ export class UploadMaintenanceModule {}
   imports: [
     DatabaseModule,
     StorageModule,
+    MessagingModule,
     BullModule.registerQueue({ name: QUEUE_NAMES.UPLOAD_VERIFICATION }),
   ],
   controllers: [UploadController],

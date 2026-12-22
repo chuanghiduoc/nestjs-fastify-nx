@@ -87,6 +87,24 @@ export class AuditLogListener {
     await this.recordConfigurationEvent(event, 'api_key');
   }
 
+  @OnEvent(AUDITED_EVENT_STREAMS.TERMS, {
+    async: true,
+    promisify: true,
+    suppressErrors: false,
+  })
+  async handleTermEvent(event: DomainEvent): Promise<void> {
+    await this.recordConfigurationEvent(event, 'term');
+  }
+
+  @OnEvent(AUDITED_EVENT_STREAMS.FILES, {
+    async: true,
+    promisify: true,
+    suppressErrors: false,
+  })
+  async handleFileEvent(event: DomainEvent): Promise<void> {
+    await this.recordConfigurationEvent(event, 'file');
+  }
+
   private async recordConfigurationEvent(event: DomainEvent, resource: string): Promise<void> {
     const parsed = configurationEventActorSchema.safeParse(event.payload);
     if (!parsed.success) {

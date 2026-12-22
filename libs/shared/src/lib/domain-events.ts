@@ -12,11 +12,18 @@ export const DOMAIN_EVENTS = {
   ORGANIZATIONS_MEMBER_REMOVED: 'organizations.member_removed',
   ORGANIZATIONS_MEMBER_ROLE_UPDATED: 'organizations.member_role_updated',
   ORGANIZATIONS_ROLE_CHANGED: 'organizations.role_changed',
+  ORGANIZATIONS_TEAM_CREATED: 'organizations.team_created',
+  ORGANIZATIONS_TEAM_RENAMED: 'organizations.team_renamed',
+  ORGANIZATIONS_TEAM_DELETED: 'organizations.team_deleted',
+  ORGANIZATIONS_INVITATION_CANCELED: 'organizations.invitation_canceled',
   FEATURE_FLAGS_CREATED: 'feature_flags.created',
   FEATURE_FLAGS_UPDATED: 'feature_flags.updated',
   FEATURE_FLAGS_DELETED: 'feature_flags.deleted',
   API_KEYS_ISSUED: 'api_keys.issued',
   API_KEYS_REVOKED: 'api_keys.revoked',
+  TERMS_CREATED: 'terms.created',
+  TERMS_PUBLISHED: 'terms.published',
+  FILES_DELETED: 'files.deleted',
 } as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENTS)[keyof typeof DOMAIN_EVENTS];
@@ -27,4 +34,7 @@ export const PUBLISHER_DOMAIN_EVENTS: ReadonlySet<string> = new Set([
   DOMAIN_EVENTS.FEATURE_FLAGS_DELETED,
   DOMAIN_EVENTS.API_KEYS_ISSUED,
   DOMAIN_EVENTS.API_KEYS_REVOKED,
+  DOMAIN_EVENTS.TERMS_CREATED,
+  DOMAIN_EVENTS.TERMS_PUBLISHED,
+  DOMAIN_EVENTS.FILES_DELETED,
 ]);
