@@ -203,17 +203,17 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 ## Common pitfalls
 
-| Symptom                                                | Cause                                                                 | Correction                                                                      |
-| ------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Webpack warns `export 'X' was not found`               | A type is imported as a value, and swc puts it in `design:paramtypes` | `import type`                                                                   |
-| A query on a tenant table returns no rows and no error | Row-level security has no organization in scope                       | `runTenantScoped()`. In a job, declare `runInOrganization()` or `runAsSystem()` |
-| A row is missing immediately after its write           | The read went to the replica                                          | `writeTarget()`                                                                 |
-| A cron job logs `permission denied for table`          | `scheduler_user` has privileges only on the tables of its jobs        | Add the `GRANT` in `docker/postgres/provision-runtime-roles.sh`                 |
-| A cron job runs two times at the same time             | `@nestjs/schedule` does not serialize runs                            | Run the job through `LeaderJobRunner`                                           |
-| `CommandHandlerNotFoundException` in one app only      | The module with the handler is not in the `AppModule` of that app     | Import the module of the context, or its maintenance module                     |
-| An outbox row stops after one attempt                  | `DomainException` is permanent by default                             | Set `permanent: false` only if a later attempt can succeed                      |
-| An environment variable keeps its default              | A module-level constant reads it before `ConfigModule` loads `.env`   | Read it in a constructor or in a function                                       |
-| A second email does not arrive                         | Its `jobId` is equal to the `jobId` of an email from the last 30 days | Read [Email Job Idempotency](#email-job-idempotency)                            |
+| Symptom                                                | Cause                                                                 | Correction                                                                                                                                   |
+| ------------------------------------------------------ | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webpack warns `export 'X' was not found`               | A type is imported as a value, and swc puts it in `design:paramtypes` | `import type`                                                                                                                                |
+| A query on a tenant table returns no rows and no error | Row-level security has no organization in scope                       | `runTenantScoped()`. In a job, declare `runInOrganization()` or `runAsSystem()`                                                              |
+| A row is missing immediately after its write           | The read went to the replica                                          | `writeTarget()`                                                                                                                              |
+| A cron job logs `permission denied for table`          | `scheduler_user` has privileges only on the tables of its jobs        | Add the `GRANT` in `docker/postgres/provision-runtime-roles.sh`. Seed a row for the job in `app.module.integration.spec.ts` of the scheduler |
+| A cron job runs two times at the same time             | `@nestjs/schedule` does not serialize runs                            | Run the job through `LeaderJobRunner`                                                                                                        |
+| `CommandHandlerNotFoundException` in one app only      | The module with the handler is not in the `AppModule` of that app     | Import the module of the context, or its maintenance module                                                                                  |
+| An outbox row stops after one attempt                  | `DomainException` is permanent by default                             | Set `permanent: false` only if a later attempt can succeed                                                                                   |
+| An environment variable keeps its default              | A module-level constant reads it before `ConfigModule` loads `.env`   | Read it in a constructor or in a function                                                                                                    |
+| A second email does not arrive                         | Its `jobId` is equal to the `jobId` of an email from the last 30 days | Read [Email Job Idempotency](#email-job-idempotency)                                                                                         |
 
 For failures in dependencies, bootstrap, metrics and rate limits, read [contributor-gotchas.md](./contributor-gotchas.md).
 

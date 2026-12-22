@@ -20,7 +20,7 @@ import {
 
 ### `createTestContainers()`
 
-Boots ephemeral Postgres 18 and Redis 8 containers and returns the two started
+Starts ephemeral Postgres and Redis containers with the images of `docker/compose.yml`. It returns the two started
 containers plus a `teardown()` hook. It does **not** migrate — call
 `deployTestMigrations(databaseUrl)` yourself once the URL is known, or every
 query fails with `relation does not exist`. Use it in `beforeAll`; tear down in
@@ -42,6 +42,13 @@ deployTestMigrations(databaseUrl);
 // ... boot the Nest test module ...
 await containers.teardown();
 ```
+
+### `schedulerRoleUrl(databaseUrl)`
+
+Returns the URL of the same database for `scheduler_user`. The integration setup runs
+`docker/postgres/provision-runtime-roles.sh` on the template database, so a database of
+`createMigratedTestDatabase()` has the same table grants as production. Use this URL for the code
+under test, and the admin URL to add rows and to read the result.
 
 ### `DatabaseCleaner`
 

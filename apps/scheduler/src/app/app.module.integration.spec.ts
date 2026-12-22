@@ -1,36 +1,55 @@
+import { DiscoveryService } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DeadLetterMonitorService } from '@nestjs-fastify-nx/infra/redis';
 import { LivenessProbeService } from '@nestjs-fastify-nx/infra/observability';
-import { generateId, USER_STATUS } from '@nestjs-fastify-nx/shared';
-import { createMigratedTestDatabase, type TestDatabase } from '@nestjs-fastify-nx/testing';
+import { DOMAIN_EVENTS, generateId, USER_STATUS } from '@nestjs-fastify-nx/shared';
+import {
+  createMigratedTestDatabase,
+  schedulerRoleUrl,
+  type TestDatabase,
+} from '@nestjs-fastify-nx/testing';
 import { STORAGE_PORT } from '@nestjs-fastify-nx/core';
 import { LeaderJobRunner } from './leadership/leader-job.runner';
 import { SchedulerLeaderService } from './leadership/scheduler-leader.service';
-import { CleanupTask } from './tasks/cleanup.task';
-import { InvitationCleanupTask } from './tasks/invitation-cleanup.task';
-import { NotificationCleanupTask } from './tasks/notification-cleanup.task';
-import { OutboxCleanupTask } from './tasks/outbox-cleanup.task';
-import { SessionCleanupTask } from './tasks/session-cleanup.task';
-import { StoredFileCleanupTask } from './tasks/stored-file-cleanup.task';
-import { UploadVerificationRecoveryTask } from './tasks/upload-verification-recovery.task';
-import { VerificationCleanupTask } from './tasks/verification-cleanup.task';
 
 const UNREACHABLE_PORT = '1';
+const RELAY_TIMEOUT_MS = 20_000;
 const LONG_AGO = new Date('2000-01-01T00:00:00.000Z');
+const CRON_METADATA = 'SCHEDULE_CRON_OPTIONS';
+
+type CronTask = Record<string, () => Promise<void>>;
+
+function cronJobsOf(instance: unknown): { name: string; run: () => Promise<void> }[] {
+  if (typeof instance !== 'object' || instance === null) return [];
+  const task = instance as CronTask;
+  const prototype = Object.getPrototypeOf(task) as CronTask | null;
+  return Object.entries(Object.getOwnPropertyDescriptors(prototype ?? {}))
+    .filter(
+      ([, { value }]) => typeof value === 'function' && Reflect.hasMetadata(CRON_METADATA, value),
+    )
+    .map(([method]) => ({
+      name: `${task.constructor.name}.${method}`,
+      run: () => task[method](),
+    }));
+}
 
 describe('scheduler AppModule (integration)', () => {
   const storage = { head: vi.fn(), delete: vi.fn().mockResolvedValue(undefined) };
+  const deadLetters = { check: vi.fn(), reconcile: vi.fn() };
   let database: TestDatabase;
   let scheduler: TestingModule;
   let prisma: PrismaService;
 
   beforeAll(async () => {
     database = await createMigratedTestDatabase();
-    vi.stubEnv('DATABASE_URL', database.url);
-    vi.stubEnv('DATABASE_DIRECT_URL', '');
     vi.stubEnv('DB_PASSWORD_FILE', '');
+    vi.stubEnv('DATABASE_URL', database.url);
+    prisma = new PrismaService();
+    await prisma.onModuleInit();
+    vi.stubEnv('DATABASE_URL', schedulerRoleUrl(database.url));
+    vi.stubEnv('DATABASE_DIRECT_URL', '');
     vi.stubEnv('REDIS_QUEUE_HOST', '127.0.0.1');
     vi.stubEnv('REDIS_QUEUE_PORT', UNREACHABLE_PORT);
     vi.stubEnv('STORED_FILE_FINALIZING_STALE_MINUTES', '90');
@@ -41,12 +60,11 @@ describe('scheduler AppModule (integration)', () => {
       .overrideProvider(STORAGE_PORT)
       .useValue(storage)
       .overrideProvider(DeadLetterMonitorService)
-      .useValue({})
+      .useValue(deadLetters)
       .overrideProvider(LivenessProbeService)
       .useValue({})
       .compile();
     await scheduler.init();
-    prisma = scheduler.get(PrismaService, { strict: false });
   }, 90_000);
 
   afterAll(async () => {
@@ -54,6 +72,7 @@ describe('scheduler AppModule (integration)', () => {
       await scheduler?.close();
     } finally {
       vi.unstubAllEnvs();
+      await prisma?.onApplicationShutdown();
       await database?.drop();
     }
   });
@@ -128,34 +147,23 @@ describe('scheduler AppModule (integration)', () => {
     return { outboxEventId };
   }
 
-  async function runEveryJob(): Promise<void> {
-    const cleanup = scheduler.get(CleanupTask);
-    const files = scheduler.get(StoredFileCleanupTask);
-    const outbox = scheduler.get(OutboxCleanupTask);
-    await outbox.purgeOldOutboxEvents();
-    await outbox.purgeParkedOutboxEvents();
-    await scheduler.get(SessionCleanupTask).purgeExpiredSessions();
-    await scheduler.get(VerificationCleanupTask).purgeExpiredVerifications();
-    await scheduler.get(InvitationCleanupTask).purgeExpiredInvitations();
-    await scheduler.get(NotificationCleanupTask).purgeReadNotifications();
-    await files.cleanup();
-    await files.expireStaged();
-    await files.cleanupOrphaned();
-    await files.purgeSoftDeleted();
-    await scheduler.get(UploadVerificationRecoveryTask).recover();
-    await cleanup.purgeInactiveUsers();
-    await cleanup.ensureAuditLogPartitions();
-    await cleanup.purgeAuditLogPartitions();
-    await cleanup.vacuumDatabase();
+  async function runEveryJob(): Promise<string[]> {
+    const jobs = scheduler
+      .get(DiscoveryService, { strict: false })
+      .getProviders()
+      .flatMap(({ instance }) => cronJobsOf(instance));
+    for (const { run } of jobs) await run();
+    return jobs.map(({ name }) => name);
   }
 
-  it('reaches the context that owns the data from every scheduled job', async () => {
+  it('runs every scheduled job with the privileges of the scheduler role', async () => {
     const { outboxEventId } = await seedExpiredRows();
     const runner = scheduler.get(LeaderJobRunner, { strict: false });
     const error = vi.spyOn(runner['logger'], 'error');
 
-    await runEveryJob();
+    const jobs = await runEveryJob();
 
+    expect(jobs).toContain('InvitationCleanupTask.purgeExpiredInvitations');
     expect(error.mock.calls).toEqual([]);
     expect(storage.delete.mock.calls).toEqual([['files/expired.png', 'uploads']]);
     await expect(prisma.db.user.findMany({ select: { name: true } })).resolves.toEqual([
@@ -170,5 +178,32 @@ describe('scheduler AppModule (integration)', () => {
       prisma.db.outboxEvent.count({ where: { id: outboxEventId } }),
     ]);
     expect(remaining).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('delivers an outbox event to each listener with the privileges of the scheduler role', async () => {
+    const userId = generateId();
+    const organizationId = generateId();
+    await prisma.db.user.create({
+      data: { id: userId, name: 'Member', email: 'member@scheduler.local' },
+    });
+    await prisma.db.organization.create({
+      data: { id: organizationId, name: 'Relay', slug: 'relay' },
+    });
+
+    await prisma.db.member.create({ data: { organizationId, userId, role: 'owner' } });
+
+    await vi.waitFor(async () => {
+      await expect(
+        prisma.db.outboxEvent.count({ where: { organizationId, processedAt: null } }),
+      ).resolves.toBe(0);
+    }, RELAY_TIMEOUT_MS);
+    await expect(prisma.db.notification.count({ where: { organizationId, userId } })).resolves.toBe(
+      1,
+    );
+    await expect(
+      prisma.db.auditLog.count({
+        where: { organizationId, action: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_ADDED },
+      }),
+    ).resolves.toBe(1);
   });
 }, 90_000);
