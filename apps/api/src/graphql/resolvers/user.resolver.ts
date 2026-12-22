@@ -2,6 +2,7 @@ import { Resolver, Query, Args } from '@nestjs/graphql';
 import { QueryBus } from '@nestjs/cqrs';
 import { isDomainException } from '@nestjs-fastify-nx/core';
 import {
+  AnySignedInCaller,
   CurrentUser,
   requireOrganizationId,
   type AuthenticatedSession,
@@ -24,6 +25,7 @@ export class UserResolver {
   // return null even for signed-in users). `nullable` exists ONLY for the deleted-account race handled
   // in the catch below.
   @Query(() => UserType, { name: 'me', nullable: true })
+  @AnySignedInCaller()
   async me(@CurrentUser() user: AuthenticatedSession): Promise<UserType | null> {
     const userId = user.userId;
 

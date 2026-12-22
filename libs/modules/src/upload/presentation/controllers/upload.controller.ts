@@ -42,6 +42,7 @@ import {
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
 import {
+  AnySignedInCaller,
   CurrentUser,
   requireOrganizationId,
   type AuthenticatedSession,
@@ -141,6 +142,7 @@ export class UploadController {
   }
 
   @Get(':id')
+  @AnySignedInCaller()
   @ApiOkResponse({ type: StoredFileDto })
   @ApiCommonErrors({ notFound: true })
   @ApiOperation({ summary: 'Read upload status and a download URL when ready.' })
@@ -201,6 +203,7 @@ export class UploadController {
   // permissions without a resource. Gating at the route would 403 an owner of the file before the
   // handler could apply that grant, so the check lives in DeleteUploadHandler where the file is loaded.
   @Delete(':id')
+  @AnySignedInCaller()
   @Throttle(DELETE_LIMIT)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({

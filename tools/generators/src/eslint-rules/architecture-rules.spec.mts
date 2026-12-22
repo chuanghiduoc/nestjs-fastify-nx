@@ -5,6 +5,7 @@ import { architectureRules } from './architecture-rules.mjs';
 
 const WORKSPACE_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const CTX = 'libs/modules/src/orders';
+const CONFIG_LOAD_TIMEOUT_MS = 60_000;
 
 const isolated = new ESLint({
   cwd: WORKSPACE_ROOT,
@@ -332,6 +333,96 @@ const REJECTED: [string, string, string, string][] = [
     '@typescript-eslint/ban-ts-comment',
   ],
   [
+    'the console in the migration CLI',
+    'apps/migration/src/main.ts',
+    "console.log('x');",
+    'no-console',
+  ],
+  [
+    'a Swagger decorator in an infra controller',
+    'libs/infra/src/storage/lib/orders.controller.ts',
+    "import { ApiProperty } from '@nestjs/swagger';",
+    IMPORTS,
+  ],
+  [
+    'a REST route that does not declare its access',
+    `${CTX}/orders.controller.ts`,
+    "@Controller('orders') class C { @Get() list() {} }",
+    SYNTAX,
+  ],
+  [
+    'a GraphQL operation that does not declare its access',
+    'apps/api/src/graphql/resolvers/order.resolver.ts',
+    '@Resolver() class R { @Query(() => Order) order() {} }',
+    SYNTAX,
+  ],
+  [
+    'class-validator in a controller',
+    `${CTX}/presentation/controllers/orders.controller.ts`,
+    "import { IsString } from 'class-validator';",
+    IMPORTS,
+  ],
+  [
+    'the database in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
+    IMPORTS,
+  ],
+  [
+    'a queue in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { Queue } from 'bullmq';",
+    IMPORTS,
+  ],
+  [
+    'the storage in a scheduled task',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
+    IMPORTS,
+  ],
+  [
+    'the storage port in a listener',
+    `${CTX}/application/listeners/order.listener.ts`,
+    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
+    IMPORTS,
+  ],
+  [
+    'the mailer in a listener',
+    `${CTX}/application/listeners/order.listener.ts`,
+    "import { MailAdapter } from '@nestjs-fastify-nx/infra/mail';",
+    IMPORTS,
+  ],
+  [
+    'a framework in libs/shared',
+    'libs/shared/src/lib/order.ts',
+    "import { Injectable } from '@nestjs/common';",
+    IMPORTS,
+  ],
+  [
+    'class-validator in an app outside its DTO files',
+    'apps/worker/src/app/processors/order.processor.ts',
+    "import { IsString } from 'class-validator';",
+    IMPORTS,
+  ],
+  [
+    'an HTTP exception in the worker',
+    'apps/worker/src/app/processors/order.processor.ts',
+    "import { NotFoundException } from '@nestjs/common';",
+    IMPORTS,
+  ],
+  [
+    'a log with the message before the fields',
+    `${CTX}/create-order.ts`,
+    "class C { f(err: Error) { this.logger.error('Order failed', err); } }",
+    SYNTAX,
+  ],
+  [
+    'an error wrapped only to add context',
+    `${CTX}/create-order.ts`,
+    "try { f(); } catch (err) { throw new Error('Order failed', { cause: err }); }",
+    SYNTAX,
+  ],
+  [
     'a rule disabled inline',
     `${CTX}/create-order.ts`,
     "// eslint-disable-next-line no-console\nconsole.log('x');",
@@ -415,7 +506,38 @@ const ACCEPTED: [string, string, string][] = [
     `${CTX}/create-order.spec.ts`,
     `describe('x', () => {\n${'  it();\n'.repeat(60)}});`,
   ],
-  ['the console in the migration CLI', 'apps/migration/src/main.ts', "console.log('x');"],
+  [
+    'the process streams in the migration CLI',
+    'apps/migration/src/main.ts',
+    "process.stdout.write('x');",
+  ],
+  ...['Public()', "Roles('ADMIN')", "RequirePermission('order:read')", 'AnySignedInCaller()'].map(
+    (access): [string, string, string] => [
+      `a route that declares @${access}`,
+      `${CTX}/orders.controller.ts`,
+      `@Controller('orders') class C { @Get() @${access} list() {} }`,
+    ],
+  ),
+  [
+    'a route of a controller that declares its access',
+    'apps/api/src/common/health/orders.controller.ts',
+    "@Public() @Controller('orders') class C { @Get() list(@Query() query: ListQuery) {} }",
+  ],
+  [
+    'a scheduled task that dispatches a command',
+    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+    "import { CommandBus } from '@nestjs/cqrs';\nimport { PurgeOrdersCommand } from '@nestjs-fastify-nx/modules/orders';\nimport { DatabaseVacuumService } from '@nestjs-fastify-nx/infra/database';",
+  ],
+  [
+    'a log with the fields before the message',
+    `${CTX}/create-order.ts`,
+    "class C { f(err: Error) { this.logger.error({ err }, 'Order failed'); this.logger.log('Done'); } }",
+  ],
+  [
+    'decorators in a GraphQL DTO of the API',
+    'apps/api/src/graphql/dto/order.args.ts',
+    "import { IsString } from 'class-validator';",
+  ],
 ];
 
 describe('architecture rules', () => {
@@ -438,6 +560,8 @@ describe('the workspace ESLint config', () => {
     if (!config) throw new Error(`ESLint ignores ${filePath}.`);
     return config;
   }
+
+  beforeAll(() => configOf(workspace, REJECTED[0][1]), CONFIG_LOAD_TIMEOUT_MS);
 
   it.each([...files])('keeps every architecture rule for %s', async (filePath) => {
     const [actual, expected] = await Promise.all([

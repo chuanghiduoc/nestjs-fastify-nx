@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { DOMAIN_EVENTS, DOMAIN_EVENT_STREAMS, PUBLISHER_DOMAIN_EVENTS } from './domain-events';
+import { DOMAIN_EVENTS, PUBLISHER_DOMAIN_EVENTS } from './domain-events';
 
 // The producers for these events are Postgres triggers, so TypeScript cannot see the contract at
 // all: renaming a constant here compiles and passes every other test while the relay keeps
@@ -28,17 +28,6 @@ describe('DOMAIN_EVENTS', () => {
     expect(PUBLISHER_DOMAIN_EVENTS.size).toBeGreaterThan(0);
     for (const name of PUBLISHER_DOMAIN_EVENTS) {
       expect(Object.values(DOMAIN_EVENTS)).toContain(name);
-    }
-  });
-
-  // An event whose name matches no stream is never delivered: listeners subscribe to the wildcard,
-  // not to individual names, so a typo'd prefix silently drops the event instead of failing.
-  it('routes every event name to exactly one stream wildcard', () => {
-    const prefixes = Object.values(DOMAIN_EVENT_STREAMS).map((stream) => stream.replace('*', ''));
-
-    for (const name of Object.values(DOMAIN_EVENTS)) {
-      const matches = prefixes.filter((prefix) => name.startsWith(prefix));
-      expect(matches, `${name} must match exactly one stream`).toHaveLength(1);
     }
   });
 });

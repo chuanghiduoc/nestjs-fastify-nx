@@ -4,6 +4,7 @@
   "license": "MIT",
   "scripts": {
     "build": "nx run-many --target=build",
+    "check:workspace": "node tools/generators/src/workspace-checks/check.mjs",
     "clean": "node tools/scripts/clean-workspace.js",
     "codegen": "orval --config orval.config.ts",
     "codegen:export": "nx run api:codegen-export",

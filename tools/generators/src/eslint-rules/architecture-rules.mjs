@@ -37,12 +37,16 @@ const HTTP_NAMES = [
   'UnsupportedMediaTypeException',
 ];
 
+const CLASS_VALIDATOR = {
+  name: 'class-validator',
+  message: 'Use class-validator only in presentation DTO files.',
+};
 const DECORATORS = [
   {
     name: '@nestjs/swagger',
     message: 'Use Swagger decorators only in presentation DTOs and controllers.',
   },
-  { name: 'class-validator', message: 'Use class-validator only in presentation DTO files.' },
+  CLASS_VALIDATOR,
 ];
 const HTTP = [
   {
@@ -100,14 +104,47 @@ const DOMAIN_LAYERS = {
 };
 
 const SLOW_CLIENTS = {
-  regex: String.raw`^(?:axios|undici|nodemailer|@nestjs/axios|@aws-sdk/.+|(?:node:)?https?|@nestjs-fastify-nx/infra/storage)$`,
+  regex: String.raw`^(?:axios|undici|nodemailer|@nestjs/axios|@aws-sdk/.+|(?:node:)?https?|@nestjs-fastify-nx/infra/(?:storage|mail))$`,
   message: 'A listener holds a slot of the outbox relay. Add a job to a queue for slow work.',
+};
+const STORAGE_TOKENS = {
+  name: '@nestjs-fastify-nx/core',
+  importNames: ['STORAGE_PORT', 'OBJECT_EXPIRY_PORT'],
+};
+const STORAGE_IN_LISTENER = { ...STORAGE_TOKENS, message: SLOW_CLIENTS.message };
+
+const TASK_MESSAGE =
+  'A scheduled task keeps the schedule. Dispatch a command of the context that owns the data.';
+const STORAGE_IN_TASK = { ...STORAGE_TOKENS, message: TASK_MESSAGE };
+const DATA_CLIENTS_IN_TASK = [
+  {
+    name: '@nestjs-fastify-nx/infra/database',
+    importNames: ['PrismaService', 'Prisma'],
+    message: TASK_MESSAGE,
+  },
+];
+const INFRA_CLIENTS_IN_TASK = {
+  regex: String.raw`^(?:@nestjs/bullmq|bullmq|pg|ioredis|nodemailer|@aws-sdk/.+|@nestjs-fastify-nx/infra/(?:storage|mail))$`,
+  message: TASK_MESSAGE,
+};
+const FRAMEWORKS = {
+  regex: String.raw`^(?:@nestjs/.+|@nestjs-fastify-nx/.+|fastify|class-validator|class-transformer)$`,
+  message: 'libs/shared holds pure functions and constants. It does not know a framework.',
 };
 
 const PARAMETER_OWNERS = ':matches(:function, TSMethodSignature, TSEmptyBodyFunctionExpression)';
 const BOOLEAN_FLAG = `${PARAMETER_OWNERS} > Identifier.params[typeAnnotation.typeAnnotation.type="TSBooleanKeyword"]`;
 const DEFAULTED_BOOLEAN_FLAG = `${PARAMETER_OWNERS} > AssignmentPattern.params[right.raw=/^(true|false)$/]`;
+const ACCESS_DECLARATION =
+  ':has(> Decorator[expression.callee.name=/^(Public|Roles|RequirePermission|AnySignedInCaller)$/])';
+const ROUTE =
+  ':has(> Decorator[expression.callee.name=/^(Get|Post|Put|Patch|Delete|Head|Options|All|Query|Mutation|Subscription)$/])';
 const CLIENT_OWNER_CONVENTIONS = [
+  {
+    selector: `ClassDeclaration:not(${ACCESS_DECLARATION}) > ClassBody > MethodDefinition${ROUTE}:not(${ACCESS_DECLARATION})`,
+    message:
+      'Declare who can call this route: @RequirePermission(), @Roles(), @Public() or @AnySignedInCaller().',
+  },
   {
     selector:
       'NewExpression[callee.name="ParseUUIDPipe"]:not(:has(Property[key.name="version"] > Literal[value="7"]))',
@@ -150,6 +187,15 @@ const CLIENT_OWNER_CONVENTIONS = [
       'SQL from a string permits injection. Use the tagged template $executeRaw or $queryRaw.',
   },
   {
+    selector:
+      'CallExpression[callee.property.name=/^(log|warn|error|debug|verbose|fatal)$/]:matches([callee.object.name="logger"], [callee.object.property.name="logger"])[arguments.0.type=/^(Literal|TemplateLiteral)$/][arguments.1]',
+    message: 'Pino drops an argument after the message. Put the fields first.',
+  },
+  {
+    selector: 'NewExpression[callee.name="Error"] > ObjectExpression > Property[key.name="cause"]',
+    message: 'Log the context as fields, then throw the original error.',
+  },
+  {
     selector: 'MemberExpression[object.name="Prisma"][property.name="raw"]',
     message: 'Prisma.raw() puts an unescaped string in the SQL. Use a tagged template.',
   },
@@ -182,12 +228,12 @@ const NO_LAYER_HERE = {
     'A composition lib only wires routes and dispatches. Move this logic to the context that owns it.',
 };
 
-function restrict(name, files, { ignores = [], paths, patterns = [], syntax }) {
+function restrict(name, files, { paths, patterns = [], syntax }) {
   return {
     name: `architecture/${name}`,
     basePath: WORKSPACE_ROOT,
     files,
-    ignores: [...TEST_FILES, ...ignores],
+    ignores: TEST_FILES,
     rules: {
       ...(paths ? { 'no-restricted-imports': ['error', { paths, patterns }] } : {}),
       ...(syntax ? { 'no-restricted-syntax': ['error', ...syntax] } : {}),
@@ -213,7 +259,7 @@ export const architectureRules = defineConfig([
     name: 'architecture/structured-logs',
     basePath: WORKSPACE_ROOT,
     files: PRODUCTION_FILES,
-    ignores: [...TEST_FILES, 'apps/migration/**'],
+    ignores: TEST_FILES,
     rules: { 'no-console': 'error' },
   },
   {
@@ -233,9 +279,16 @@ export const architectureRules = defineConfig([
   restrict('client-owner', ['libs/infra/src/database/**/*.ts'], {
     syntax: CLIENT_OWNER_CONVENTIONS,
   }),
-  restrict('infra', ['libs/infra/src/**/*.ts'], {
-    ignores: ['**/*.controller.ts'],
-    paths: DECORATORS,
+  restrict('infra', ['libs/infra/src/**/*.ts'], { paths: DECORATORS }),
+  restrict('shared', ['libs/shared/src/**/*.ts'], { paths: [], patterns: [FRAMEWORKS] }),
+  restrict('app', ['apps/{worker,scheduler,migration}/src/**/*.ts'], {
+    paths: [...DECORATORS, ...HTTP],
+  }),
+  restrict('api', ['apps/api/src/**/*.ts'], { paths: [CLASS_VALIDATOR] }),
+  restrict('api-dto', ['apps/api/src/**/dto/**/*.ts', 'apps/api/src/**/*.dto.ts'], { paths: [] }),
+  restrict('scheduled-task', ['apps/scheduler/src/app/tasks/**/*.ts'], {
+    paths: [...DECORATORS, ...HTTP, ...DATA_CLIENTS_IN_TASK, STORAGE_IN_TASK],
+    patterns: [INFRA_CLIENTS_IN_TASK],
   }),
   restrict('core', ['libs/core/src/**/*.ts'], { paths: [...DECORATORS, ...HTTP] }),
   restrict('operation', [`${MODULES}/**/*.ts`], {
@@ -247,7 +300,7 @@ export const architectureRules = defineConfig([
     patterns: [DOMAIN_PACKAGES, DOMAIN_LAYERS],
   }),
   restrict('listener', [`${MODULES}/**/*.listener.ts`], {
-    paths: [...DECORATORS, ...HTTP],
+    paths: [...DECORATORS, ...HTTP, STORAGE_IN_LISTENER],
     patterns: [OUTER_LAYERS, SLOW_CLIENTS],
     syntax: [...CONVENTIONS, HTTP_CALL],
   }),
@@ -265,6 +318,11 @@ export const architectureRules = defineConfig([
     [`${MODULES}/*/presentation/**/*.ts`, `${MODULES}/*/*.controller.ts`, `${MODULES}/*/*.dto.ts`],
     { paths: [...DATABASE, ...DIRECT_DELIVERY], patterns: [ADAPTERS] },
   ),
+  restrict(
+    'controller',
+    [`${MODULES}/*/presentation/controllers/**/*.ts`, `${MODULES}/*/*.controller.ts`],
+    { paths: [...DATABASE, ...DIRECT_DELIVERY, CLASS_VALIDATOR], patterns: [ADAPTERS] },
+  ),
   restrict('module', [`${MODULES}/**/*.module.ts`], {
     paths: DECORATORS,
     syntax: [...CONVENTIONS, PRIVATE_EXPORTS],
@@ -274,6 +332,9 @@ export const architectureRules = defineConfig([
     syntax: [...CONVENTIONS, PRIVATE_BARREL_EXPORTS],
   }),
   restrict('composition', ['libs/composition/*/src/**/*.ts'], { paths: DATABASE_IN_COMPOSITION }),
+  restrict('composition-controller', ['libs/composition/*/src/**/*.controller.ts'], {
+    paths: [...DATABASE_IN_COMPOSITION, CLASS_VALIDATOR],
+  }),
   restrict('composition-layers', ['libs/composition/*/src/{domain,application}/**/*.ts'], {
     syntax: [NO_LAYER_HERE],
   }),

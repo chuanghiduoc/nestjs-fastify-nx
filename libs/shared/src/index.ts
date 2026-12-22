@@ -10,12 +10,7 @@ export {
   type EmailTemplate,
   redactSecretEmailBody,
 } from './lib/email-contract';
-export {
-  DOMAIN_EVENTS,
-  DOMAIN_EVENT_STREAMS,
-  PUBLISHER_DOMAIN_EVENTS,
-  type DomainEventType,
-} from './lib/domain-events';
+export { DOMAIN_EVENTS, type DomainEventType } from './lib/domain-events';
 export {
   SENSITIVE_REDACT_PATHS,
   SENSITIVE_REDACT_CENSOR,
@@ -25,7 +20,7 @@ export {
   serializeErrorSafely,
   type SafeSerializedError,
 } from './lib/logger-redact';
-export { intEnv, positiveIntEnv, boolEnv, stripEmptyEnvStrings } from './lib/env-readers';
+export { intEnv, positiveIntEnv, boolEnv } from './lib/env-readers';
 export {
   envFlag,
   databaseEnvShape,
@@ -48,7 +43,6 @@ export {
 } from './lib/env-schema';
 export { redisReconnectStrategy } from './lib/redis-reconnect';
 export {
-  compareNewestFirst,
   decodeCursor,
   encodeCursor,
   keysetAfter,

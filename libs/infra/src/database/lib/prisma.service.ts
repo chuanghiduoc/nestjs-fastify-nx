@@ -346,10 +346,12 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     const failures = results.filter((result) => result.status === 'rejected');
     if (failures.length === 0) {
       this.logger.log('Database connection closed');
-    } else {
+      return;
+    }
+    for (const failure of failures) {
       this.logger.error(
-        `DatabaseModule: ${failures.length} client(s) failed during disconnect`,
-        failures.map((failure) => String(failure.reason)).join('; '),
+        { err: failure.reason as unknown },
+        'Failed to disconnect a database client',
       );
     }
   }
