@@ -378,6 +378,18 @@ const REJECTED: [string, string, string, string][] = [
     'class D { @Exclude() secret!: string; }',
     SYNTAX,
   ],
+  [
+    'a field that a namespace decorator hides',
+    `${CTX}/orders.dto.ts`,
+    'class D { @transformer.Expose() secret!: string; }',
+    SYNTAX,
+  ],
+  [
+    'an interceptor that hides fields',
+    `${CTX}/orders.controller.ts`,
+    "import { ClassSerializerInterceptor } from '@nestjs/common'; const i = new ClassSerializerInterceptor(reflector);",
+    SYNTAX,
+  ],
   ['a negative total', `${CTX}/list-orders.ts`, 'const page = { totalCount: -1 };', SYNTAX],
   [
     'a regular expression for a UUID',
@@ -603,6 +615,11 @@ const ACCEPTED: [string, string, string][] = [
     'a regular expression for a name of this system',
     `${CTX}/domain/entities/order.entity.ts`,
     'const ORDER_CODE = /^ord-[a-z]{3}-\\d+$/;',
+  ],
+  [
+    'the TypeScript utility type Exclude',
+    `${CTX}/domain/entities/order.entity.ts`,
+    "type OpenOrder = Exclude<Order, { status: 'closed' }>;",
   ],
   [
     'the request without the user',

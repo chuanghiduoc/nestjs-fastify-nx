@@ -10,6 +10,8 @@ export interface TestContainers {
   teardown: () => Promise<void>;
 }
 
+const MAX_CONNECTIONS_OF_PARALLEL_WORKERS = 500;
+
 export const EPHEMERAL_POSTGRES_COMMAND = [
   'postgres',
   '-c',
@@ -18,6 +20,8 @@ export const EPHEMERAL_POSTGRES_COMMAND = [
   'synchronous_commit=off',
   '-c',
   'full_page_writes=off',
+  '-c',
+  `max_connections=${MAX_CONNECTIONS_OF_PARALLEL_WORKERS}`,
 ];
 
 // TESTCONTAINERS_REUSE=true enables container reuse across test runs. Disabled by default for CI.

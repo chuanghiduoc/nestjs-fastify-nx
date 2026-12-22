@@ -1,4 +1,6 @@
 import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Type } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
@@ -23,11 +25,11 @@ function cronMethodsOf(task: Type<CronTask>): string[] {
 }
 
 async function loadTasks(): Promise<Type<CronTask>[]> {
-  const names = readdirSync(__dirname)
+  const urls = readdirSync(__dirname)
     .filter((file) => file.endsWith(TASK_SUFFIX))
-    .map((file) => file.slice(0, -TASK_SUFFIX.length));
+    .map((file) => pathToFileURL(join(__dirname, file)).href);
   const modules = await Promise.all(
-    names.map((name) => import(`./${name}.task.ts`) as Promise<Record<string, Type<CronTask>>>),
+    urls.map((url) => import(url) as Promise<Record<string, Type<CronTask>>>),
   );
   return modules.flatMap((module) => Object.values(module));
 }
