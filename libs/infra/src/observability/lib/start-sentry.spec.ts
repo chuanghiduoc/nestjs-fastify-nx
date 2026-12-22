@@ -78,6 +78,7 @@ describe('startSentry', () => {
       userInfo: false,
       cookies: false,
       httpBodies: [],
+      urlQueryParams: false,
       databaseQueryData: false,
       queues: false,
       stackFrameVariables: false,

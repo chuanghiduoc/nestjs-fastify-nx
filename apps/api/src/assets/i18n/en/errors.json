@@ -7,10 +7,10 @@
   },
   "upload": {
     "mime_not_allowed": "Mime type \"{contentType}\" is not allowed",
-    "object_not_found": "No object stored at \"{key}\"",
-    "size_out_of_range": "Object size {size} bytes is outside the allowed range (1..{max})",
-    "magic_bytes_mismatch": "Magic bytes indicate \"{detected}\" but Content-Type is \"{declared}\"",
-    "magic_bytes_unknown": "Object at \"{key}\" has no recognized binary signature"
+    "object_not_found": "No object stored at that key",
+    "size_out_of_range": "Object size is outside the allowed range (1..{max} bytes)",
+    "magic_bytes_mismatch": "Magic bytes do not match the declared Content-Type",
+    "magic_bytes_unknown": "Object has no recognized binary signature"
   },
   "users": {
     "not_found": "User not found"

@@ -4,7 +4,7 @@
 
 - Docker 24+ and Docker Compose v2
 - Access to a container registry (GHCR, ECR, Docker Hub)
-- PostgreSQL 18 and Redis 8 in production
+- PostgreSQL 19 and Redis 8 in production
 - S3-compatible storage (bundled Garage, or an external S3)
 
 ## Environment Variables
@@ -192,7 +192,7 @@ processes plus the data tier. Measured idle with `docker stats` on the productio
 
 The scanner is the single largest consumer, which is why it is no longer part of the default stack.
 Merging api, worker and scheduler into one _process_ would save roughly one Node baseline
-(~150 MiB) but would put the RLS-bypassing worker/scheduler database roles inside the request
+(~150 MiB) but would put the scheduler database role, which bypasses RLS, inside the request
 path — see `docs/contributor-gotchas.md` on per-process credentials — so the processes stay separate.
 They already share one _image_ (see "One image, three processes").
 

@@ -1,13 +1,9 @@
-import { HttpStatus, UnprocessableEntityException, ValidationPipe } from '@nestjs/common';
-import type { ValidationError, ValidationPipeOptions } from '@nestjs/common';
-import { z } from 'zod';
-import {
-  ERROR_CODES,
-  validatorToCode,
-  type ValidationErrorItemDto,
-} from '@nestjs-fastify-nx/contracts';
+import { HttpStatus, ValidationPipe } from '@nestjs/common';
+import type { ArgumentMetadata, ValidationError, ValidationPipeOptions } from '@nestjs/common';
+import { validatorToCode, type ValidationErrorItemDto } from '@nestjs-fastify-nx/contracts';
 import { mapConstraintToI18nKey, VALIDATION_CONSTRAINT_KEYS } from '@nestjs-fastify-nx/infra/i18n';
-import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { findNulCharacterError } from './nul-character';
+import { appendPath, toValidationException } from './validation-exception';
 
 export class ProblemDetailsValidationPipe extends ValidationPipe {
   constructor(options: ValidationPipeOptions = {}) {
@@ -18,17 +14,17 @@ export class ProblemDetailsValidationPipe extends ValidationPipe {
       stopAtFirstError: false,
       errorHttpStatusCode: HttpStatus.UNPROCESSABLE_ENTITY,
       ...options,
-      exceptionFactory: (validationErrors: ValidationError[] = []) => {
-        const errors = flattenValidationErrors(validationErrors);
-        return new UnprocessableEntityException({
-          code: ERROR_CODES.VALIDATION_FAILED,
-          // GlobalExceptionFilter rewrites title/message from these keys based on the resolved locale.
-          title: I18N_KEYS.validation.failed_title,
-          message: I18N_KEYS.validation.failed_detail,
-          errors,
-        });
-      },
+      exceptionFactory: (validationErrors: ValidationError[] = []) =>
+        toValidationException(flattenValidationErrors(validationErrors)),
     });
+  }
+
+  override async transform(value: unknown, metadata: ArgumentMetadata): Promise<unknown> {
+    const nulCharacterError =
+      metadata.type === 'custom' ? undefined : findNulCharacterError(value, metadata.data);
+    if (nulCharacterError) throw toValidationException([nulCharacterError]);
+    const transformed: unknown = await super.transform(value, metadata);
+    return transformed;
   }
 }
 
@@ -61,12 +57,6 @@ function flattenValidationErrors(
   }
 
   return flat;
-}
-
-// Numeric index uses bracket notation to avoid ambiguity with property names that look like numbers.
-function appendPath(parent: string, property: string): string {
-  if (!parent) return property;
-  return z.regexes.integer.test(property) ? `${parent}[${property}]` : `${parent}.${property}`;
 }
 
 function extractConstraintArgs(

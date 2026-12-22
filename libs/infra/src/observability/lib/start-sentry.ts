@@ -27,7 +27,7 @@ function scrub(value: unknown, depth = 0, seen = new WeakSet<object>()): void {
     if (SENSITIVE_KEY.test(key)) {
       (value as Record<string, unknown>)[key] = '[Filtered]';
     } else if (typeof child === 'string') {
-      (value as Record<string, unknown>)[key] = /(^|\.)(url|uri|request_url)$/i.test(key)
+      (value as Record<string, unknown>)[key] = /(^|\.)(url|uri|request_url)(\.full)?$/i.test(key)
         ? sanitizeUrlForLogging(child)
         : sanitizeSensitiveText(child);
     } else {
@@ -73,6 +73,7 @@ export function startSentry(options: StartSentryOptions): boolean {
       userInfo: false,
       cookies: false,
       httpBodies: [],
+      urlQueryParams: false,
       databaseQueryData: false,
       queues: false,
       stackFrameVariables: false,
@@ -82,6 +83,10 @@ export function startSentry(options: StartSentryOptions): boolean {
     beforeSend(event) {
       scrub(event);
       return event;
+    },
+    beforeSendSpan(span) {
+      scrub(span);
+      return span;
     },
   });
   return true;

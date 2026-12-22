@@ -3,6 +3,8 @@ export type { TestContainers } from './lib/containers/test-containers';
 export { DatabaseCleaner } from './lib/helpers/database-cleaner';
 export { deployTestMigrations } from './lib/helpers/deploy-test-migrations';
 export { provisionRlsRole, rlsRoleUrl } from './lib/helpers/rls-role';
+export { startRecordingServer } from './lib/helpers/recording-server';
+export type { RecordingServer } from './lib/helpers/recording-server';
 export { schedulerRoleUrl } from './lib/helpers/runtime-roles';
 export { systemScoped } from './lib/helpers/system-scoped';
 export { createEmptyTestDatabase, createMigratedTestDatabase } from './lib/helpers/test-database';

@@ -289,13 +289,13 @@ describe('ConfirmUploadHandler — concurrency and recovery', () => {
     await expect(handler.execute(command())).rejects.toThrow('boom');
   });
 
-  it('fails when a duplicate race resolves but the concurrent row cannot be found', async () => {
+  it('answers not found when the source key belongs to a deleted file', async () => {
     const { handler, storage, files } = build();
     storage.head.mockResolvedValue(validMeta());
     files.create.mockResolvedValue('duplicate');
     files.findBySourceKey.mockResolvedValue(null);
 
-    await expect(handler.execute(command())).rejects.toThrow('Failed to finalize upload');
+    await expect(handler.execute(command())).rejects.toMatchObject({ kind: 'not_found' });
   });
 
   it('answers 409-retryable while a concurrent confirm has not published the object yet', async () => {

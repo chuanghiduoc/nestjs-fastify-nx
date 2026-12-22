@@ -119,16 +119,14 @@ export class ConfirmUploadHandler implements ICommandHandler<
     const outcome = await this.files.create(props);
     if (outcome === 'duplicate') {
       const concurrent = await this.files.findBySourceKey(command.sourceKey);
-      if (concurrent) {
-        if (
-          concurrent.organizationId !== command.organizationId ||
-          concurrent.userId !== command.userId
-        ) {
-          throw objectNotFound();
-        }
-        return this.recoverExisting(concurrent, command.correlationId);
+      if (
+        !concurrent ||
+        concurrent.organizationId !== command.organizationId ||
+        concurrent.userId !== command.userId
+      ) {
+        throw objectNotFound();
       }
-      throw this.commitFailed();
+      return this.recoverExisting(concurrent, command.correlationId);
     }
 
     const record = StoredFile.create(props);
