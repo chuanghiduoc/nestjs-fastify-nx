@@ -11,12 +11,9 @@ export class ConfirmUploadDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(256)
-  @Matches(
-    /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/)?[A-Za-z0-9._-]+$/i,
-    {
-      message:
-        'key must be a previously issued uploads/<user-id>/<organization-id>/<file-id>.<ext> path',
-    },
-  )
+  @Matches(/^uploads\/[\w-]+\/(?:[\w-]+\/)?[\w.-]+$/, {
+    message:
+      'key must be a previously issued uploads/<user-id>/<organization-id>/<file-id>.<ext> path',
+  })
   key!: string;
 }

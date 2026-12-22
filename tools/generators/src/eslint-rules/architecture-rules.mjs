@@ -216,7 +216,7 @@ const CONVENTIONS = [
       'Lint reads the tables of a statement from one template. Write the full SQL in $queryRaw or $executeRaw, and use = ANY(${ids}) for a list.',
   },
   {
-    selector: 'Literal[regex.pattern=/^\\^\\[[^\\]]+\\]\\{8\\}-/]',
+    selector: 'Literal[regex.pattern=/\\{8\\}.*\\{4\\}.*\\{12\\}|a-f[^\\]]*\\]\\{36\\}/i]',
     message:
       'Do not write a regular expression for a UUID. Use ParseUUIDPipe, @IsUUID() or isPostgresUuid().',
   },

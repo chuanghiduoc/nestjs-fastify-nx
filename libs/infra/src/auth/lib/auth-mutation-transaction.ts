@@ -19,8 +19,13 @@ interface MutationScope {
 
 const ORGANIZATION_MUTATIONS = [
   '/organization/accept-invitation',
-  '/organization/invite-member',
+  '/organization/create',
+  '/organization/delete',
   '/organization/delete-role',
+  '/organization/invite-member',
+  '/organization/leave',
+  '/organization/remove-member',
+  '/organization/remove-team',
   '/organization/update-role',
 ] as const;
 

@@ -15,7 +15,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
 import type { AuthenticatedApiKey, AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
-import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
+import { isPostgresUuid, positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import {
   assertMagicBytesMatch,
   assertMimeAllowed,
@@ -44,7 +44,7 @@ const DEFAULT_MAX_CONCURRENT_REQUESTS = 4;
 const DEFAULT_MAX_CONCURRENT_REQUESTS_PER_USER = 2;
 const CAPACITY_RETRY_AFTER_SECONDS = '1';
 const SPOOL_FULL_RETRY_AFTER_SECONDS = '30';
-const SPOOL_FILE_NAME = /^upload-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const SPOOL_FILE_PREFIX = 'upload-';
 const prepared = new WeakMap<FastifyRequest, Promise<PreparedMultipartUpload[]>>();
 let activeRequests = 0;
 let spoolSweptAt = 0;
@@ -132,12 +132,16 @@ function sweepAbandonedSpoolFiles(request: FastifyRequest, directory: string): v
   );
 }
 
+function isSpoolFile(name: string): boolean {
+  return name.startsWith(SPOOL_FILE_PREFIX) && isPostgresUuid(name.slice(SPOOL_FILE_PREFIX.length));
+}
+
 export async function removeSpoolFilesOlderThan(
   directory: string,
   cutoffMs: number,
 ): Promise<void> {
   for (const name of await readdir(directory)) {
-    if (!SPOOL_FILE_NAME.test(name)) continue;
+    if (!isSpoolFile(name)) continue;
     const path = join(directory, name);
     const entry = await stat(path).catch(() => undefined);
     if (entry && entry.mtimeMs < cutoffMs) await rm(path, { force: true });
@@ -197,7 +201,7 @@ async function receiveFiles(
     if (files.length >= maxFiles)
       throw new PayloadTooLargeException('Upload exceeds the file count limit.');
     assertMimeAllowed(part.mimetype);
-    const filepath = join(directory, `upload-${randomUUID()}`);
+    const filepath = join(directory, `${SPOOL_FILE_PREFIX}${randomUUID()}`);
     paths.push(filepath);
     files.push(await saveFile(part, { filepath, maximum, budget, signal }));
   }

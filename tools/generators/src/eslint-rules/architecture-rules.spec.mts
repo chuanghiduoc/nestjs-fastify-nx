@@ -398,6 +398,24 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
+    'a regular expression with a UUID inside it',
+    `${CTX}/orders.dto.ts`,
+    'const KEY = /^orders\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.pdf$/;',
+    SYNTAX,
+  ],
+  [
+    'a regular expression with a repeated group of a UUID',
+    `${CTX}/orders.dto.ts`,
+    'const NAME = /^order-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;',
+    SYNTAX,
+  ],
+  [
+    'a regular expression for the characters of a UUID',
+    `${CTX}/orders.dto.ts`,
+    'const ORDER_ID = /^[0-9a-f-]{36}$/i;',
+    SYNTAX,
+  ],
+  [
     'a regular expression for an integer',
     'apps/api/src/orders.ts',
     'const isQuantity = (value: string) => /^\\d+$/.test(value);',
