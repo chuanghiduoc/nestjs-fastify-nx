@@ -78,9 +78,12 @@ type OAuthCredentials = { clientId: string; clientSecret: string };
 
 // Returns a provider's OAuth pair only when BOTH id and secret are set, so a
 // half-configured provider stays disabled rather than failing at request time.
-function readOAuthPair(prefix: string): OAuthCredentials | undefined {
-  const clientId = process.env[`${prefix}_CLIENT_ID`]?.trim();
-  const clientSecret = process.env[`${prefix}_CLIENT_SECRET`]?.trim();
+function toOAuthPair(
+  rawClientId: string | undefined,
+  rawClientSecret: string | undefined,
+): OAuthCredentials | undefined {
+  const clientId = rawClientId?.trim();
+  const clientSecret = rawClientSecret?.trim();
   if (!clientId || !clientSecret) return undefined;
   return { clientId, clientSecret };
 }
@@ -89,11 +92,14 @@ function readOAuthPair(prefix: string): OAuthCredentials | undefined {
 // is opt-in via env — no env means the provider is simply absent from the config.
 export function buildSocialProviders(): NonNullable<BetterAuthOptions['socialProviders']> {
   const providers: NonNullable<BetterAuthOptions['socialProviders']> = {};
-  const google = readOAuthPair('GOOGLE');
+  const google = toOAuthPair(process.env['GOOGLE_CLIENT_ID'], process.env['GOOGLE_CLIENT_SECRET']);
   if (google) providers.google = google;
-  const github = readOAuthPair('GITHUB');
+  const github = toOAuthPair(process.env['GITHUB_CLIENT_ID'], process.env['GITHUB_CLIENT_SECRET']);
   if (github) providers.github = github;
-  const facebook = readOAuthPair('FACEBOOK');
+  const facebook = toOAuthPair(
+    process.env['FACEBOOK_CLIENT_ID'],
+    process.env['FACEBOOK_CLIENT_SECRET'],
+  );
   if (facebook) providers.facebook = facebook;
   return providers;
 }

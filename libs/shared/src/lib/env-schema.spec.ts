@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import {
   envFlag,
+  nodeEnvShape,
   outboxRelayEnvShape,
   parseEnvOrThrow,
   refineDatabasePoolBounds,
@@ -25,6 +26,14 @@ describe('envFlag', () => {
     expect(schema.parse({ FLAG: 'true' }).FLAG).toBe(true);
     expect(schema.parse({ FLAG: 'false' }).FLAG).toBe(false);
     expect(schema.parse({ FLAG: 'yes' }).FLAG).toBe(false);
+  });
+});
+
+describe('nodeEnvShape', () => {
+  it('refuses a LOG_PRETTY value that the logger would read as true', () => {
+    const schema = z.object(nodeEnvShape());
+    expect(schema.parse({}).LOG_PRETTY).toBe('true');
+    expect(() => schema.parse({ LOG_PRETTY: 'False' })).toThrow();
   });
 });
 
