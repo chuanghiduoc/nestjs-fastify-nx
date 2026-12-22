@@ -142,9 +142,9 @@ for svc in "${SERVICES[@]}"; do
   [[ -n "$stale" ]] && docker rm -f $stale 2>/dev/null || true
 done
 
-# API_REPLICAS / WORKER_REPLICAS only take effect in Swarm (deploy.replicas is
-# ignored by plain `docker compose up`); the passthrough keeps them visible in
-# the process environment without changing dev behaviour.
+# API_REPLICAS / WORKER_REPLICAS have no effect here: plain `docker compose up`
+# honours deploy.replicas, but only compose.prod.yml and compose.swarm.yml set it.
+# The passthrough keeps them visible in the process environment.
 #
 # --wait is the gate for worker/scheduler: the HTTP smoke test below only covers api, so
 # without it a crash-looping worker still exits 0.
