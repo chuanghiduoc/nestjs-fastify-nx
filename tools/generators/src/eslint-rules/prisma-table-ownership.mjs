@@ -49,13 +49,17 @@ function sequenceIndex(segments, sequence) {
   );
 }
 
+function groupAccessorOf(segments, group) {
+  const rootIndex = sequenceIndex(segments, ['libs', group, 'src']);
+  if (rootIndex === -1) return undefined;
+  const folderIndex = rootIndex + 3;
+  return segments.length > folderIndex + 1 ? `${group}/${segments[folderIndex]}` : undefined;
+}
+
 export function accessorOf(filename) {
   const segments = splitPath(filename);
-  const modulesIndex = sequenceIndex(segments, ['libs', 'modules', 'src']);
-  if (modulesIndex !== -1) {
-    const folderIndex = modulesIndex + 3;
-    return segments.length > folderIndex + 1 ? `modules/${segments[folderIndex]}` : undefined;
-  }
+  const groupAccessor = groupAccessorOf(segments, 'modules') ?? groupAccessorOf(segments, 'infra');
+  if (groupAccessor) return groupAccessor;
   const appIndex = segments.findIndex(
     (segment, index) => segment === 'apps' && segments[index + 2] === 'src',
   );

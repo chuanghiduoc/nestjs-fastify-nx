@@ -39,10 +39,10 @@ describe('TABLE_OWNERS', () => {
 describe('TABLE_GRANTS', () => {
   const models = loadPrismaSchema();
 
-  it('grants only declared models to existing contexts or apps', () => {
+  it('grants only declared models to existing contexts, infra folders or apps', () => {
     for (const grant of TABLE_GRANTS) {
       expect(models.has(grant.model), grant.model).toBe(true);
-      expect(grant.accessor).toMatch(/^(modules|apps)\//);
+      expect(grant.accessor).toMatch(/^(modules|infra|apps)\//);
       expect(folderExists(grant.accessor), grant.accessor).toBe(true);
       expect(['read', 'write']).toContain(grant.access);
       expect(grant.reason.trim()).not.toBe('');

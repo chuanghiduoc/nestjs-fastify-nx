@@ -324,7 +324,7 @@ export default defineConfig(
   },
 
   {
-    files: ['libs/modules/src/**/*.ts', 'apps/*/src/**/*.ts'],
+    files: ['libs/modules/src/**/*.ts', 'libs/infra/src/**/*.ts', 'apps/*/src/**/*.ts'],
     ignores: ['**/*.spec.ts', '**/*.test.ts', '**/*.integration.ts', '**/e2e/**'],
     plugins: {
       'libs-groups': libsGroupsPlugin,

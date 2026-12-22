@@ -97,7 +97,7 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
       code: moduleCode('const summary = { memberships: [] }; return summary;'),
       filename: USERS_FILE,
     },
-    { code: moduleCode('return db.featureFlag.findMany();'), filename: INFRA_FILE },
+    { code: moduleCode('return db.account.findMany();'), filename: INFRA_FILE },
     { code: moduleCode("return db.user['findMany']();"), filename: ORGANIZATIONS_FILE },
     {
       code: moduleCode('const users = db.user; return users.deleteMany({});'),
@@ -118,6 +118,11 @@ ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
     {
       code: moduleCode('return db.featureFlag.findMany();'),
       filename: USERS_FILE,
+      errors: [{ messageId: 'foreignDelegate' }],
+    },
+    {
+      code: moduleCode('return db.featureFlag.findMany();'),
+      filename: INFRA_FILE,
       errors: [{ messageId: 'foreignDelegate' }],
     },
     {
