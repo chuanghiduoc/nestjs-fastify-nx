@@ -88,16 +88,15 @@ export class PrismaTermRepository implements TermRepositoryPort {
     acceptedAt: Date;
     ipAddress: string | null;
   }): Promise<void> {
-    await this.prisma.writeTarget().termAcceptance.upsert({
-      where: { termId_userId: { termId: input.termId, userId: input.userId } },
-      create: {
+    await this.prisma.writeTarget().termAcceptance.createMany({
+      data: {
         termId: input.termId,
         userId: input.userId,
         acceptedAt: input.acceptedAt,
         ipAddress: input.ipAddress,
       },
       // Acceptance is a point in time that already happened; re-submitting must not move it.
-      update: {},
+      skipDuplicates: true,
     });
   }
 
