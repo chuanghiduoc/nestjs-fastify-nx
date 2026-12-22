@@ -199,6 +199,33 @@ describe('Better Auth organization role policy (integration)', () => {
     });
   });
 
+  describe('input that the policy cannot resolve', () => {
+    it.each(['not-a-uuid', 'policy'])('invites nobody to the organization id %s', async (id) => {
+      await expect(
+        auth.api.createInvitation({
+          headers: owner.headers,
+          body: { email: INVITEE_EMAIL, role: SYSTEM_ROLES.MEMBER, organizationId: id },
+        }),
+      ).rejects.toThrow();
+      expect(await admin.db.invitation.count()).toBe(0);
+    });
+
+    it('invites nobody to a role that the organization does not define', async () => {
+      await expect(invite(owner, 'ghost')).rejects.toMatchObject({ statusCode: 400 });
+      expect(await pendingInvitations()).toHaveLength(0);
+    });
+
+    it('invites nobody to a role whose permissions cannot be parsed', async () => {
+      const administrator = await join('administrator@policy.test', SYSTEM_ROLES.ADMIN);
+      await admin.db.organizationRole.create({
+        data: { organizationId, role: 'broken', permission: '{not json' },
+      });
+
+      await expect(invite(administrator, 'broken')).rejects.toThrow();
+      expect(await pendingInvitations()).toHaveLength(0);
+    });
+  });
+
   describe('pending invitations', () => {
     it('keeps the previous invitation when a new one names several teams', async () => {
       const previous = await invite(owner, SYSTEM_ROLES.MEMBER);
