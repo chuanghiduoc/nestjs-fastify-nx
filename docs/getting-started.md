@@ -182,26 +182,26 @@ send the cookie from the same origin; other clients should use `auth.token`.
 
 ## Where to find the code
 
-| Concern                                     | Location                             |
-| ------------------------------------------- | ------------------------------------ |
-| HTTP bootstrap, CORS, Helmet, rate limiting | `apps/api/src/main.ts`               |
-| Authentication, sessions, and role guards   | `libs/infra/src/auth`                |
-| User use cases and repositories             | `libs/modules/src/users`             |
-| Upload presign and confirmation             | `libs/modules/src/upload`            |
-| Roles, teams, invitations                   | `libs/modules/src/organizations`     |
-| Machine credentials                         | `libs/modules/src/api-keys`          |
-| In-app notifications                        | `libs/modules/src/notifications`     |
-| Feature flags                               | `libs/modules/src/feature-flags`     |
-| Legal terms and acceptance                  | `libs/modules/src/terms`             |
-| Session listing and revocation              | `libs/modules/src/sessions`          |
-| Audit trail                                 | `libs/modules/src/audit-log`         |
-| Permission catalog and system roles         | `libs/shared/src/lib/permissions.ts` |
-| Prisma schema and migrations                | `prisma/`                            |
-| Queue processing                            | `apps/worker`                        |
-| Cron jobs and outbox relay                  | `apps/scheduler`                     |
-| Database, Redis, and S3 adapters            | `libs/infra/src`                     |
-| DTOs, errors, and OpenAPI contracts         | `libs/contracts`                     |
-| Generated REST client                       | `libs/api-client`                    |
+| Concern                                     | Location                                       |
+| ------------------------------------------- | ---------------------------------------------- |
+| HTTP bootstrap, CORS, Helmet, rate limiting | `apps/api/src/bootstrap/configure-http-app.ts` |
+| Authentication, sessions, and role guards   | `libs/infra/src/auth`                          |
+| User use cases and repositories             | `libs/modules/src/users`                       |
+| Upload presign and confirmation             | `libs/modules/src/upload`                      |
+| Roles, teams, invitations                   | `libs/modules/src/organizations`               |
+| Machine credentials                         | `libs/modules/src/api-keys`                    |
+| In-app notifications                        | `libs/modules/src/notifications`               |
+| Feature flags                               | `libs/modules/src/feature-flags`               |
+| Legal terms and acceptance                  | `libs/modules/src/terms`                       |
+| Session listing and revocation              | `libs/modules/src/sessions`                    |
+| Audit trail                                 | `libs/modules/src/audit-log`                   |
+| Permission catalog and system roles         | `libs/shared/src/lib/permissions.ts`           |
+| Prisma schema and migrations                | `prisma/`                                      |
+| Queue processing                            | `apps/worker`                                  |
+| Cron jobs and outbox relay                  | `apps/scheduler`                               |
+| Database, Redis, and S3 adapters            | `libs/infra/src`                               |
+| DTOs, errors, and OpenAPI contracts         | `libs/contracts`                               |
+| Generated REST client                       | `libs/api-client`                              |
 
 If you change a DTO or a controller, run these commands:
 

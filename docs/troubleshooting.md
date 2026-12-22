@@ -445,7 +445,7 @@ the failing dependency from the JSON body of `/health`.
 
 ### Metrics endpoint returns 403 Forbidden or no data
 
-Endpoint: `GET /metrics` — the controller is `VERSION_NEUTRAL` and `main.ts`
+Endpoint: `GET /metrics` — the controller is `VERSION_NEUTRAL` and `configure-http-app.ts`
 excludes it from the global `api` prefix, so it carries neither `/api` nor `/v1`.
 
 Cause 1: `ENABLE_METRICS=false` in the env. Set it to `true` to enable Prometheus
