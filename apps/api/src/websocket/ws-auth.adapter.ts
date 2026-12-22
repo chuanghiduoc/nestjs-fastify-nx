@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'socket.io';
+import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
 import proxyaddr from 'proxy-addr';
 import type { BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
@@ -42,6 +43,8 @@ export interface WsSocketData {
   user?: { userId: string; email: string; role: string };
   connectionLease?: WsConnectionLease;
   messageBudget?: WsMessageBudget;
+  sessionReadAt?: number;
+  failedSessionReads?: number;
 }
 
 export interface WsMessageRateLimitOptions {
@@ -103,6 +106,13 @@ export interface WsAuthOptions {
 
 class WsPublicError extends Error {}
 
+const FIRST_SERVER_ERROR_STATUS = 500;
+
+export function isSessionRefusal(error: unknown): boolean {
+  if (error instanceof WsPublicError) return true;
+  return isAPIError(error) && error.statusCode < FIRST_SERVER_ERROR_STATUS;
+}
+
 export async function revalidateWsSession(auth: BetterAuthInstance, socket: Socket): Promise<void> {
   const cookieHeader = socket.handshake.headers['cookie'];
   const bearerToken =
@@ -144,11 +154,11 @@ export async function revalidateWsSession(auth: BetterAuthInstance, socket: Sock
     throw new WsPublicError('UNAUTHORIZED: Account not active');
   }
 
-  wsData(socket).user = {
-    userId: user.id,
-    email: user.email,
-    role: user.role,
-  };
+  Object.assign(wsData(socket), {
+    user: { userId: user.id, email: user.email, role: user.role },
+    sessionReadAt: Date.now(),
+    failedSessionReads: 0,
+  } satisfies WsSocketData);
 }
 
 export async function renewWsConnectionLease(redis: Redis, socket: Socket): Promise<void> {

@@ -300,5 +300,11 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
 - The signed session cookie cache lasts 60 seconds. `/api/v1/*` and the WebSocket revalidation
   always read the session row, so revocation there is immediate. `/api/auth/organization/*` can
   accept a cached cookie for up to 60 seconds.
+- The WebSocket revalidation disconnects a socket when the session is revoked or expired, or when the
+  account is not active. If the server cannot read the session, it keeps the socket and tries again in
+  the next cycle. It disconnects the socket at the fifth failed read in a row, or at a failed read
+  after five times `WS_SESSION_REVALIDATE_MS` without a successful read. With the default value, a
+  session that is revoked while the database is down can stay connected for five minutes plus
+  one cycle. A new connection is always refused while the server cannot read the session.
 - There is no server-side cap on concurrent sessions. Users can list and revoke their own devices
   through `/api/v1/sessions`. A cap is a product decision, not a security invariant.
