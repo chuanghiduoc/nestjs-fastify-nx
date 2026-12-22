@@ -5,6 +5,7 @@ import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { AuthorizationPort, EventPublisherPort } from '@nestjs-fastify-nx/core';
 import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
+import { ApiKeyIssuerService } from '../../application/api-key-issuer.service';
 import {
   CreateApiKeyCommand,
   CreateApiKeyHandler,
@@ -97,12 +98,14 @@ describe('PrismaApiKeyRepository (integration)', () => {
     function issueWith(publish: () => Promise<void>): Promise<unknown> {
       const handler = new CreateApiKeyHandler(
         repository,
-        {
-          permissionsFor: () => Promise.resolve([PERMISSIONS.FEATURE_FLAG_READ]),
-        } as unknown as AuthorizationPort,
+        new ApiKeyIssuerService(
+          {
+            permissionsFor: () => Promise.resolve([PERMISSIONS.FEATURE_FLAG_READ]),
+          } as unknown as AuthorizationPort,
+          new PrismaOrganizationMembershipRepository(prisma),
+        ),
         prisma,
         { publish } as unknown as EventPublisherPort,
-        new PrismaOrganizationMembershipRepository(prisma),
       );
       return handler.execute(
         new CreateApiKeyCommand({

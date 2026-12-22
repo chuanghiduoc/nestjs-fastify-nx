@@ -169,6 +169,64 @@ function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSign
   return controller.signal;
 }
 
+function openSpoolDirectory(request: FastifyRequest): string {
+  const dedicatedSpool = process.env['UPLOAD_SPOOL_DIR']?.trim();
+  if (!dedicatedSpool) return tmpdir();
+  sweepAbandonedSpoolFiles(request, dedicatedSpool);
+  return dedicatedSpool;
+}
+
+interface UploadSpool {
+  readonly directory: string;
+  readonly paths: string[];
+  readonly signal: AbortSignal;
+}
+
+async function receiveFiles(
+  request: FastifyRequest,
+  { directory, paths, signal }: UploadSpool,
+): Promise<PreparedMultipartUpload[]> {
+  const maximum = readUploadLimits().maxFileBytes;
+  const maxFiles = positiveIntEnv('UPLOAD_MAX_FILES', 10);
+  const budget = { remaining: positiveIntEnv('UPLOAD_MAX_TOTAL_BYTES', DEFAULT_MAX_TOTAL_BYTES) };
+  const files: PreparedMultipartUpload[] = [];
+  for await (const part of request.parts({ limits: UNCAPPED_PART_LIMITS(maximum) })) {
+    signal.throwIfAborted();
+    if (part.type !== 'file' || part.fieldname !== 'file')
+      throw new BadRequestException('Only file fields named file are accepted.');
+    if (files.length >= maxFiles)
+      throw new PayloadTooLargeException('Upload exceeds the file count limit.');
+    assertMimeAllowed(part.mimetype);
+    const filepath = join(directory, `upload-${randomUUID()}`);
+    paths.push(filepath);
+    files.push(await saveFile(part, { filepath, maximum, budget, signal }));
+  }
+  if (files.length === 0) throw new BadRequestException('At least one file is required.');
+  return files;
+}
+
+function isMultipartParserError(error: unknown): error is Error & { statusCode: number } {
+  return (
+    error instanceof Error &&
+    'statusCode' in error &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    error.code.startsWith('FST_') &&
+    typeof error.statusCode === 'number'
+  );
+}
+
+function rethrowUploadFailure(error: unknown, reply: FastifyReply): never {
+  if (isOutOfSpace(error)) {
+    void reply.header('retry-after', SPOOL_FULL_RETRY_AFTER_SECONDS);
+    throw new ServiceUnavailableException('Upload spool is full. Retry shortly.', { cause: error });
+  }
+  if (isMultipartParserError(error)) {
+    throw new HttpException('Invalid multipart upload.', error.statusCode, { cause: error });
+  }
+  throw error;
+}
+
 async function prepare(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -177,49 +235,15 @@ async function prepare(
   if (!request.isMultipart()) throw new BadRequestException('Expected multipart/form-data.');
   const signal = acquireRequest(request, reply);
   signal.throwIfAborted();
-  const dedicatedSpool = process.env['UPLOAD_SPOOL_DIR']?.trim();
-  if (dedicatedSpool) sweepAbandonedSpoolFiles(request, dedicatedSpool);
-  const spool = dedicatedSpool || tmpdir();
-  const maximum = readUploadLimits().maxFileBytes;
-  const maxFiles = positiveIntEnv('UPLOAD_MAX_FILES', 10);
-  const budget = { remaining: positiveIntEnv('UPLOAD_MAX_TOTAL_BYTES', DEFAULT_MAX_TOTAL_BYTES) };
-  const files: PreparedMultipartUpload[] = [];
+  const directory = openSpoolDirectory(request);
   const abort = (): void => {
     request.raw.destroy();
   };
   signal.addEventListener('abort', abort, { once: true });
   try {
-    for await (const part of request.parts({ limits: UNCAPPED_PART_LIMITS(maximum) })) {
-      signal.throwIfAborted();
-      if (part.type !== 'file' || part.fieldname !== 'file')
-        throw new BadRequestException('Only file fields named file are accepted.');
-      if (files.length >= maxFiles)
-        throw new PayloadTooLargeException('Upload exceeds the file count limit.');
-      assertMimeAllowed(part.mimetype);
-      const filepath = join(spool, `upload-${randomUUID()}`);
-      paths.push(filepath);
-      files.push(await saveFile(part, { filepath, maximum, budget, signal }));
-    }
-    if (files.length === 0) throw new BadRequestException('At least one file is required.');
-    return files;
+    return await receiveFiles(request, { directory, paths, signal });
   } catch (error) {
-    if (isOutOfSpace(error)) {
-      void reply.header('retry-after', SPOOL_FULL_RETRY_AFTER_SECONDS);
-      throw new ServiceUnavailableException('Upload spool is full. Retry shortly.', {
-        cause: error,
-      });
-    }
-    if (
-      error instanceof Error &&
-      'statusCode' in error &&
-      'code' in error &&
-      typeof error.code === 'string' &&
-      error.code.startsWith('FST_') &&
-      typeof error.statusCode === 'number'
-    ) {
-      throw new HttpException('Invalid multipart upload.', error.statusCode, { cause: error });
-    }
-    throw error;
+    return rethrowUploadFailure(error, reply);
   } finally {
     signal.removeEventListener('abort', abort);
   }

@@ -50,7 +50,7 @@ export class UploadVerificationProcessor extends WorkerHost implements OnApplica
     await this.cls.run(async () => {
       this.cls.set(REQUEST_CONTEXT_KEYS.organizationId, organizationId);
       await this.commandBus.execute(
-        new VerifyUploadCommand(key, declaredContentType, bucket, correlationId, finalAttempt),
+        new VerifyUploadCommand({ key, declaredContentType, bucket, correlationId, finalAttempt }),
       );
     });
   }

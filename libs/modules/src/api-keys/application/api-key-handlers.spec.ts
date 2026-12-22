@@ -5,6 +5,7 @@ import type { OrganizationMembershipPort } from '@nestjs-fastify-nx/modules/orga
 import { DOMAIN_EVENTS, PERMISSIONS, type Permission } from '@nestjs-fastify-nx/shared';
 import { ApiKey } from '../domain/entities/api-key.entity';
 import { InMemoryApiKeyRepository } from '../testing/in-memory-api-key-repository';
+import { ApiKeyIssuerService } from './api-key-issuer.service';
 import { CreateApiKeyHandler } from './commands/create-api-key';
 import { CreateApiKeyCommand } from './commands/create-api-key';
 import { RevokeApiKeyHandler } from './commands/revoke-api-key';
@@ -43,6 +44,10 @@ function authorizationHolding(permissions: readonly Permission[]): Authorization
   } as unknown as AuthorizationPort;
 }
 
+function issuerHolding(permissions: readonly Permission[]): ApiKeyIssuerService {
+  return new ApiKeyIssuerService(authorizationHolding(permissions), issuerIsMember);
+}
+
 function seedKey(repository: InMemoryApiKeyRepository, organizationId = ORG_ID): ApiKey {
   const { entity } = ApiKey.issue({
     organizationId,
@@ -65,10 +70,9 @@ describe('CreateApiKeyHandler', () => {
   it('returns the raw key exactly once and persists only its digest', async () => {
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
+      issuerHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
-      issuerIsMember,
     );
 
     const issued = await handler.execute(
@@ -94,10 +98,9 @@ describe('CreateApiKeyHandler', () => {
     const events = eventsDouble();
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
+      issuerHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       events,
-      issuerIsMember,
     );
 
     await handler.execute(
@@ -122,10 +125,9 @@ describe('CreateApiKeyHandler', () => {
   it('refuses a scope the caller does not hold', async () => {
     const handler = new CreateApiKeyHandler(
       repository,
-      authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]),
+      issuerHolding([PERMISSIONS.FEATURE_FLAG_READ]),
       prismaDouble,
       eventsDouble(),
-      issuerIsMember,
     );
 
     const execute = handler.execute(
@@ -144,10 +146,9 @@ describe('CreateApiKeyHandler', () => {
     const authorization = authorizationHolding([PERMISSIONS.FEATURE_FLAG_READ]);
     const handler = new CreateApiKeyHandler(
       repository,
-      authorization,
+      new ApiKeyIssuerService(authorization, issuerIsMember),
       prismaDouble,
       eventsDouble(),
-      issuerIsMember,
     );
 
     await handler.execute(

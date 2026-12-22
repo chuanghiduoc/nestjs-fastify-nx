@@ -47,7 +47,13 @@ describe('UploadVerificationProcessor', () => {
     await processor.process(job());
 
     expect(commandBus.execute).toHaveBeenCalledWith(
-      new VerifyUploadCommand('files/u/f.png', 'image/png', 'uploads', 'corr-1', false),
+      new VerifyUploadCommand({
+        key: 'files/u/f.png',
+        declaredContentType: 'image/png',
+        bucket: 'uploads',
+        correlationId: 'corr-1',
+        finalAttempt: false,
+      }),
     );
   });
 
@@ -63,7 +69,13 @@ describe('UploadVerificationProcessor', () => {
       await processor.process(job(attemptsMade));
 
       expect(commandBus.execute).toHaveBeenCalledWith(
-        new VerifyUploadCommand('files/u/f.png', 'image/png', 'uploads', 'corr-1', finalAttempt),
+        new VerifyUploadCommand({
+          key: 'files/u/f.png',
+          declaredContentType: 'image/png',
+          bucket: 'uploads',
+          correlationId: 'corr-1',
+          finalAttempt,
+        }),
       );
     },
   );

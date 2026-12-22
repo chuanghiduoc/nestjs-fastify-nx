@@ -38,6 +38,6 @@ export class PrismaPersonalOrganizationRepository implements PersonalOrganizatio
     };
 
     const transaction = this.prisma.currentTransaction;
-    return transaction ? create(transaction) : this.prisma.db.$transaction(create);
+    return transaction ? create(transaction) : this.prisma.transaction(create);
   }
 }
