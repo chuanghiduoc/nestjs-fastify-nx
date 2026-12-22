@@ -1,8 +1,15 @@
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { AUTHORIZATION_PORT, type AuthorizationPort } from '@nestjs-fastify-nx/core';
-import { PERMISSIONS, RESOURCE_TYPES } from '@nestjs-fastify-nx/shared';
-import { objectNotFound } from '../../domain/entities/stored-file.entity';
+import {
+  AUTHORIZATION_PORT,
+  EVENT_PUBLISHER_PORT,
+  type AuthorizationPort,
+  type EventPublisherPort,
+} from '@nestjs-fastify-nx/core';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { DOMAIN_EVENTS, PERMISSIONS, RESOURCE_TYPES, generateId } from '@nestjs-fastify-nx/shared';
+import type { FileDeletedPayload } from '../../contract';
+import { objectNotFound, type StoredFile } from '../../domain/entities/stored-file.entity';
 import {
   STORED_FILE_REPOSITORY,
   type StoredFileRepositoryPort,
@@ -25,6 +32,8 @@ export class DeleteUploadHandler implements ICommandHandler<DeleteUploadCommand,
   constructor(
     @Inject(STORED_FILE_REPOSITORY) private readonly files: StoredFileRepositoryPort,
     @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
+    private readonly prisma: PrismaService,
+    @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
   async execute(command: DeleteUploadCommand): Promise<void> {
@@ -50,12 +59,31 @@ export class DeleteUploadHandler implements ICommandHandler<DeleteUploadCommand,
     );
     if (!decision.allowed) throw objectNotFound();
 
-    const deleted = await this.files.softDelete(command.fileId);
+    const deleted = await this.softDeleteWithEvent(file, command.userId);
     if (!deleted) return;
 
     this.logger.log(
       { fileId: file.id, key: file.key, organizationId: file.organizationId },
       'Stored file soft-deleted',
     );
+  }
+
+  private softDeleteWithEvent(file: StoredFile, userId: string): Promise<boolean> {
+    const payload: FileDeletedPayload = { userId, ownerId: file.userId, key: file.key };
+
+    return this.prisma.transaction(async () => {
+      const deleted = await this.files.softDelete(file.id);
+      if (!deleted) return false;
+
+      await this.events.publish({
+        eventId: generateId(),
+        eventType: DOMAIN_EVENTS.FILES_DELETED,
+        aggregateId: file.id,
+        occurredAt: new Date(),
+        organizationId: file.organizationId,
+        payload,
+      });
+      return true;
+    });
   }
 }

@@ -35,6 +35,8 @@ function toEntity(row: ApiKeyRow): ApiKey {
   return ApiKey.reconstitute({ ...row, scopes: row.scopes as Permission[] });
 }
 
+const LAST_USE_RESOLUTION_MS = 60_000;
+
 @Injectable()
 export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
@@ -99,8 +101,10 @@ export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {
   }
 
   async recordUse(id: string, usedAt: Date): Promise<void> {
-    await this.prisma
-      .writeTarget()
-      .apiKey.updateMany({ where: { id }, data: { lastUsedAt: usedAt } });
+    const staleBefore = new Date(usedAt.getTime() - LAST_USE_RESOLUTION_MS);
+    await this.prisma.writeTarget().apiKey.updateMany({
+      where: { id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lte: staleBefore } }] },
+      data: { lastUsedAt: usedAt },
+    });
   }
 }

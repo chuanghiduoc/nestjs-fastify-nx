@@ -49,9 +49,17 @@
       "types": "./src/terms/index.ts",
       "default": "./src/terms/index.ts"
     },
+    "./terms/contract": {
+      "types": "./src/terms/contract/index.ts",
+      "default": "./src/terms/contract/index.ts"
+    },
     "./upload": {
       "types": "./src/upload/index.ts",
       "default": "./src/upload/index.ts"
+    },
+    "./upload/contract": {
+      "types": "./src/upload/contract/index.ts",
+      "default": "./src/upload/contract/index.ts"
     },
     "./users": {
       "types": "./src/users/index.ts",

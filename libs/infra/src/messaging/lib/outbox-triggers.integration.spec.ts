@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { generateId } from '@nestjs-fastify-nx/shared';
 
 /**
  * The three Better Auth-driven domain events are emitted by Postgres triggers, not by
@@ -144,5 +145,89 @@ describe('outbox triggers (integration)', () => {
 
     // Exactly one: the live row, not the expired one deleted in the same statement.
     expect(await countEvents('users.logged_out')).toBe(1);
+  });
+
+  describe('teams and invitations', () => {
+    async function storedEvents(eventType: string) {
+      const rows = await prisma.db.outboxEvent.findMany({ where: { eventType } });
+      return rows.map(({ organizationId, aggregateId, payload }) => ({
+        organizationId,
+        aggregateId,
+        payload: (payload as { payload: unknown }).payload,
+      }));
+    }
+
+    async function createOrganization(): Promise<string> {
+      const { id } = await prisma.db.organization.create({
+        data: { name: 'Acme', slug: `acme-${generateId()}` },
+      });
+      return id;
+    }
+
+    it('reports a team that is created, renamed and deleted', async () => {
+      const organizationId = await createOrganization();
+      const { id: teamId } = await prisma.db.team.create({
+        data: { organizationId, name: 'Platform' },
+      });
+      await prisma.db.team.update({ where: { id: teamId }, data: { name: 'Core' } });
+      await prisma.db.team.delete({ where: { id: teamId } });
+
+      const tenant = { organizationId, aggregateId: organizationId };
+      expect(await storedEvents('organizations.team_created')).toEqual([
+        { ...tenant, payload: { teamId, name: 'Platform' } },
+      ]);
+      expect(await storedEvents('organizations.team_renamed')).toEqual([
+        { ...tenant, payload: { teamId, oldName: 'Platform', name: 'Core' } },
+      ]);
+      expect(await storedEvents('organizations.team_deleted')).toEqual([
+        { ...tenant, payload: { teamId, name: 'Core' } },
+      ]);
+    });
+
+    it('stays silent when a team update keeps the name', async () => {
+      const organizationId = await createOrganization();
+      const { id } = await prisma.db.team.create({ data: { organizationId, name: 'Platform' } });
+
+      await prisma.db.team.update({ where: { id }, data: { name: 'Platform', memberCount: 1 } });
+
+      expect(await countEvents('organizations.team_renamed')).toBe(0);
+    });
+
+    it('stays silent for the teams of a deleted organization', async () => {
+      const organizationId = await createOrganization();
+      await prisma.db.team.create({ data: { organizationId, name: 'Platform' } });
+
+      await prisma.db.organization.delete({ where: { id: organizationId } });
+
+      expect(await countEvents('organizations.team_deleted')).toBe(0);
+      expect(await countEvents('organizations.deleted')).toBe(1);
+    });
+
+    it('reports a canceled invitation once and ignores the other statuses', async () => {
+      const organizationId = await createOrganization();
+      const inviterId = await createUser('inviter@trigger.test');
+      const invite = (email: string) =>
+        prisma.db.invitation.create({
+          data: { organizationId, inviterId, email, role: 'member', expiresAt: new Date() },
+        });
+      const canceled = await invite('canceled@trigger.test');
+      const rejected = await invite('rejected@trigger.test');
+
+      const cancel = { where: { id: canceled.id }, data: { status: 'canceled' } };
+      await prisma.db.invitation.update(cancel);
+      await prisma.db.invitation.update(cancel);
+      await prisma.db.invitation.update({
+        where: { id: rejected.id },
+        data: { status: 'rejected' },
+      });
+
+      expect(await storedEvents('organizations.invitation_canceled')).toEqual([
+        {
+          organizationId,
+          aggregateId: organizationId,
+          payload: { invitationId: canceled.id, email: 'canceled@trigger.test', role: 'member' },
+        },
+      ]);
+    });
   });
 });

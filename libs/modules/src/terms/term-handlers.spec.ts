@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DomainException } from '@nestjs-fastify-nx/core';
-import { generateId } from '@nestjs-fastify-nx/shared';
+import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import { Term, TERM_TYPE } from './term.entity';
 import type { TermRepositoryPort } from './term-repository.port';
 import { InMemoryTermRepository } from './in-memory-term-repository';
@@ -14,8 +15,17 @@ import { PublishTermHandler } from './publish-term';
 import { PublishTermCommand } from './publish-term';
 import { AcceptTermHandler } from './accept-term';
 import { AcceptTermCommand } from './accept-term';
+import { termCreatedPayloadSchema, termPublishedPayloadSchema } from './contract';
 
 const USER_ID = '019dd1a5-9235-70db-8d57-54ef91300001';
+
+const prismaDouble = {
+  transaction: (fn: () => Promise<unknown>) => fn(),
+} as unknown as PrismaService;
+
+function eventsDouble() {
+  return { publish: vi.fn(), publishAll: vi.fn() };
+}
 
 function bindAll(repository: InMemoryTermRepository): TermRepositoryPort {
   return {
@@ -52,14 +62,17 @@ describe('Term entity', () => {
 
 describe('term handlers', () => {
   let repository: InMemoryTermRepository;
+  let events: ReturnType<typeof eventsDouble>;
 
   beforeEach(() => {
     repository = new InMemoryTermRepository();
+    events = eventsDouble();
   });
 
   it('creates a draft that is not published', async () => {
-    const created = await new CreateTermHandler(repository).execute(
+    const created = await new CreateTermHandler(repository, prismaDouble, events).execute(
       new CreateTermCommand({
+        userId: USER_ID,
         type: TERM_TYPE.TERMS_OF_SERVICE,
         version: 'v1',
         content: 'body',
@@ -70,8 +83,9 @@ describe('term handlers', () => {
   });
 
   it('creates and publishes in one call when asked', async () => {
-    const created = await new CreateTermHandler(repository).execute(
+    const created = await new CreateTermHandler(repository, prismaDouble, events).execute(
       new CreateTermCommand({
+        userId: USER_ID,
         type: TERM_TYPE.PRIVACY_POLICY,
         version: 'v1',
         content: 'body',
@@ -80,6 +94,18 @@ describe('term handlers', () => {
     );
 
     expect(created.publishedAt).toBeInstanceOf(Date);
+    const [event] = events.publish.mock.calls[0];
+    expect(event).toMatchObject({
+      eventType: DOMAIN_EVENTS.TERMS_CREATED,
+      aggregateId: created.id,
+      organizationId: null,
+    });
+    expect(termCreatedPayloadSchema.parse(event.payload)).toEqual({
+      userId: USER_ID,
+      type: TERM_TYPE.PRIVACY_POLICY,
+      version: 'v1',
+      publishedAt: created.publishedAt?.toISOString(),
+    });
   });
 
   it('answers not_found when no version of a type is published', async () => {
@@ -98,12 +124,22 @@ describe('term handlers', () => {
     });
     repository.seed(term);
 
-    const published = await new PublishTermHandler(repository).execute(
-      new PublishTermCommand(term.id),
+    const published = await new PublishTermHandler(repository, prismaDouble, events).execute(
+      new PublishTermCommand(USER_ID, term.id),
     );
 
     expect(published.publishedAt).toBeInstanceOf(Date);
     expect((await repository.findById(term.id))?.isPublished).toBe(true);
+    const [event] = events.publish.mock.calls[0];
+    expect(event).toMatchObject({
+      eventType: DOMAIN_EVENTS.TERMS_PUBLISHED,
+      aggregateId: term.id,
+      organizationId: null,
+    });
+    expect(termPublishedPayloadSchema.parse(event.payload)).toMatchObject({
+      userId: USER_ID,
+      publishedAt: published.publishedAt?.toISOString(),
+    });
   });
 
   it('reports the stored date when a concurrent publish won the compare-and-set', async () => {
@@ -123,16 +159,17 @@ describe('term handlers', () => {
       },
     };
 
-    const published = await new PublishTermHandler(racingRepository).execute(
-      new PublishTermCommand(draft.id),
+    const published = await new PublishTermHandler(racingRepository, prismaDouble, events).execute(
+      new PublishTermCommand(USER_ID, draft.id),
     );
 
     expect(published.publishedAt).toEqual(winnerPublishedAt);
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('answers not_found when publishing an unknown id', async () => {
-    const execute = new PublishTermHandler(repository).execute(
-      new PublishTermCommand(generateId()),
+    const execute = new PublishTermHandler(repository, prismaDouble, events).execute(
+      new PublishTermCommand(USER_ID, generateId()),
     );
 
     await expect(execute).rejects.toMatchObject({ kind: 'not_found' });
