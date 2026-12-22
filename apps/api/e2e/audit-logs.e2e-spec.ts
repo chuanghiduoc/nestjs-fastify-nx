@@ -33,24 +33,16 @@ describe('Audit logs E2E', () => {
     overrides: Partial<{ organizationId: string; action: string; resource: string }> = {},
   ): Promise<string> {
     const id = generateId();
-    const targetOrganizationId = overrides.organizationId ?? organizationId;
-
-    await ctx.app.get(PrismaService).db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(
-        `SELECT set_config('app.current_org_id', $1, true)`,
-        targetOrganizationId,
-      );
-      await tx.auditLog.create({
-        data: {
-          id,
-          organizationId: targetOrganizationId,
-          userId: null,
-          action: overrides.action ?? 'organizations.member_added',
-          resource: overrides.resource ?? 'organization',
-          metadata: { source: 'e2e' },
-          createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
-        },
-      });
+    await ctx.prisma.db.auditLog.create({
+      data: {
+        id,
+        organizationId: overrides.organizationId ?? organizationId,
+        userId: null,
+        action: overrides.action ?? 'organizations.member_added',
+        resource: overrides.resource ?? 'organization',
+        metadata: { source: 'e2e' },
+        createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
+      },
     });
 
     return id;
