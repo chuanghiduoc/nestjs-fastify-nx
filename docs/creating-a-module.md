@@ -138,8 +138,9 @@ DDD bounded contexts, so the DDD module generator doesn't apply (it only accepts
   `@nx/enforce-module-boundaries` applies.
 
 Cross-folder imports inside `libs/infra/src/` are blocked by `libs-groups/no-cross-context-imports`
-unless the edge is added to `INFRA_EDGES` in `tools/generators/src/eslint-rules/no-cross-context-imports.mjs`. Targets run on the
-group project: `pnpm nx run infra:typecheck` and `pnpm nx test infra` (append `-- integration` for
+unless you add the edge. A project adds it to `infraEdges` in
+`tools/generators/src/eslint-rules/project.map.mjs`. The boilerplate itself adds it to
+`INFRA_EDGES_OF_BOILERPLATE` in `context-edges.map.mjs`. Targets run on the group project: `pnpm nx run infra:typecheck` and `pnpm nx test infra` (append `-- integration` for
 the integration lane).
 
 ## After Generating

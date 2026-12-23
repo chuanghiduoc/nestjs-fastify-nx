@@ -68,9 +68,9 @@ lock contention. CI on Linux runners does not hit this.
 
 A second, distinct flavour is a hard native crash — `Assertion failed: (insertion_info.second)
 == (true)` with exit code 134/130 — from the TypeScript 7 native compiler (`@typescript/native`,
-the `typecheck`/`build` engine) or esbuild under Vitest. It is a bug in those pre-release native
-binaries that only surfaces on **Windows** under Nx's concurrent task execution; there is no newer
-`typescript@7` patch to bump to yet, and it does **not** reproduce on Linux — the `full-check` and
+the `typecheck`/`build` engine) or esbuild under Vitest. It is a bug in those native
+binaries that only surfaces on **Windows** under Nx's concurrent task execution. Make sure that
+`@typescript/native` is the latest version. The crash does **not** reproduce on Linux — the `full-check` and
 `CI` workflows run the same `nx run-many -t typecheck --all` green on every push to `main`, which
 is the authoritative signal. It is not a code or type error. Treat a run that ends in this crash as
 a flake:

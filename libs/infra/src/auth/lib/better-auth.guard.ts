@@ -89,7 +89,7 @@ export class BetterAuthGuard implements CanActivate {
       // role/status are authorization inputs. Cookie-cache values may remain valid after an
       // admin deactivates or demotes a user, so always revalidate them here.
       query: { disableCookieCache: true },
-      headers: fromNodeHeaders(request.headers as Record<string, string | string[]>),
+      headers: fromNodeHeaders(request.headers),
     });
 
     if (!response?.user || !response.session) {
