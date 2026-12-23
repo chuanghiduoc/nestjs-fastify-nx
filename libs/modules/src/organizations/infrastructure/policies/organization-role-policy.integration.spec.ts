@@ -46,7 +46,9 @@ describe('Better Auth organization role policy (integration)', () => {
       .getSetCookie()
       .map((entry) => entry.split(';')[0])
       .join('; ');
-    return { userId: response.user.id, headers: new Headers({ cookie }) };
+    const { id: userId } = response.user;
+    await admin.db.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    return { userId, headers: new Headers({ cookie }) };
   }
 
   async function defineRole(role: string, permissions: readonly Permission[]): Promise<void> {
@@ -159,6 +161,77 @@ describe('Better Auth organization role policy (integration)', () => {
           body: { memberIdOrEmail: colleague.memberId, organizationId },
         }),
       ).rejects.toMatchObject({ statusCode: 401 });
+    });
+  });
+
+  describe('reads of an organization', () => {
+    async function read(actor: Account, path: string, query: Record<string, string> = {}) {
+      const response = await auth.handler(
+        new Request(`${ORIGIN}/api/auth/organization/${path}?${new URLSearchParams(query)}`, {
+          headers: actor.headers,
+        }),
+      );
+      return { status: response.status, body: (await response.json()) as unknown };
+    }
+
+    it.each([
+      { path: 'get-organization', missing: PERMISSIONS.ORGANIZATION_READ },
+      { path: 'get-full-organization', missing: PERMISSIONS.TEAM_READ },
+      { path: 'list-members', missing: PERMISSIONS.MEMBER_READ },
+      { path: 'list-teams', missing: PERMISSIONS.TEAM_READ },
+    ])('refuses $path to a role without $missing', async ({ path, missing }) => {
+      const reads = [PERMISSIONS.ORGANIZATION_READ, PERMISSIONS.MEMBER_READ, PERMISSIONS.TEAM_READ];
+      await defineRole('complete', reads);
+      await defineRole(
+        'partial',
+        reads.filter((permission) => permission !== missing),
+      );
+      const complete = await join('complete@policy.test', 'complete');
+      const partial = await join('partial@policy.test', 'partial');
+
+      expect(await read(complete, path, { organizationId })).toMatchObject({ status: 200 });
+      expect(await read(partial, path, { organizationId })).toMatchObject({
+        status: 403,
+        body: { code: ERROR_CODES.FORBIDDEN },
+      });
+    });
+
+    it('refuses the role of another member to a role without member:read', async () => {
+      await defineRole('auditor', [PERMISSIONS.AUDIT_LOG_READ]);
+      const auditor = await join('auditor@policy.test', 'auditor');
+      const path = 'get-active-member-role';
+
+      expect(await read(auditor, path, { organizationId })).toMatchObject({ status: 200 });
+      expect(await read(auditor, path, { organizationId, userId: owner.userId })).toMatchObject({
+        status: 403,
+      });
+    });
+
+    it('checks the organization that the endpoint reads, not another one that the request names', async () => {
+      await defineRole('auditor', [PERMISSIONS.AUDIT_LOG_READ]);
+      const auditor = await join('auditor@policy.test', 'auditor');
+      await auth.api.createOrganization({
+        headers: auditor.headers,
+        body: { name: 'Own', slug: 'own' },
+      });
+
+      expect(
+        await read(auditor, 'list-teams', { organizationId, organizationSlug: 'own' }),
+      ).toMatchObject({ status: 403 });
+    });
+
+    it('keeps the active organization of a caller who names an organization of others', async () => {
+      const outsider = await signUp('outsider@policy.test');
+      const session = { where: { userId: outsider.userId } };
+      const before = await admin.db.session.findFirstOrThrow(session);
+
+      expect(await read(outsider, 'get-organization', { organizationId })).toMatchObject({
+        status: 403,
+      });
+
+      const after = await admin.db.session.findFirstOrThrow(session);
+      expect(before.activeOrganizationId).not.toBeNull();
+      expect(after.activeOrganizationId).toBe(before.activeOrganizationId);
     });
   });
 
@@ -360,7 +433,7 @@ describe('Better Auth organization role policy (integration)', () => {
     });
   });
 
-  describe('role creation at the limit', () => {
+  describe('concurrent role creation', () => {
     function createRole(role: string): Promise<Response> {
       const headers = new Headers(owner.headers);
       headers.set('content-type', 'application/json');
@@ -374,6 +447,12 @@ describe('Better Auth organization role policy (integration)', () => {
         }),
       );
     }
+
+    it('refuses the second of two requests with the same name', async () => {
+      const responses = await Promise.all([createRole('sales'), createRole('sales')]);
+
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 400]);
+    });
 
     it('lets one of two concurrent requests take the last place', async () => {
       await admin.db.organizationRole.createMany({

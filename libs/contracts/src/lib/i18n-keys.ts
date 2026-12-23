@@ -50,6 +50,7 @@ export const I18N_KEYS = {
       magic_bytes_unknown: 'errors.upload.magic_bytes_unknown',
       in_progress: 'errors.upload.in_progress',
       source_changed: 'errors.upload.source_changed',
+      organization_storage_full: 'errors.upload.organization_storage_full',
     },
     users: {
       not_found: 'errors.users.not_found',
@@ -78,6 +79,7 @@ export const I18N_KEYS = {
       invitation_not_found: 'errors.organizations.invitation_not_found',
       invitation_not_pending: 'errors.organizations.invitation_not_pending',
       invitation_single_team_only: 'errors.organizations.invitation_single_team_only',
+      invitation_not_grantable: 'errors.organizations.invitation_not_grantable',
     },
     api_keys: {
       not_found: 'errors.api_keys.not_found',
@@ -114,6 +116,7 @@ export const I18N_KEYS = {
       account_inactive: 'errors.auth.account_inactive',
       insufficient_permissions: 'errors.auth.insufficient_permissions',
       organization_context_required: 'errors.auth.organization_context_required',
+      email_not_verified: 'errors.auth.email_not_verified',
     },
     storage: {
       upload_failed: 'errors.storage.upload_failed',

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
 import { EventBusService } from './event-bus.service';
@@ -55,6 +56,15 @@ function busWith(listeners: Listener[]): {
     scopes,
     currentScope: current,
   };
+}
+
+function refusal(): DomainException {
+  return new DomainException({
+    kind: 'malformed',
+    code: ERROR_CODES.BUSINESS_RULE_VIOLATION,
+    title: 'Invalid domain event',
+    violations: [{ path: 'payload', code: ERROR_CODES.BUSINESS_RULE_VIOLATION, message: 'no' }],
+  });
 }
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -117,6 +127,16 @@ describe('EventBusService', () => {
     ]);
 
     await expect(bus.publish(event)).rejects.toThrow('sync failure');
+  });
+
+  it('reports the failure that can recover when another listener refuses the event forever', async () => {
+    const lostConnection = new Error('connection reset');
+    const { bus } = busWith([
+      () => Promise.reject(refusal()),
+      () => Promise.reject(lostConnection),
+    ]);
+
+    await expect(bus.publish(event)).rejects.toBe(lostConnection);
   });
 
   it('does not settle while another listener is still running after one rejects', async () => {

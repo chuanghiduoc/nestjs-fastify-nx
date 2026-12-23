@@ -10,7 +10,6 @@ import {
 } from '@nestjs/websockets';
 import { Logger, Inject } from '@nestjs/common';
 import type { OnApplicationShutdown } from '@nestjs/common';
-import { setMaxListeners } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -28,8 +27,9 @@ import {
   renewWsConnectionLease,
   revalidateWsSession,
   wsData,
+  type WsRateLimitOptions,
 } from './ws-auth.adapter';
-import { BoundedConcurrencyLimiter, jitterDelay } from './bounded-concurrency';
+import { BoundedConcurrencyLimiter } from './bounded-concurrency';
 import { DEV_ALLOWED_ORIGINS } from '../common/http/cors-origins';
 import { createApiRedis } from '../common/redis/api-redis.factory';
 import type { EnvConfig } from '../config/env.validation';
@@ -46,9 +46,17 @@ type WsRedisEnv = Pick<
   | 'WS_MESSAGE_RATE_LIMIT_MAX'
   | 'WS_MESSAGE_RATE_LIMIT_WINDOW_MS'
   | 'TRUST_PROXY_CIDRS'
+  | 'THROTTLER_ENABLED'
+  | 'THROTTLER_LIMIT'
+  | 'THROTTLER_TTL'
 >;
 
 const MAX_FAILED_SESSION_READS = 5;
+const CONNECT_TIMEOUT_MS = 10_000;
+const MILLISECONDS_PER_SECOND = 1000;
+const TICKS_PER_INTERVAL = 10;
+const EARLIEST_CHECK = 0.5;
+const CHECK_SPREAD = 0.4;
 
 // Empty allowlist in production rejects all cross-origin upgrades — never use origin: true with credentials.
 const wsCorsOrigin: (
@@ -77,6 +85,7 @@ const wsCorsOrigin: (
     ),
   path: '/ws',
   transports: ['websocket'],
+  connectTimeout: CONNECT_TIMEOUT_MS,
 })
 export class NotificationGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnApplicationShutdown
@@ -91,10 +100,10 @@ export class NotificationGateway
   private rateLimitClient!: Redis;
   private revalidationTimer?: NodeJS.Timeout;
   private revalidationInFlight?: Promise<void>;
-  private revalidationAbort?: AbortController;
   private revalidateIntervalMs = 0;
   private revalidateConcurrency = 1;
-  private messageRateLimit!: { max: number; windowMs: number };
+  private stopping = false;
+  private messageRateLimit!: WsRateLimitOptions;
 
   constructor(
     private readonly config: ConfigService<WsRedisEnv, true>,
@@ -128,6 +137,9 @@ export class NotificationGateway
       redis: this.rateLimitClient,
       maxConcurrentPerIp: this.config.get('WS_CONNECTION_LIMIT_PER_IP', { infer: true }),
       trustedProxies: this.config.get('TRUST_PROXY_CIDRS', { infer: true }),
+      handshakeLimit: this.handshakeLimit(),
+      onHandshakeLimitReached: (network) =>
+        this.logger.warn({ network }, 'WebSocket handshakes refused: per-IP limit reached'),
       onSessionError: (err) =>
         this.logger.error({ err }, 'WebSocket handshake session validation failed'),
     });
@@ -148,17 +160,26 @@ export class NotificationGateway
       this.revalidationInFlight = this.revalidateConnectedSockets().finally(() => {
         this.revalidationInFlight = undefined;
       });
-    }, revalidateMs);
+    }, revalidateMs / TICKS_PER_INTERVAL);
     this.revalidationTimer.unref();
 
     this.logger.log('NotificationGateway initialized with Redis adapter');
   }
 
+  private handshakeLimit(): WsRateLimitOptions | undefined {
+    if (!this.config.get('THROTTLER_ENABLED', { infer: true })) return undefined;
+    return {
+      max: Math.max(
+        this.config.get('THROTTLER_LIMIT', { infer: true }),
+        this.config.get('WS_CONNECTION_LIMIT_PER_IP', { infer: true }),
+      ),
+      windowMs: this.config.get('THROTTLER_TTL', { infer: true }) * MILLISECONDS_PER_SECOND,
+    };
+  }
+
   async onApplicationShutdown(): Promise<void> {
     if (this.revalidationTimer) clearInterval(this.revalidationTimer);
-    // Cancel any pending per-socket jitter so an in-flight cycle settles now instead of blocking
-    // the graceful Redis-client close for up to WS_SESSION_REVALIDATE_MS.
-    this.revalidationAbort?.abort();
+    this.stopping = true;
     await this.revalidationInFlight;
     // Release each connected socket's per-IP lease before closing the Redis client — otherwise a
     // rolling deploy leaves the leases dangling until WS_CONN_TTL_MS and NAT'd users reconnecting to
@@ -177,33 +198,26 @@ export class NotificationGateway
     await Promise.allSettled(closes);
   }
 
-  // Bounded concurrency caps how many Better Auth getSession() calls run at once; per-socket
-  // jitter spreads the burst across the full interval instead of firing it all on one tick —
-  // together they prevent a thundering herd against session storage on every revalidation cycle.
   private async revalidateConnectedSockets(): Promise<void> {
-    const sockets = [...this.server.sockets.sockets.values()];
-    if (sockets.length === 0) return;
-
+    const now = Date.now();
+    const due = [...this.server.sockets.sockets.values()].filter(
+      (socket) => (wsData(socket).nextSessionCheckAt ?? 0) <= now,
+    );
     const limiter = new BoundedConcurrencyLimiter(this.revalidateConcurrency);
-    const intervalMs = this.revalidateIntervalMs;
-    const abort = new AbortController();
-    // Every socket attaches its own abort listener up front (the jitter wait happens before the
-    // concurrency gate), so the peak listener count is the connection count. Node's default cap of
-    // 10 would otherwise print a MaxListenersExceededWarning on every revalidation round.
-    setMaxListeners(0, abort.signal);
-    this.revalidationAbort = abort;
-
-    try {
-      await Promise.allSettled(
-        sockets.map(async (socket) => {
-          await jitterDelay(intervalMs, abort.signal);
-          if (abort.signal.aborted) return;
-          await limiter.run(() => this.revalidateSocket(socket));
+    await Promise.allSettled(
+      due.map((socket) =>
+        limiter.run(async () => {
+          if (this.stopping) return;
+          this.scheduleSessionCheck(socket);
+          await this.revalidateSocket(socket);
         }),
-      );
-    } finally {
-      this.revalidationAbort = undefined;
-    }
+      ),
+    );
+  }
+
+  private scheduleSessionCheck(socket: Socket): void {
+    const share = EARLIEST_CHECK + Math.random() * CHECK_SPREAD;
+    wsData(socket).nextSessionCheckAt = Date.now() + share * this.revalidateIntervalMs;
   }
 
   private async revalidateSocket(socket: Socket): Promise<void> {
@@ -250,6 +264,7 @@ export class NotificationGateway
       return;
     }
 
+    this.scheduleSessionCheck(socket);
     // Attach before joining any room so the very first frame is already budgeted.
     applyWsMessageRateLimit(socket, this.messageRateLimit);
 
@@ -271,6 +286,7 @@ export class NotificationGateway
     this.logger.log(
       `Client disconnected: userId=${user?.userId ?? 'unknown'} socketId=${socket.id}`,
     );
+    socket.conn.close();
   }
 
   @SubscribeMessage('ping')

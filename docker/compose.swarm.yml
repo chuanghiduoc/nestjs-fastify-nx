@@ -78,6 +78,7 @@
 #   (set -a; . ./.env; set +a
 #    docker run --rm --network app_app-net \
 #      -e POSTGRES_ADMIN_USER -e POSTGRES_ADMIN_PASSWORD -e POSTGRES_DB \
+#      -e POSTGRES_ADMIN_HOST -e POSTGRES_ADMIN_PORT \
 #      -e API_DB_USER -e API_DB_PASSWORD -e WORKER_DB_USER -e WORKER_DB_PASSWORD \
 #      -e SCHEDULER_DB_USER -e SCHEDULER_DB_PASSWORD \
 #      -v "$PWD/docker/postgres/provision-runtime-roles.sh:/provision-runtime-roles.sh:ro" \

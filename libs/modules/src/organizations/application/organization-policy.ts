@@ -5,14 +5,22 @@ import {
   type InvitationRequest,
   type OrganizationActor,
   type OrganizationPolicy,
+  type OrganizationReader,
   type OrganizationRoleReference,
 } from '@nestjs-fastify-nx/infra/auth';
-import { SYSTEM_ROLES, isSystemRole, parseMemberRoles } from '@nestjs-fastify-nx/shared';
+import {
+  SYSTEM_ROLES,
+  isSystemRole,
+  parseMemberRoles,
+  type Permission,
+} from '@nestjs-fastify-nx/shared';
 import { MAX_ROLES_PER_ORGANIZATION } from '../domain/entities/organization-role.entity';
 import type { OrganizationPolicyRepositoryPort } from '../domain/ports/organization-policy-repository.port';
 import {
+  invitationNotGrantable,
   memberRoleNotDefined,
   ownershipNotTransferred,
+  readNotPermitted,
   roleExceedsGrant,
   roleNamedByInvitation,
   singleTeamOnly,
@@ -26,6 +34,17 @@ function customRolesOf(roles: readonly string[]): string[] {
 export class MembershipOrganizationPolicy implements OrganizationPolicy {
   constructor(private readonly repository: OrganizationPolicyRepositoryPort) {}
 
+  async assertCanRead(
+    reader: OrganizationReader,
+    permissions: readonly Permission[],
+  ): Promise<void> {
+    if (!reader.organizationId && !reader.organizationSlug) return;
+    const membership = await this.repository.findMembership(reader);
+    if (!membership) throw readNotPermitted();
+    const held = await this.grantsOf(membership.organizationId, parseMemberRoles(membership.role));
+    if (!permissions.every((permission) => held.has(permission))) throw readNotPermitted();
+  }
+
   async assertCanInvite(actor: OrganizationActor, invitation: InvitationRequest): Promise<void> {
     const actorRoles = await this.rolesOf(actor);
     if (actorRoles.length === 0) return;
@@ -33,13 +52,13 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     const { organizationId } = actor;
     const { email, roles } = invitation;
     await this.repository.lockInvitation({ organizationId, email, roles });
-    await this.assertGrantable(organizationId, actorRoles, roles);
+    if (!(await this.canGrant(organizationId, actorRoles, roles))) throw roleExceedsGrant();
   }
 
   async assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void> {
     const actorRoles = await this.rolesOf(actor);
     if (actorRoles.length === 0) return;
-    await this.assertGrantable(actor.organizationId, actorRoles, roles);
+    if (!(await this.canGrant(actor.organizationId, actorRoles, roles))) throw roleExceedsGrant();
   }
 
   async assertCanCreateRole(actor: OrganizationActor): Promise<void> {
@@ -62,11 +81,15 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     }
   }
 
-  async assertRolesDefined(organizationId: string, rawRole: string): Promise<void> {
-    const roles = customRolesOf(parseMemberRoles(rawRole));
-    if (roles.length === 0) return;
-    const defined = await this.repository.countRoles(organizationId, roles);
-    if (defined !== roles.length) throw memberRoleNotDefined();
+  async assertCanAcceptInvitation(inviter: OrganizationActor, rawRole: string): Promise<void> {
+    const { organizationId } = inviter;
+    const roles = parseMemberRoles(rawRole);
+    await this.assertRolesDefined(organizationId, customRolesOf(roles));
+    const inviterRole = await this.repository.findActiveMemberRole(inviter);
+    if (inviterRole === null) throw invitationNotGrantable();
+    if (!(await this.canGrant(organizationId, parseMemberRoles(inviterRole), roles))) {
+      throw invitationNotGrantable();
+    }
   }
 
   async serializeMemberRemoval(actor: OrganizationActor): Promise<void> {
@@ -95,15 +118,24 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     return parseMemberRoles((await this.repository.findMemberRole(actor)) ?? '');
   }
 
-  private async assertGrantable(
+  private async assertRolesDefined(
+    organizationId: string,
+    customRoles: readonly string[],
+  ): Promise<void> {
+    if (customRoles.length === 0) return;
+    const defined = await this.repository.countRoles(organizationId, customRoles);
+    if (defined !== customRoles.length) throw memberRoleNotDefined();
+  }
+
+  private async canGrant(
     organizationId: string,
     actorRoles: readonly string[],
     requestedRoles: readonly string[],
-  ): Promise<void> {
-    if (actorRoles.includes(SYSTEM_ROLES.OWNER)) return;
+  ): Promise<boolean> {
+    if (actorRoles.includes(SYSTEM_ROLES.OWNER)) return true;
     const held = await this.grantsOf(organizationId, actorRoles);
     const requested = await this.grantsOf(organizationId, requestedRoles);
-    if (![...requested].every((grant) => held.has(grant))) throw roleExceedsGrant();
+    return [...requested].every((grant) => held.has(grant));
   }
 
   private async grantsOf(

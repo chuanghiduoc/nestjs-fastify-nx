@@ -66,6 +66,10 @@ relay that holds the lease revives the ones it can read when it takes over and o
 it leads. A row that stays parked is newer than the relay that is leading: finish the scheduler
 rollout instead of resetting it.
 
+The same is true for rows whose `lastError` starts with `No listener registered for domain event`.
+The relay revives them when it has a listener for the event type. If a row stays parked, deploy the
+scheduler version that has the listener.
+
 3. The scheduler's outbox relay picks up rows with `attempts < OUTBOX_MAX_ATTEMPTS` whose
    `nextAttemptAt` is null or already past, on the next poll cycle (`OUTBOX_POLL_INTERVAL_MS`,
    default 1 s). A row that is merely backing off is **not** stuck — check

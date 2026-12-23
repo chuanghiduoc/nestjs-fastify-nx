@@ -111,6 +111,9 @@ describe('scheduler AppModule (integration)', () => {
     await prisma.db.organization.create({
       data: { id: organizationId, name: 'Scheduler', slug: 'scheduler' },
     });
+    await prisma.db.organization.create({
+      data: { name: 'Abandoned', slug: 'abandoned', createdAt: LONG_AGO },
+    });
     await prisma.db.session.create({ data: { userId, token: 'expired', expiresAt: LONG_AGO } });
     await prisma.db.verification.create({
       data: { identifier: 'expired', value: 'expired', expiresAt: LONG_AGO },
@@ -189,6 +192,9 @@ describe('scheduler AppModule (integration)', () => {
     expect(storage.delete.mock.calls).toEqual([['files/expired.png', 'uploads']]);
     await expect(prisma.db.user.findMany({ select: { name: true } })).resolves.toEqual([
       { name: 'Active' },
+    ]);
+    await expect(prisma.db.organization.findMany({ select: { slug: true } })).resolves.toEqual([
+      { slug: 'scheduler' },
     ]);
     const remaining = await Promise.all([
       prisma.db.session.count(),

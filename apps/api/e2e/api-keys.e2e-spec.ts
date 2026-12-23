@@ -26,6 +26,7 @@ describe('API keys E2E', () => {
       .post('/api/auth/sign-up/email')
       .send({ email, password: 'password1234', name: 'Key Owner' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
+    await ctx.prisma.db.user.updateMany({ data: { emailVerified: true } });
   });
 
   async function issueKey(): Promise<string> {

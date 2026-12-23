@@ -14,6 +14,7 @@ function session(overrides: Partial<AuthenticatedSession> = {}): AuthenticatedSe
   return {
     userId: USER_ID,
     email: 'a@example.com',
+    emailVerified: true,
     name: 'A',
     role: 'USER',
     status: 'ACTIVE',

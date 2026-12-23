@@ -29,6 +29,7 @@ export const ERROR_CODES = {
   // the client keys its i18n off this value.
   USER_NOT_FOUND: 'user_not_found',
   ORGANIZATION_CONTEXT_REQUIRED: 'organization_context_required',
+  EMAIL_NOT_VERIFIED: 'email_not_verified',
   INVALID_AUDIT_LOG_ID: 'invalid_audit_log_id',
   INVALID_CURSOR: 'invalid_cursor',
   UPLOAD_MIME_NOT_ALLOWED: 'upload_mime_not_allowed',
@@ -37,6 +38,7 @@ export const ERROR_CODES = {
   UPLOAD_MAGIC_BYTES_MISMATCH: 'upload_magic_bytes_mismatch',
   UPLOAD_IN_PROGRESS: 'upload_in_progress',
   UPLOAD_SOURCE_CHANGED: 'upload_source_changed',
+  ORGANIZATION_STORAGE_FULL: 'organization_storage_full',
 
   AUTHORIZATION_RESULT_TRUNCATED: ACCESS_FILTER_TRUNCATED_CODE,
 
@@ -52,6 +54,7 @@ export const ERROR_CODES = {
   INVITATION_NOT_FOUND: 'invitation_not_found',
   INVITATION_NOT_PENDING: 'invitation_not_pending',
   INVITATION_SINGLE_TEAM_ONLY: 'invitation_single_team_only',
+  INVITATION_NOT_GRANTABLE: 'invitation_not_grantable',
 
   API_KEY_NOT_FOUND: 'api_key_not_found',
   API_KEY_INVALID_CREDENTIAL: 'api_key_invalid_credential',

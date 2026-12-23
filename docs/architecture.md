@@ -240,8 +240,7 @@ apply there.
 Authentication is handled end-to-end by [Better Auth](https://better-auth.com),
 mounted at `/api/auth/*` by `BetterAuthModule` (in `libs/infra/src/auth`). It owns
 the session schema, password hashing (scrypt via `better-auth/crypto`), and
-cookie issuance. The full endpoint catalogue is published at
-`/api/auth/reference`.
+cookie issuance. In development, `/docs` shows its endpoints together with the endpoints of the API.
 
 ```
 POST /api/auth/sign-up/email → Better Auth

@@ -52,7 +52,6 @@ import type {
   OrganizationAcceptInvitationBody,
   OrganizationAddTeamMember200,
   OrganizationAddTeamMemberBody,
-  OrganizationCancelInvitationBody,
   OrganizationCheckSlug200,
   OrganizationCheckSlugBody,
   OrganizationCreateBody,
@@ -536,16 +535,6 @@ export const getAuth = () => {
       data: createOrganizationInvitationBody,
     });
   };
-  const organizationCancelInvitation = (
-    organizationCancelInvitationBody: OrganizationCancelInvitationBody,
-  ) => {
-    return customAxiosInstance<Invitation>({
-      url: `/api/auth/organization/cancel-invitation`,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      data: organizationCancelInvitationBody,
-    });
-  };
   /**
    * Accept an invitation to an organization
    */
@@ -854,7 +843,6 @@ export const getAuth = () => {
     getFullOrganization,
     organizationList,
     createOrganizationInvitation,
-    organizationCancelInvitation,
     organizationAcceptInvitation,
     organizationGetInvitation,
     organizationRejectInvitation,
@@ -991,9 +979,6 @@ export type OrganizationListResult = NonNullable<
 >;
 export type CreateOrganizationInvitationResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['createOrganizationInvitation']>>
->;
-export type OrganizationCancelInvitationResult = NonNullable<
-  Awaited<ReturnType<ReturnType<typeof getAuth>['organizationCancelInvitation']>>
 >;
 export type OrganizationAcceptInvitationResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['organizationAcceptInvitation']>>

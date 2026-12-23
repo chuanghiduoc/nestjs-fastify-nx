@@ -32,6 +32,10 @@ export const STRICT_RATE_LIMITED_AUTH_PATHS = new Set([
   '/api/auth/delete-user',
 ]);
 
+export const INVITATION_PATH = '/api/auth/organization/invite-member';
+
+const MAILBOX_LIMITED_PATHS: ReadonlySet<string> = new Set([...STRICT_AUTH_PATHS, INVITATION_PATH]);
+
 export const RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS = 5;
 
 const AUTH_PREFIX = '/api/auth/';
@@ -206,7 +210,7 @@ function createAccountLimiter(
       // routing, so a raw-string check on req.url (`/sign-in/%65mail`) would miss a request that
       // actually hit the strict credential route and let it skip the account-wide limiter.
       const matchedRoute = req.routeOptions?.url;
-      if (!matchedRoute || !STRICT_AUTH_PATHS.has(matchedRoute)) return;
+      if (!matchedRoute || !MAILBOX_LIMITED_PATHS.has(matchedRoute)) return;
       const rawEmail = (req.body as Record<string, unknown> | undefined)?.['email'];
       if (rawEmail !== undefined && typeof rawEmail !== 'string') {
         return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });

@@ -219,7 +219,6 @@ echo ""
 API_BASE="http://localhost:${API_PORT:-3000}"
 sec::ok "API docs:   ${API_BASE}/docs        (Scalar UI, dev only)"
 sec::ok "OpenAPI:    ${API_BASE}/docs-json   (raw spec for Orval / Postman)"
-sec::ok "Auth docs:  ${API_BASE}/api/auth/reference"
 if [[ $WITH_OBS -eq 1 ]]; then
   # Ports are fixed in compose.observability.yml (bound to 127.0.0.1); only the password is tunable.
   sec::ok "Grafana:    http://localhost:3001  (user admin, password GRAFANA_ADMIN_PASSWORD from .env)"

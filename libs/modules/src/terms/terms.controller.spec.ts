@@ -9,6 +9,7 @@ import { TermsController } from './terms.controller';
 const SESSION: AuthenticatedSession = {
   userId: '019dd1a5-9235-70db-8d57-54ef92000001',
   email: 'member@example.com',
+  emailVerified: true,
   name: 'Member',
   role: 'USER',
   status: 'ACTIVE',

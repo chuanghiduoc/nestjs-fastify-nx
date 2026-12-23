@@ -222,4 +222,13 @@ export class InMemoryOrganizationRepository implements OrganizationRepositoryPor
   findSummary(organizationId: string): Promise<OrganizationSummary | null> {
     return Promise.resolve(this.organizations.get(organizationId) ?? null);
   }
+
+  deleteMemberless(minAgeDays: number, limit: number): Promise<number> {
+    const cutoff = Date.now() - minAgeDays * MS_PER_DAY;
+    const abandoned = [...this.organizations.values()]
+      .filter(({ memberCount, createdAt }) => memberCount === 0 && createdAt.getTime() < cutoff)
+      .slice(0, limit);
+    abandoned.forEach(({ id }) => this.organizations.delete(id));
+    return Promise.resolve(abandoned.length);
+  }
 }

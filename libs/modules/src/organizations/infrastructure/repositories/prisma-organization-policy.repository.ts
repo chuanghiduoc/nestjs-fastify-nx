@@ -1,7 +1,10 @@
 import { isOwnerRetainedViolation, type PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import { USER_STATUS } from '@nestjs-fastify-nx/shared';
 import type {
   InvitationLock,
+  Membership,
   MembershipKey,
+  MembershipReference,
   OrganizationPolicyRepositoryPort,
   RoleReference,
 } from '../../domain/ports/organization-policy-repository.port';
@@ -16,6 +19,28 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
       select: { role: true },
     });
     return member?.role ?? null;
+  }
+
+  async findActiveMemberRole({ organizationId, userId }: MembershipKey): Promise<string | null> {
+    const member = await this.prisma.member.findFirst({
+      where: { organizationId, userId, user: { status: USER_STATUS.ACTIVE } },
+      select: { role: true },
+    });
+    return member?.role ?? null;
+  }
+
+  findMembership({
+    userId,
+    organizationId,
+    organizationSlug,
+  }: MembershipReference): Promise<Membership | null> {
+    return this.prisma.member.findFirst({
+      where: {
+        userId,
+        organization: organizationSlug ? { slug: organizationSlug } : { id: organizationId },
+      },
+      select: { organizationId: true, role: true },
+    });
   }
 
   async findRolePermissions(organizationId: string, roles: readonly string[]): Promise<string[]> {

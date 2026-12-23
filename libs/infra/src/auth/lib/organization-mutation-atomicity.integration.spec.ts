@@ -11,11 +11,12 @@ const ORIGIN = 'http://localhost:3000';
 const accept = () => Promise.resolve();
 
 const permissivePolicy: OrganizationPolicy = {
+  assertCanRead: accept,
   assertCanInvite: accept,
   assertCanAssignRoles: accept,
   assertCanCreateRole: accept,
   assertCanRetireRole: accept,
-  assertRolesDefined: accept,
+  assertCanAcceptInvitation: accept,
   serializeMemberRemoval: accept,
   assertCanDeleteAccount: accept,
   releaseMemberships: accept,

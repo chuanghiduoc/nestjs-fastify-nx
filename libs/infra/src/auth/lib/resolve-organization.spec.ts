@@ -12,6 +12,7 @@ const MACHINE_PRINCIPAL = '019dd1a5-9235-70db-8d57-54ef92300004';
 const SESSION: AuthenticatedSession = {
   userId: '019dd1a5-9235-70db-8d57-54ef92300003',
   email: 'member@example.com',
+  emailVerified: true,
   name: 'Member',
   role: 'USER',
   status: 'ACTIVE',

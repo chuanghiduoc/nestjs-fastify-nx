@@ -27,6 +27,7 @@ import {
   applyFastifyProblemDetailsHook,
 } from '../common/filters/fastify-error-handler';
 import {
+  INVITATION_PATH,
   STRICT_RATE_LIMITED_AUTH_PATHS,
   registerAuthRateLimits,
 } from '../common/auth-http/auth-rate-limits';
@@ -218,6 +219,7 @@ async function registerAuthRoutes(
   for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {
     fastify.all(path, strictAuthRouteConfig, authRouteHandler);
   }
+  fastify.all(INVITATION_PATH, looseAuthRouteConfig, authRouteHandler);
   fastify.all('/api/auth/*', looseAuthRouteConfig, authRouteHandler);
 }
 

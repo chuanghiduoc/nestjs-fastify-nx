@@ -2574,27 +2574,6 @@ export type CreateOrganizationInvitation404 = {
   message?: string;
 };
 
-export type OrganizationCancelInvitationBody = {
-  /** The ID of the invitation to cancel */
-  invitationId: string;
-};
-
-export type OrganizationCancelInvitation400 = {
-  message: string;
-};
-
-export type OrganizationCancelInvitation401 = {
-  message: string;
-};
-
-export type OrganizationCancelInvitation403 = {
-  message?: string;
-};
-
-export type OrganizationCancelInvitation404 = {
-  message?: string;
-};
-
 export type OrganizationAcceptInvitationBody = {
   /** The ID of the invitation to accept */
   invitationId: string;

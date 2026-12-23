@@ -113,7 +113,7 @@ describe('Better Auth member role guard (integration)', () => {
 
   beforeEach(async () => {
     await cleaner.truncateAll();
-    owner = await signUp('owner@roles.test');
+    owner = await signUpVerified('owner@roles.test');
     const organization = await auth.api.createOrganization({
       headers: owner.headers,
       body: { name: 'Roles', slug: 'roles' },
@@ -147,6 +147,45 @@ describe('Better Auth member role guard (integration)', () => {
     await expect(
       auth.api.acceptInvitation({ headers: invitee.headers, body: { invitationId } }),
     ).rejects.toMatchObject(undefinedRoleRejection);
+    expect(await memberRole(organizationId, invitee.userId)).toBeUndefined();
+  });
+
+  it.each([
+    {
+      change: 'left the organization',
+      apply: (userId: string) => admin.db.member.deleteMany({ where: { userId } }),
+    },
+    {
+      change: 'lost the permissions of the role',
+      apply: (userId: string) =>
+        admin.db.member.updateMany({ where: { userId }, data: { role: SYSTEM_ROLES.MEMBER } }),
+    },
+    {
+      change: 'was banned',
+      apply: (userId: string) =>
+        admin.db.user.update({ where: { id: userId }, data: { status: 'BANNED' } }),
+    },
+  ])('refuses an invitation from a person who $change', async ({ apply }) => {
+    const inviter = await signUpVerified('inviter@roles.test');
+    await admin.db.member.create({
+      data: { organizationId, userId: inviter.userId, role: SYSTEM_ROLES.ADMIN },
+    });
+    const invitation = await auth.api.createInvitation({
+      headers: inviter.headers,
+      body: { email: INVITEE_EMAIL, role: SYSTEM_ROLES.ADMIN, organizationId },
+    });
+    const invitee = await signUpVerified(INVITEE_EMAIL);
+    await apply(inviter.userId);
+
+    await expect(
+      auth.api.acceptInvitation({
+        headers: invitee.headers,
+        body: { invitationId: invitation.id },
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      body: { code: ERROR_CODES.INVITATION_NOT_GRANTABLE },
+    });
     expect(await memberRole(organizationId, invitee.userId)).toBeUndefined();
   });
 

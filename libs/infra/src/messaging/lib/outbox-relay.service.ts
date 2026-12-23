@@ -9,7 +9,7 @@ import {
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { isDomainException, type DomainEvent } from '@nestjs-fastify-nx/core';
 import { positiveIntEnv, safeErrorSummary, withTimeout } from '@nestjs-fastify-nx/shared';
-import { EventBusService } from './event-bus.service';
+import { EventBusService, MISSING_LISTENER_ERROR, MissingListenerError } from './event-bus.service';
 import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 import { formatEnvelopeIssues, outboxEnvelopeSchema } from './outbox-envelope';
 import { OUTBOX_RELAY_LEADERSHIP, type OutboxRelayLeadership } from './outbox-relay-leadership';
@@ -65,6 +65,11 @@ function readEnvelope(row: OutboxRow): OutboxEnvelope {
       organizationId: row.organizationId,
     },
   };
+}
+
+function describeFailure(err: unknown): string {
+  if (isDomainException(err)) return `${err.code}: ${err.title}`;
+  return err instanceof MissingListenerError ? err.message : safeErrorSummary(err);
 }
 
 @Injectable()
@@ -138,7 +143,10 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
     this.running = true;
     try {
       const reviewParkedRows = this.parkedReviewDue();
-      if (reviewParkedRows) await this.redriveVersionSkewRows();
+      if (reviewParkedRows) {
+        await this.redriveVersionSkewRows();
+        await this.redriveRowsWithListener();
+      }
       const dispatched = await this.drainBacklog();
       if (reviewParkedRows) await this.checkStuckRows();
       return dispatched;
@@ -250,6 +258,31 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
+  private async redriveRowsWithListener(): Promise<void> {
+    const parked = {
+      processedAt: null,
+      attempts: { gte: this.maxAttempts },
+      lastError: { startsWith: MISSING_LISTENER_ERROR },
+    };
+    try {
+      const { outboxEvent } = this.prisma.writeTarget();
+      const types = await outboxEvent.findMany({
+        where: parked,
+        distinct: ['eventType'],
+        select: { eventType: true },
+      });
+      const known = types.map(({ eventType }) => eventType).filter((t) => this.bus.hasListener(t));
+      if (known.length === 0) return;
+      const { count } = await outboxEvent.updateMany({
+        where: { ...parked, eventType: { in: known } },
+        data: { attempts: 0, lastError: null, nextAttemptAt: null },
+      });
+      this.logger.warn(`Re-driving ${count} outbox row(s) parked without a listener`);
+    } catch (err) {
+      this.logger.error({ err }, 'Outbox missing-listener re-drive failed');
+    }
+  }
+
   private async claimBatch(): Promise<OutboxRow[]> {
     return this.prisma.transaction(
       async (tx) => {
@@ -318,7 +351,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async recordDispatchFailure(row: OutboxRow, err: unknown): Promise<void> {
-    const message = isDomainException(err) ? `${err.code}: ${err.title}` : safeErrorSummary(err);
+    const message = describeFailure(err);
     this.logger.error(
       { err, eventType: row.eventType, outboxId: row.id, attempt: row.attempts },
       'Outbox dispatch failed',

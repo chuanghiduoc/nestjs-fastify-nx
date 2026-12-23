@@ -31,6 +31,7 @@ import {
 import {
   CurrentUser,
   requireOrganizationId,
+  requireVerifiedEmail,
   type AuthenticatedSession,
 } from '@nestjs-fastify-nx/infra/auth';
 import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
@@ -92,7 +93,7 @@ export class ApiKeysController {
   @ApiOperation({
     summary: 'Issue an API key for machine-to-machine access',
     description:
-      'Returns the raw key once, in this response. Only its SHA-256 digest is stored, so a lost key cannot be recovered — issue a new one and revoke the old. Requested scopes are rejected with 422 when they exceed the permissions the calling member holds.',
+      'Returns the raw key once, in this response. Only its SHA-256 digest is stored, so a lost key cannot be recovered — issue a new one and revoke the old. Requested scopes are rejected with 422 when they exceed the permissions the calling member holds. The email address of the caller must be verified.',
   })
   @ApiCreatedResponse({
     type: IssuedApiKeyResponseDto,
@@ -103,6 +104,7 @@ export class ApiKeysController {
     @CurrentUser() user: AuthenticatedSession,
     @Body() dto: CreateApiKeyDto,
   ): Promise<IssuedApiKeyResponseDto> {
+    requireVerifiedEmail(user);
     return this.commandBus.execute(
       new CreateApiKeyCommand({
         organizationId: requireOrganizationId(user),

@@ -1,5 +1,12 @@
+import { getQueueToken } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
 import request from 'supertest';
-import { SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
+import {
+  QUEUE_NAMES,
+  SYSTEM_ROLES,
+  type EmailNotificationPayload,
+  type EmailTemplate,
+} from '@nestjs-fastify-nx/shared';
 import { cookieHeaderFromSetCookies, resetRateLimitBudget, type TestAppContext } from '../test-app';
 
 export const TEST_PASSWORD = 'password1234';
@@ -13,6 +20,32 @@ export interface Actor {
 
 export function uniqueEmail(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+}
+
+export async function mailsTo(
+  ctx: TestAppContext,
+  to: string,
+  templateId: EmailTemplate,
+): Promise<EmailNotificationPayload[]> {
+  const queue = ctx.app.get<Queue<EmailNotificationPayload>>(
+    getQueueToken(QUEUE_NAMES.EMAIL_NOTIFICATION),
+    { strict: false },
+  );
+  const jobs = await queue.getJobs(['waiting', 'prioritized', 'delayed', 'active', 'completed']);
+  return jobs
+    .map(({ data }) => data)
+    .filter((mail) => mail.to === to && mail.templateId === templateId);
+}
+
+export async function mailedToken(
+  ctx: TestAppContext,
+  to: string,
+  templateId: EmailTemplate,
+): Promise<string> {
+  const [mail] = await mailsTo(ctx, to, templateId);
+  const token = /token=([^"&<\s]+)/.exec(mail?.body ?? '')?.[1];
+  if (!token) throw new Error(`no ${templateId} mail for ${to}`);
+  return decodeURIComponent(token);
 }
 
 function mergeCookies(current: string, setCookie: string | string[] | undefined): string {

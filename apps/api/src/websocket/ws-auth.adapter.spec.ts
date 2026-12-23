@@ -173,6 +173,37 @@ describe('createWsAuthMiddleware', () => {
     );
   });
 
+  describe('per-IP handshake limit', () => {
+    const handshakeLimit = { max: 100, windowMs: 60_000 };
+
+    async function handshake(redis: Redis) {
+      const auth = makeAuth(VALID_SESSION);
+      const next = vi.fn();
+      const middleware = createWsAuthMiddleware(auth, { redis, handshakeLimit });
+      await middleware(makeSocket({ auth: { token: 'random' } }) as unknown as Socket, next);
+      return { auth, next };
+    }
+
+    it('reads no session for an address that used up its handshakes', async () => {
+      const redis = { eval: vi.fn().mockResolvedValue([101, 60_000, 1, 60_000]) };
+
+      const { auth, next } = await handshake(redis as unknown as Redis);
+
+      expect(auth.api.getSession).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('TOO_MANY_HANDSHAKES') }),
+      );
+    });
+
+    it('lets a handshake through when Redis does not answer', async () => {
+      const redis = { eval: vi.fn().mockRejectedValue(new Error('down')) };
+
+      const { next } = await handshake(redis as unknown as Redis);
+
+      expect(next).toHaveBeenCalledWith();
+    });
+  });
+
   describe('per-IP connection cap', () => {
     it('uses conn.remoteAddress for the Redis key, not handshake.address', async () => {
       const auth = makeAuth(VALID_SESSION);

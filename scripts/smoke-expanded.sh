@@ -102,9 +102,7 @@ check "POST /api/auth/update-user" "200" "$UU"
 CE=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' -X POST "$BASE/api/auth/change-email" \
   -H "Content-Type: application/json" -H "Origin: $BASE" -H "Cookie: $COOKIE" \
   -d "{\"newEmail\":\"renamed-$(date +%s)@example.com\"}")
-# 200 once `user.changeEmail.enabled: true` + `emailVerification.sendVerificationEmail`
-# are wired in better-auth.config.ts. Verification email is enqueued via BullMQ.
-check_in "POST /api/auth/change-email" "200,202" "$CE"
+check "POST /api/auth/change-email (address not verified)" "403" "$CE"
 
 VE=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$BASE/api/auth/verify-email?token=invalid")
 check_in "GET /api/auth/verify-email (bad token)" "200,302,400,401,403,404,422" "$VE"

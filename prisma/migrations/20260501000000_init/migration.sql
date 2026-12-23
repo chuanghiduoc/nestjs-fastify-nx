@@ -722,22 +722,12 @@ CREATE TRIGGER organization_invitation_canceled_outbox AFTER UPDATE OF "status" 
 -- silently no-ops with a NOTICE when not loaded (e.g. on managed Postgres
 -- providers that pre-enable it differently).
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-
--- Reset stats on first install for a clean baseline. Wrapped in a DO block
--- so the migration succeeds whether or not the library is pre-loaded:
---   - Library loaded (self-hosted with overlay, or managed PG): reset executes normally.
---   - Library not loaded (stock Postgres, no shared_preload_libraries flag):
---     pg_stat_statements_reset() raises SQLSTATE 55000 (object_not_in_prerequisite_state).
---     We catch ONLY that specific code so real failures (permission errors,
---     missing functions on rolled-back installs, syntax issues) surface and
---     fail the migration as intended. `WHEN OTHERS` would mask them.
 DO $$
 BEGIN
-  PERFORM pg_stat_statements_reset();
+  CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 EXCEPTION
-  WHEN SQLSTATE '55000' THEN
-    RAISE NOTICE 'pg_stat_statements not yet active (SQLSTATE: %) — extension registered but stats unavailable until Postgres restarts with shared_preload_libraries=pg_stat_statements configured.', SQLSTATE;
+  WHEN insufficient_privilege THEN
+    RAISE NOTICE 'pg_stat_statements is not registered. The administrator of the server must create it.';
 END $$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -757,7 +747,7 @@ END $$;
 CREATE OR REPLACE FUNCTION parse_member_roles(raw TEXT) RETURNS TEXT[] AS $$
   SELECT COALESCE(array_agg(DISTINCT name), ARRAY[]::TEXT[])
     FROM (
-      SELECT regexp_replace(token, '^\s+|\s+$', '', 'g') AS name
+      SELECT btrim(token, U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF') AS name
         FROM unnest(string_to_array(COALESCE(raw, ''), ',')) AS token
     ) AS names
    WHERE name <> '';

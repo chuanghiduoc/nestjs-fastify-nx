@@ -8,6 +8,7 @@ export {
   apiRoleUrl,
   provisionRuntimeRoles,
   schedulerRoleUrl,
+  withRuntimeRoleScript,
   workerRoleUrl,
 } from './lib/helpers/runtime-roles';
 export { systemScoped } from './lib/helpers/system-scoped';

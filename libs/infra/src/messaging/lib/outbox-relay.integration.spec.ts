@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
 import { OutboxPublisher } from './outbox-publisher.service';
 import { OutboxRelayService } from './outbox-relay.service';
-import type { EventBusService } from './event-bus.service';
+import { EventBusService } from './event-bus.service';
 import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 
 const EVENT_ID = '019dd1a5-9235-70db-8d57-540500000001';
@@ -225,6 +226,24 @@ describe('Outbox relay and publisher (integration)', () => {
       expect(row.attempts).toBe(MAX_ATTEMPTS);
       expect(row.nextAttemptAt).toBeNull();
     });
+  });
+
+  it('delivers an event parked without a listener once a relay that has one leads', async () => {
+    const eventId = '019dd1a5-9235-70db-8d57-540500000071';
+    await seedEvent(eventId, { attempts: MAX_ATTEMPTS - 1 });
+    await new OutboxRelayService(prisma, new EventBusService(new EventEmitter2(), prisma)).tick();
+    const parked = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: eventId } });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on('users.registered', listener);
+
+    await new OutboxRelayService(prisma, new EventBusService(emitter, prisma)).tick();
+
+    expect(parked).toMatchObject({
+      attempts: MAX_ATTEMPTS,
+      lastError: 'No listener registered for domain event "users.registered"',
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('drains more pending rows than one batch in a single tick', async () => {

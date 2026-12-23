@@ -1,6 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { StoredFile, type StoredFileProps } from '../../domain/entities/stored-file.entity';
+import { UPLOAD_LIMITS, type UploadLimits } from '../../application/upload-limits';
+import {
+  organizationStorageFull,
+  StoredFile,
+  type StoredFileProps,
+} from '../../domain/entities/stored-file.entity';
 import type {
   StoredFileCreateOutcome,
   StoredFileRepositoryPort,
@@ -49,7 +54,10 @@ function matchesSoftDeleted(from: StoredFileStatus, to: StoredFileStatus): boole
 
 @Injectable()
 export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(UPLOAD_LIMITS) private readonly limits: Pick<UploadLimits, 'maxOrganizationBytes'>,
+  ) {}
 
   private ownedBy<T extends object>(where: T): T & { organizationId: string | undefined } {
     return { ...where, organizationId: this.prisma.organizationId };
@@ -80,9 +88,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
 
   async create(props: StoredFileProps): Promise<StoredFileCreateOutcome> {
     try {
-      await this.prisma.runTenantScoped((client) => client.storedFile.create({ data: props }), {
-        readOnly: false,
-      });
+      await this.reserve([props]);
       return 'created';
     } catch (err) {
       if (isUniqueConstraintViolation(err)) return 'duplicate';
@@ -92,8 +98,31 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
 
   async createBatch(props: readonly StoredFileProps[]): Promise<void> {
     if (props.length === 0) throw new Error('Cannot create an empty upload batch');
-    await this.prisma.runTenantScoped(
-      (client) => client.storedFile.createMany({ data: [...props] }),
+    await this.reserve(props);
+  }
+
+  private reserve(files: readonly StoredFileProps[]): Promise<void> {
+    const insert = () => this.insertWithinLimit(files);
+    return this.prisma.currentTransaction ? insert() : this.prisma.transaction(insert);
+  }
+
+  private insertWithinLimit(files: readonly StoredFileProps[]): Promise<void> {
+    const { maxOrganizationBytes } = this.limits;
+    const organizationId = files[0]?.organizationId;
+    const lock = `stored-file-creation:${organizationId}`;
+    const added = files.reduce((total, { size }) => total + size, 0);
+    return this.prisma.runTenantScoped(
+      async (client) => {
+        await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+        const { _sum } = await client.storedFile.aggregate({
+          _sum: { size: true },
+          where: { organizationId, status: { not: STORED_FILE_STATUS.REJECTED } },
+        });
+        if ((_sum.size ?? 0) + added > maxOrganizationBytes) {
+          throw organizationStorageFull(maxOrganizationBytes);
+        }
+        await client.storedFile.createMany({ data: [...files] });
+      },
       { readOnly: false },
     );
   }

@@ -109,6 +109,19 @@ export function assertSizeWithinLimit(size: number, maxBytes: number): void {
   );
 }
 
+export function organizationStorageFull(maxBytes: number): DomainException {
+  return new DomainException(
+    fieldProblem({
+      kind: 'conflict',
+      code: ERROR_CODES.ORGANIZATION_STORAGE_FULL,
+      messageKey: I18N_KEYS.errors.upload.organization_storage_full,
+      path: 'size',
+      message: `The files of the organization would exceed its limit of ${maxBytes} bytes`,
+      args: { max: maxBytes },
+    }),
+  );
+}
+
 /**
  * The declared Content-Type is attacker-controlled: it is whatever the client asked the presign
  * policy to pin. Only the leading bytes prove what the object actually is.

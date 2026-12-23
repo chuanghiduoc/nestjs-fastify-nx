@@ -400,6 +400,12 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
+    'a permission on a route of a public controller',
+    `${CTX}/orders.controller.ts`,
+    "@Public() @Controller('orders') class C { @Get() @RequirePermission('order:read') list() {} }",
+    SYNTAX,
+  ],
+  [
     'a GraphQL operation that does not declare its access',
     'apps/api/src/graphql/resolvers/order.resolver.ts',
     '@Resolver() class R { @Query(() => Order) order() {} }',
@@ -491,6 +497,11 @@ REJECTED.push(
 );
 
 const ACCEPTED: [string, string, string][] = [
+  [
+    'a query that selects the event type',
+    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
+    'const query = { select: { eventType: true } };',
+  ],
   [
     'a listener that reports its errors to the relay',
     `${CTX}/order-created.listener.ts`,

@@ -89,6 +89,8 @@ Skip this overlay entirely. Managed providers typically have
 migration in this repo (`prisma/migrations/20260501000000_init/`)
 runs `CREATE EXTENSION IF NOT EXISTS pg_stat_statements` which registers the
 extension in your database automatically when the library is already loaded.
+If the account of the migration cannot create the extension, the migration shows a notice and
+continues. In that case, ask the administrator of the server to create it.
 
 You can verify with:
 

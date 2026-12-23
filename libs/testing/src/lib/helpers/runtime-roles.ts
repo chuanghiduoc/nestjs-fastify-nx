@@ -16,14 +16,23 @@ export function withRuntimeRoleScript(container: PostgreSqlContainer): PostgreSq
     .withCopyFilesToContainer([{ source, target: SCRIPT_TARGET }]);
 }
 
+export interface DatabaseAdministrator {
+  readonly user: string;
+  readonly password: string;
+}
+
 export async function provisionRuntimeRoles(
   container: StartedPostgreSqlContainer,
   database: string,
+  administrator: DatabaseAdministrator = {
+    user: container.getUsername(),
+    password: container.getPassword(),
+  },
 ): Promise<void> {
   const { exitCode, output } = await container.exec(['sh', SCRIPT_TARGET], {
     env: {
-      POSTGRES_ADMIN_USER: container.getUsername(),
-      POSTGRES_ADMIN_PASSWORD: container.getPassword(),
+      POSTGRES_ADMIN_USER: administrator.user,
+      POSTGRES_ADMIN_PASSWORD: administrator.password,
       POSTGRES_DB: database,
       API_DB_USER: API_ROLE,
       API_DB_PASSWORD: TEST_PASSWORD,

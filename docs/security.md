@@ -91,7 +91,7 @@ the last release again, because a new advisory can appear after a release.
 TRIVY_EXIT_CODE=0 ./scripts/security/scan-images.sh   # warn-only
 ```
 
-Image scanning is enforced in CI (`release.yml` runs Trivy per app on tag and
+Image scanning is enforced in CI (`release.yml` runs Trivy per app and
 uploads SARIF to GitHub Security). The local `build-*.sh` scripts deliberately
 skip it to keep the inner loop fast — run `scripts/security/scan-images.sh`
 manually when you want a pre-push check.
@@ -118,12 +118,9 @@ IMAGE_NAMESPACE="<org>/<repo>" IMAGE_TAG="1.2.3" \
 ./scripts/security/sign-images.sh verify
 ```
 
-The certificate identity contains the Git ref that started the workflow, not always the tag:
-
-| How the release started                                                        | End of `COSIGN_IDENTITY`           |
-| ------------------------------------------------------------------------------ | ---------------------------------- |
-| Merge of a release PR (`tag-release.yml` calls `release.yml`), the normal path | `release.yml@refs/heads/main`      |
-| A `v*.*.*` tag that a person pushed                                            | `release.yml@refs/tags/v<version>` |
+The certificate identity ends with `release.yml@refs/heads/main`, because only `tag-release.yml` on
+`main` can call `release.yml`. A version that a pushed tag published before that change ends with
+`release.yml@refs/tags/v<version>`.
 
 The image tag has no leading `v`: the Git tag `v1.2.3` publishes the image tag `1.2.3`.
 
@@ -176,7 +173,7 @@ nightly (full-check.yml)
   ├── database-tests     (integration + e2e of all projects)
   └── production-smoke   (build the production images, boot them, check health)
 
-release (tag v*.*.*, or the merge of a release PR)
+release (the merge of a release PR)
   ├── prime-build-cache  (shared build-prod stage → gha cache)
   ├── build-and-push     (per app: build local → Trivy gate → push by digest → cosign sign)
   │     ├── build (load, no push)   buildx into the runner's daemon
@@ -215,12 +212,12 @@ itself.
 No process holds a credential it cannot use. A compromise of one app is bounded by that app's
 own grants rather than by the whole data tier.
 
-| Runtime     | Postgres role                                                                                                 | Redis                        | Garage            |
-| ----------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------- | ----------------- |
-| `migration` | admin (schema owner)                                                                                          | —                            | —                 |
-| `api`       | `api_user` — `NOBYPASSRLS`, no `_prisma_migrations`, no `UPDATE`/`DELETE` on `outbox_events` and `audit_logs` | cache **and** queue password | bucket-scoped key |
-| `worker`    | `worker_user` — `NOBYPASSRLS`, `stored_files` only                                                            | queue password only          | bucket-scoped key |
-| `scheduler` | `scheduler_user` — `MAINTAIN` schema-wide, DML on its eight tables, `SELECT` on `organizations`               | queue password only          | bucket-scoped key |
+| Runtime     | Postgres role                                                                                                                  | Redis                        | Garage            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ----------------- |
+| `migration` | admin (schema owner)                                                                                                           | —                            | —                 |
+| `api`       | `api_user` — `NOBYPASSRLS`, no `_prisma_migrations`, no `UPDATE`/`DELETE` on `outbox_events` and `audit_logs`                  | cache **and** queue password | bucket-scoped key |
+| `worker`    | `worker_user` — `NOBYPASSRLS`, `SELECT` and `UPDATE` on `stored_files` only                                                    | queue password only          | bucket-scoped key |
+| `scheduler` | `scheduler_user` — `MAINTAIN` schema-wide, DML on the tables of its jobs, no read of a token, an email or a verification value | queue password only          | bucket-scoped key |
 
 Provisioned by `docker/postgres/provision-runtime-roles.sh` and
 `docker/garage/provision.sh`, both run as one-shot compose services gated ahead of the apps.
@@ -228,7 +225,7 @@ Provisioned by `docker/postgres/provision-runtime-roles.sh` and
 admin database password, `GARAGE_ADMIN_TOKEN`, `GARAGE_RPC_SECRET` and `BETTER_AUTH_SECRET` never reach a process that has no
 use for them.
 
-Three properties worth stating because they are easy to regress:
+Five properties worth stating because they are easy to regress:
 
 - **Both Redis instances run `--requirepass`, with different passwords.** The cache holds session
   rate-limit counters and idempotency replay keys; the queue holds every job payload and the DLQ.
@@ -240,6 +237,14 @@ Three properties worth stating because they are easy to regress:
   that: a `write` key can replace the bucket's lifecycle configuration, which is no wider than the
   `DeleteObject` it already holds. `provision.sh` refuses a key that is not Garage-format, and
   `gen-env.sh --check` fails on the same condition.
+- **The grants limit a process, not a person who can run SQL as `api_user`.** Row-level security
+  protects from a query that forgets its organization. It reads a setting that the connection can
+  change. A person who runs SQL as `api_user` can thus read each organization and each session, and
+  can make an account a platform administrator. All SQL in the code is parameterized. Keep it so,
+  and keep the password of `api_user` in the env file of the api only.
+- **The scheduler reaches all organizations through a policy.** `provision-runtime-roles.sh` creates
+  the policy `system_access` for `scheduler_user` on each table with row-level security. The role has
+  no `BYPASSRLS`, because a managed PostgreSQL does not let its administrator grant that attribute.
 - **The dev stack uses the same roles and passwords as production.** Running dev on the Postgres
   superuser would bypass RLS unconditionally and leave every tenant-isolation policy unexercised
   until a deploy.
@@ -283,6 +288,12 @@ Never projected into any response. `GET /api/v1/sessions` returns id, IP, user a
 timestamps so a person can recognise their own devices, and deliberately omits `token` — a listing
 that included it would let one compromised response hand over every other device.
 
+- **A bearer token must have its signature.** The API accepts the value of the `set-auth-token` header
+  and refuses a raw token. A person who reads the `sessions` table thus cannot use its tokens.
+- **A mailed token is stored as a digest.** The `identifier` of a row in `verifications` is a hash, so
+  a copy of the table does not contain a usable reset link.
+- **The identity token of a social sign-in is not stored.** No code reads it.
+
 ## Container hardening reference
 
 Properties of the `app` and `migration` images (one `Dockerfile`) that the scanners above rely on:
@@ -314,8 +325,9 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
 
 - A password reset revokes every session (`revokeSessionsOnPasswordReset: true`). A password change
   forces `revokeOtherSessions` on the server, so the SPA cannot forget it.
-- Every request reads the session row, so a revocation is immediate on `/api/v1/*`,
-  `/api/auth/*` and the WebSocket revalidation. The Better Auth cookie cache is off. Do not turn it
+- Every request reads the session row, so a revocation is immediate on `/api/v1/*` and
+  `/api/auth/*`. An open socket reads the session again after at most `WS_SESSION_REVALIDATE_MS`
+  (default: one minute), so it can stay connected for that time. The Better Auth cookie cache is off. Do not turn it
   on: the guard of the organization routes reads the row, but the endpoint would read the cookie. A
   caller could then pass the guard as the owner of one organization and write to another one.
 - The WebSocket revalidation disconnects a socket when the session is revoked or expired, or when the
@@ -324,5 +336,8 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
   after five times `WS_SESSION_REVALIDATE_MS` without a successful read. With the default value, a
   session that is revoked while the database is down can stay connected for five minutes plus
   one cycle. A new connection is always refused while the server cannot read the session.
+- The API counts the WebSocket handshakes of each client address before it reads a session. The limit
+  is the larger of `THROTTLER_LIMIT` and `WS_CONNECTION_LIMIT_PER_IP`, in a window of
+  `THROTTLER_TTL` seconds. A connection that does not complete its handshake closes after 10 seconds.
 - There is no server-side cap on concurrent sessions. Users can list and revoke their own devices
   through `/api/v1/sessions`. A cap is a product decision, not a security invariant.

@@ -54,6 +54,7 @@ export function createBetterAuthRouteHandler(
     const { requestId, correlationId } = ensureRequestIds(req.raw, req.headers);
     reply.header('x-request-id', requestId);
     reply.header('x-correlation-id', correlationId);
+    replaceForwardedAddress(req);
 
     // Propagate Fastify's parsed body to req.raw so Better Auth's toNodeHandler can read it.
     if (req.body !== undefined && (req.raw as unknown as { body?: unknown }).body === undefined) {
@@ -99,6 +100,10 @@ export function createBetterAuthRouteHandler(
       closeFailedResponse(req, reply, timedOut ? handlerTimeout(req.method) : HANDLER_FAILURE);
     }
   };
+}
+
+function replaceForwardedAddress(req: FastifyRequest): void {
+  req.raw.headers['x-forwarded-for'] = req.ip;
 }
 
 function findInputErrors({ url, query, body }: FastifyRequest): ValidationErrorItemDto[] {

@@ -165,6 +165,7 @@ describe('Idempotency E2E', () => {
   it.each(['/api/v1/api-keys', '/api/v1/api-keys/'])(
     'never replays the one-shot API key returned by POST %s',
     async (url) => {
+      await ctx.prisma.db.user.updateMany({ data: { emailVerified: true } });
       const key = freshKey();
       const body = { name: 'CI bot', scopes: [PERMISSIONS.FEATURE_FLAG_READ] };
 

@@ -79,6 +79,10 @@ it in the database.
 | Sign-in with `rememberMe: false`        | None                                                        |
 | WebSocket connect or revalidation       | None. An open socket alone does not keep the session active |
 
+A bearer client reads its token from the `set-auth-token` response header of the sign-in. Send that
+value in `Authorization: Bearer <token>`. The value carries a signature. The API refuses the `token`
+field of the response body, because it has no signature.
+
 A client that uses only WebSocket must call the API to renew the session. Without a call, the server
 disconnects the socket when the session expires.
 
@@ -94,6 +98,21 @@ Personal-workspace provisioning belongs to the Organizations module. The organiz
 plugin endpoints stay with Better Auth, so there are two permission engines. A migration to one
 engine must account for invitation verification, ownership transfer, role escalation, tenant
 isolation, client API contracts and the existing outbox triggers.
+
+## Accounts without a verified address
+
+A person can sign up with an address that belongs to another person. Such an account can use its own
+workspace, but it cannot do an operation that reaches another person or outlives the account. The API
+answers `403 email_not_verified` for these operations:
+
+- Invite a member.
+- Change the address of the account.
+- Issue an API key.
+
+Better Auth itself also answers `403` when such an account accepts or rejects an invitation.
+
+The list of the plugin routes is `VERIFIED_EMAIL_PATHS` in `libs/infra/src/auth/lib/better-auth.config.ts`.
+The client must show the "verify your address" step before it shows these operations.
 
 ## Where to read the code
 
