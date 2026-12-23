@@ -48,7 +48,6 @@ export {
   encodeCursor,
   keysetAfter,
   lastCursorOf,
-  paginateNewestFirst,
   takePage,
   type CursorKeyed,
   type CursorPageSlice,
