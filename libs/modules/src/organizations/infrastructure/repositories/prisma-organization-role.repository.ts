@@ -16,7 +16,7 @@ import type {
   RoleUpdateOutcome,
 } from '../../domain/ports/organization-role-repository.port';
 import { roleAlreadyExists, roleLimitReached } from '../../application/organization-errors';
-import { lockAndCountRoles } from './lock-and-count-roles';
+import { lockAndCountRoles } from './lock-and-count-roles.query';
 
 type OrganizationRoleRow = {
   id: string;

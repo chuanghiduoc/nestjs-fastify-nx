@@ -8,6 +8,7 @@ import {
   SENSITIVE_REDACT_PATHS,
   sanitizeUrlForLogging,
   serializeErrorSafely,
+  stringEnv,
 } from '@nestjs-fastify-nx/shared';
 
 // Runs on every log line regardless of call site (handlers, repositories, listeners — not
@@ -41,7 +42,7 @@ function isNoisyProbe(req: { url?: string; originalUrl?: string }): boolean {
 export function buildPinoLoggerConfig(): Params {
   const isProduction = process.env['NODE_ENV'] === 'production';
   const prettyLogs = !isProduction && process.env['LOG_PRETTY'] !== 'false';
-  const service = process.env['OTEL_SERVICE_NAME'] ?? 'app';
+  const service = stringEnv('OTEL_SERVICE_NAME', 'app');
   const env = process.env['NODE_ENV'] ?? 'development';
 
   return {
@@ -52,7 +53,7 @@ export function buildPinoLoggerConfig(): Params {
       transport: prettyLogs
         ? { target: 'pino-pretty', options: { colorize: true, singleLine: true } }
         : undefined,
-      level: process.env['LOG_LEVEL'] ?? 'info',
+      level: stringEnv('LOG_LEVEL', 'info'),
       // Service identity on every line for filtering; trace_id/span_id come from the OTel
       // pino instrumentation (start-tracing.ts).
       base: { service, env, pid: process.pid, hostname: hostname() },

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { boolEnv, intEnv, positiveIntEnv } from './env-readers';
+import { boolEnv, intEnv, positiveIntEnv, stringEnv } from './env-readers';
 
 describe('environment readers', () => {
   afterEach(() => {
@@ -28,6 +28,14 @@ describe('environment readers', () => {
     expect(boolEnv('TEST_ENV_READER')).toBe(true);
     process.env['TEST_ENV_READER'] = '1';
     expect(boolEnv('TEST_ENV_READER')).toBe(false);
+  });
+
+  it('uses the fallback for an unset or blank string', () => {
+    expect(stringEnv('TEST_ENV_READER', 'uploads')).toBe('uploads');
+    process.env['TEST_ENV_READER'] = ' ';
+    expect(stringEnv('TEST_ENV_READER', 'uploads')).toBe('uploads');
+    process.env['TEST_ENV_READER'] = ' files ';
+    expect(stringEnv('TEST_ENV_READER', 'uploads')).toBe('files');
   });
 
   it('reads an unset or empty boolean as false', () => {

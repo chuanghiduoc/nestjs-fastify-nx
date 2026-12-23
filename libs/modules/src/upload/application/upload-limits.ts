@@ -1,4 +1,4 @@
-import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
+import { boolEnv, positiveIntEnv, stringEnv } from '@nestjs-fastify-nx/shared';
 
 export const UPLOAD_LIMITS = Symbol('UPLOAD_LIMITS');
 
@@ -22,7 +22,7 @@ export function readUploadLimits(): UploadLimits {
     maxFileBytes: positiveIntEnv('UPLOAD_MAX_FILE_BYTES', UPLOAD_DEFAULT_MAX_FILE_BYTES),
     presignExpiresSeconds: positiveIntEnv('UPLOAD_PRESIGN_EXPIRES_SECONDS', 300),
     magicByteCount: UPLOAD_MAGIC_BYTE_COUNT,
-    malwareScanEnabled: process.env['MALWARE_SCANNER_ENABLED'] === 'true',
-    bucket: process.env['STORAGE_BUCKET'] ?? 'uploads',
+    malwareScanEnabled: boolEnv('MALWARE_SCANNER_ENABLED'),
+    bucket: stringEnv('STORAGE_BUCKET', 'uploads'),
   };
 }

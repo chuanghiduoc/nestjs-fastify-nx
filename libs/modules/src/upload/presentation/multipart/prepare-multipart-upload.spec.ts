@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type * as NodeFs from 'node:fs';
 import { createWriteStream } from 'node:fs';
-import { readFile, access, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -56,12 +56,15 @@ async function app(
     const files = await prepareMultipartUploads(request, reply);
     expect(await prepareMultipartUploads(request, reply)).toBe(files);
     return Promise.all(
-      files.map(async (file) => ({
-        size: file.size,
-        digest: file.digest,
-        filepath: file.filepath,
-        body: (await readFile(file.filepath)).toString('hex'),
-      })),
+      files.map(async (file) => {
+        const stream = file.open();
+        return {
+          size: file.size,
+          digest: file.digest,
+          filepath: stream.path,
+          body: Buffer.concat(await stream.toArray()).toString('hex'),
+        };
+      }),
     );
   });
   return server;

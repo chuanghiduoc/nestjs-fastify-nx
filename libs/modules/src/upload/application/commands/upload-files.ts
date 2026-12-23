@@ -1,4 +1,3 @@
-import { createReadStream } from 'node:fs';
 import { Inject, Logger } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 import { generateId } from '@nestjs-fastify-nx/shared';
@@ -18,7 +17,7 @@ import type { StoredFileResult } from '../dto/stored-file-result';
 import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
 export interface MultipartUploadFile {
-  readonly filepath: string;
+  readonly open: () => Parameters<StoragePort['uploadStream']>[1];
   readonly contentType: string;
   readonly size: number;
   readonly digest: string;
@@ -60,7 +59,7 @@ export class UploadFilesHandler implements ICommandHandler<UploadFilesCommand, S
     try {
       for (const { file, props } of prepared) {
         options.signal.throwIfAborted();
-        await this.storage.uploadStream(props.key, createReadStream(file.filepath), {
+        await this.storage.uploadStream(props.key, file.open(), {
           bucket: props.bucket,
           contentType: props.contentType,
           size: props.size,

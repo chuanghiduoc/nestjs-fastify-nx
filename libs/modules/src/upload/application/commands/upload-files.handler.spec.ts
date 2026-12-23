@@ -1,4 +1,3 @@
-import type * as NodeFs from 'node:fs';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoragePort } from '@nestjs-fastify-nx/core';
@@ -8,10 +7,7 @@ import { UploadFilesCommand } from './upload-files';
 import { UploadFilesHandler } from './upload-files';
 import type { UploadPublicationService } from '../upload-publication.service';
 
-vi.mock('node:fs', async (importOriginal) => ({
-  ...(await importOriginal<typeof NodeFs>()),
-  createReadStream: vi.fn(() => Readable.from([Buffer.from('payload')])),
-}));
+const openPayload = () => Readable.from([Buffer.from('payload')]);
 
 function build(options: { scan?: boolean } = {}) {
   const storage = {
@@ -46,8 +42,8 @@ function build(options: { scan?: boolean } = {}) {
     userId: 'user',
     signal: controller.signal,
     files: [
-      { filepath: 'first', size: 7, contentType: 'image/png', digest: 'digest-first' },
-      { filepath: 'second', size: 7, contentType: 'image/png', digest: 'digest-second' },
+      { open: openPayload, size: 7, contentType: 'image/png', digest: 'digest-first' },
+      { open: openPayload, size: 7, contentType: 'image/png', digest: 'digest-second' },
     ],
   });
   return { storage, files, publication, handler, controller, command };

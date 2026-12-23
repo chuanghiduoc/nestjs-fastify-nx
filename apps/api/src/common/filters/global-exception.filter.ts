@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { GqlContextType } from '@nestjs/graphql';
 import * as Sentry from '@sentry/nestjs';
-import type { IncomingMessage } from 'http';
+import type { IncomingMessage } from 'node:http';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { I18nService } from 'nestjs-i18n';
 import { ClsService } from 'nestjs-cls';

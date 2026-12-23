@@ -2,7 +2,7 @@ export { OrganizationsModule } from './organizations.module';
 export { OrganizationsMaintenanceModule } from './organizations-maintenance.module';
 export { PurgeExpiredInvitationsCommand } from './application/commands/purge-expired-invitations';
 export { EnsurePersonalOrganizationCommand } from './application/commands/ensure-personal-organization';
-export { createOrganizationPolicy } from './infrastructure/policies/create-organization-policy';
+export { createOrganizationPolicy } from './infrastructure/policies/organization-policy.factory';
 
 export {
   INVITATION_STATUSES,

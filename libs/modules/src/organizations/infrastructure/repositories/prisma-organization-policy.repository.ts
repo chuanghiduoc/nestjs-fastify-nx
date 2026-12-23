@@ -5,7 +5,7 @@ import type {
   OrganizationPolicyRepositoryPort,
   RoleReference,
 } from '../../domain/ports/organization-policy-repository.port';
-import { lockAndCountRoles } from './lock-and-count-roles';
+import { lockAndCountRoles } from './lock-and-count-roles.query';
 
 export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRepositoryPort {
   constructor(private readonly prisma: PrismaClient) {}

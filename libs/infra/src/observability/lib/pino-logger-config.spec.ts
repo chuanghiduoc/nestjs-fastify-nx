@@ -30,6 +30,11 @@ describe('buildPinoLoggerConfig', () => {
     expect(typeof base['hostname']).toBe('string');
   });
 
+  it('uses the info level when LOG_LEVEL is blank', () => {
+    process.env['LOG_LEVEL'] = '';
+    expect(pinoHttp().level).toBe('info');
+  });
+
   // Asserting only the full-URL shape passes a filter that matches nothing at runtime.
   it('ignores health and metrics probes but logs real traffic', () => {
     process.env['NODE_ENV'] = 'production';

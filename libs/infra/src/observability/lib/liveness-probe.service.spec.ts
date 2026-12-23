@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { writeFileSync } from 'fs';
+import { writeFileSync } from 'node:fs';
 import { LivenessProbeService } from './liveness-probe.service';
 
-vi.mock('fs', () => ({ writeFileSync: vi.fn() }));
+vi.mock('node:fs', () => ({ writeFileSync: vi.fn() }));
 
 const writeMock = vi.mocked(writeFileSync);
 
