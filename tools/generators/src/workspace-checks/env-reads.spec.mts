@@ -51,6 +51,15 @@ describe('undeclaredEnvReads', () => {
     ]);
   });
 
+  it('reports a direct read in a nested lib', () => {
+    const reader = 'libs/composition/admin/src/lib/orders.ts';
+    const sources = new Map([[reader, "process.env['ORDER_PURGE_DAYS'];"]]);
+
+    expect(undeclaredEnvReads(sources)).toEqual([
+      `${reader}: ORDER_PURGE_DAYS is not in an env schema. A wrong value would silently use the default.`,
+    ]);
+  });
+
   it('requires an app to declare the variable in its own schema', () => {
     const reader = 'apps/api/src/orders.ts';
     const sources = new Map([
@@ -71,6 +80,7 @@ describe('undeclaredEnvReads', () => {
       ['libs/testing/src/lib/containers.ts', "process.env['TESTCONTAINERS_REUSE'];"],
       ['libs/api-client/src/lib/axios-instance.ts', "process.env['API_BASE_URL'];"],
       ['prisma/seed.mjs', "process.env['SEED_ADMIN_EMAIL'];"],
+      ['libs/modules/stryker.config.mjs', 'process.env.MUTATION_CONTEXT;'],
     ]);
 
     expect(undeclaredEnvReads(sources)).toEqual([]);

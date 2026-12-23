@@ -255,7 +255,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 - **A file of an app** can read the names in the `env.validation.ts` of that app, in `env-schema.ts` and in each `<name>-env-schema.ts` of `libs/shared`.
 - **A file of a lib** can read the names in any schema. The check does not know which apps run the lib, so the reviewer makes sure that each of those apps declares the name.
-- **Code that runs without an env schema** can read `process.env` directly: the migration CLI, `prisma/seed.mjs`, the tools, `libs/testing` and `libs/api-client`. No server app runs this code after the validation at boot.
+- **Code that runs without an env schema** can read `process.env` directly: the migration CLI, `prisma/seed.mjs`, the tools, a configuration file outside `src/` of a lib, `libs/testing` and `libs/api-client`. No server app runs this code after the validation at boot.
 - **A name that the code builds at run time** is not visible to the check. Write the full name.
 
 ## Common pitfalls

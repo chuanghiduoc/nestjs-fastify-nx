@@ -11,7 +11,7 @@ const DESTRUCTURED_READ = /\{([^{}]*)\}\s*=\s*process\.env\b/g;
 const DESTRUCTURED_NAME = /(?:^|,)\s*([A-Z][A-Z0-9_]*)/g;
 const TEST_FILE = /\.(spec|e2e-spec)\.m?ts$/;
 const APP_FOLDER = /^(apps\/[^/]+)\/src\//;
-const LIB_THAT_AN_APP_RUNS = /^libs\/(?!(?:testing|api-client)\/)/;
+const LIB_THAT_AN_APP_RUNS = /^libs\/(?!(?:testing|api-client)\/)(?:[^/]+\/)+src\//;
 
 function namesIn(text, pattern) {
   return [...text.matchAll(pattern)].map(({ groups, 1: name }) => groups?.name ?? name);
