@@ -88,6 +88,17 @@ describe('Auth rate-limit parity', () => {
     expect(res.status).toBe(429);
   });
 
+  it('charges a sign-in path with a trailing slash to the same account bucket', async () => {
+    const email = uniqueEmail('trailing-slash');
+    await exhaustAccountBucket(email);
+
+    const res = await request(ctx.app.getHttpServer())
+      .post('/api/auth/sign-in/email/')
+      .send({ email, password: WRONG_PASSWORD });
+
+    expect(res.status).toBe(429);
+  });
+
   it('never runs a credential check for a form-encoded sign-in with a repeated email field', async () => {
     const email = uniqueEmail('form-bucket');
     const form = [

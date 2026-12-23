@@ -115,7 +115,7 @@ function installTestInterceptor(app: FastifyInstance, interceptor: NestIntercept
 async function buildApp(redis: Redis): Promise<AppSetup> {
   const errors: string[] = [];
   let calls = 0;
-  const app = Fastify({ ignoreTrailingSlash: true });
+  const app = Fastify({ routerOptions: { ignoreTrailingSlash: true } });
   await app.register(fastifyCookie);
   await app.register(multipart);
 
