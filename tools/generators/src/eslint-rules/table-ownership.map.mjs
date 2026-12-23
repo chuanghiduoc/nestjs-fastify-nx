@@ -35,8 +35,7 @@ export const TABLES_WITHOUT_RLS = {
 
 const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.integration.spec.ts';
 const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
-const FILE_MAINTENANCE_SPEC =
-  'libs/modules/src/upload/infrastructure/repositories/prisma-stored-file-maintenance.repository.integration.spec.ts';
+const FILE_MAINTENANCE_SPEC = 'libs/modules/src/upload/upload-maintenance.integration.spec.ts';
 
 export const TABLE_GRANTS = [
   {

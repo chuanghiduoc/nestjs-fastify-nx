@@ -10,5 +10,9 @@ const { test } = createVitestConfig({
 });
 
 export default defineConfig({
-  test: { ...test, include: [`src/${process.env['MUTATION_CONTEXT']}/**/*.spec.ts`] },
+  test: {
+    ...test,
+    include: [`src/${process.env['MUTATION_CONTEXT']}/**/*.spec.ts`],
+    exclude: ['src/**/infrastructure/dispatchers/*.integration.spec.ts'],
+  },
 });
