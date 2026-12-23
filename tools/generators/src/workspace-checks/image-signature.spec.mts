@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+const SCRIPT_TIMEOUT_MS = 30_000;
 const ROOT = resolve(import.meta.dirname, '../../../..');
 const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
 const DIGEST = `sha256:${'a'.repeat(64)}`;
@@ -11,7 +12,7 @@ function firstGroup(source: string, pattern: RegExp): string | undefined {
   return pattern.exec(source)?.[1];
 }
 
-describe('release signature', { timeout: 30_000 }, () => {
+describe('release signature', { timeout: SCRIPT_TIMEOUT_MS }, () => {
   const releaseWorkflow = read('.github/workflows/release.yml');
   const signScript = read('scripts/security/sign-images.sh');
 
@@ -34,7 +35,7 @@ describe('release signature', { timeout: 30_000 }, () => {
   );
 });
 
-describe('gen-env.sh --check', { timeout: 30_000 }, () => {
+describe('gen-env.sh --check', { timeout: SCRIPT_TIMEOUT_MS }, () => {
   let folder: string;
 
   beforeEach(() => {
@@ -51,7 +52,7 @@ describe('gen-env.sh --check', { timeout: 30_000 }, () => {
       );
       writeFileSync(path, withSender);
     }
-  });
+  }, SCRIPT_TIMEOUT_MS);
 
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
