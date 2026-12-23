@@ -54,11 +54,15 @@ function setEnvironment(values: Readonly<Record<string, string | undefined>>): v
 }
 
 async function connectedTo<R>(url: string, replicaUrl: string, run: () => Promise<R>): Promise<R> {
-  const previous = {
-    DATABASE_URL: process.env['DATABASE_URL'],
-    DATABASE_REPLICA_URL: process.env['DATABASE_REPLICA_URL'],
+  const environment = {
+    DATABASE_URL: url,
+    DATABASE_REPLICA_URL: replicaUrl,
+    EVENT_PUBLISHER_DRIVER: 'outbox',
   };
-  setEnvironment({ DATABASE_URL: url, DATABASE_REPLICA_URL: replicaUrl });
+  const previous = Object.fromEntries(
+    Object.keys(environment).map((name) => [name, process.env[name]]),
+  );
+  setEnvironment(environment);
   try {
     return await run();
   } finally {
