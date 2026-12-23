@@ -52,7 +52,9 @@ export function createVitestConfig(options: VitestProjectOptions) {
 
   const relativePath = computeRelativePath(rootDir);
   const runArguments = process.argv.slice(2);
-  const isIntegrationRun = runArguments.some((argument) => argument.includes('integration'));
+  const isIntegrationRun =
+    process.env['VITEST_LANE'] === 'all' ||
+    runArguments.some((argument) => argument.includes('integration'));
   const namesATestFile = runArguments.some((argument) =>
     /\.(spec|test|integration)\./.test(argument),
   );
