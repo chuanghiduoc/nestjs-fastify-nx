@@ -5,6 +5,7 @@ const CONTEXT = 'libs/modules/src/*';
 const COMPOSITION = 'libs/composition/*/src';
 const FOUNDATION = [OWN + '/core', OWN + '/contracts', OWN + '/shared'];
 const CONTRACTS_OF_CONTEXTS = OWN + '/modules/*/contract';
+const CONTEXT_APIS = [OWN + '/modules/*', CONTRACTS_OF_CONTEXTS];
 const DATABASE = OWN + '/infra/database';
 const NODE = 'node:*';
 const PURE_PACKAGES = ['zod', 'node:crypto', 'node:stream'];
@@ -167,9 +168,10 @@ function contextKinds({ contextVendors, adapterRoles }) {
         CONTEXT + '/*.dispatcher.ts',
       ],
       hint: 'If this context owns the integration, add the package to contextVendors in project.map.mjs.',
-      local: ['domain', 'operation', 'application', 'adapter'],
+      local: ['domain', 'contract', 'operation', 'application', 'adapter'],
       packages: [
         ...FOUNDATION,
+        CONTRACTS_OF_CONTEXTS,
         OWN + '/infra/**',
         '@nestjs/{common,config,cqrs,bullmq}',
         'bullmq',
@@ -293,7 +295,7 @@ function libraryKinds({ coreFolders, sharedFiles, infraFolders }) {
       packages: [
         ...FOUNDATION,
         OWN + '/infra/{auth,authorization}',
-        OWN + '/modules/*',
+        ...CONTEXT_APIS,
         '@nestjs/common',
         '@nestjs/cqrs',
         '@nestjs/swagger',
@@ -389,7 +391,7 @@ function appKinds({ apiFolders, workerApps }) {
       local: ['processor', 'env-schema'],
       packages: [
         OWN + '/{core,shared}',
-        OWN + '/modules/*',
+        ...CONTEXT_APIS,
         OWN + '/infra/{mail,redis}',
         '@nestjs/{common,cqrs,config,bullmq}',
         'bullmq',
@@ -408,7 +410,7 @@ function appKinds({ apiFolders, workerApps }) {
       hint: 'A scheduled task keeps the schedule. Dispatch a command of the context that owns the data.',
       local: ['leadership'],
       packages: [
-        OWN + '/modules/*',
+        ...CONTEXT_APIS,
         OWN + '/infra/{auth,database,messaging,redis}',
         '@nestjs/{common,cqrs,schedule}',
       ],
@@ -440,7 +442,7 @@ function appKinds({ apiFolders, workerApps }) {
       local: ['process', 'env-schema', 'processor', 'task', 'leadership'],
       packages: [
         OWN + '/{core,shared}',
-        OWN + '/modules/*',
+        ...CONTEXT_APIS,
         OWN + '/infra/**',
         '@nestjs/{common,config,core,cqrs,schedule}',
         'nestjs-cls',
@@ -479,7 +481,7 @@ function appKinds({ apiFolders, workerApps }) {
       packages: [
         ...FOUNDATION,
         OWN + '/infra/**',
-        OWN + '/modules/*',
+        ...CONTEXT_APIS,
         OWN + '/composition-*',
         '@nestjs/*',
         '@fastify/*',
