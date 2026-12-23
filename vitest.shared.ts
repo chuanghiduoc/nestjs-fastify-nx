@@ -51,7 +51,11 @@ export function createVitestConfig(options: VitestProjectOptions) {
   };
 
   const relativePath = computeRelativePath(rootDir);
-  const isIntegrationRun = process.argv.includes('integration');
+  const runArguments = process.argv.slice(2);
+  const isIntegrationRun = runArguments.some((argument) => argument.includes('integration'));
+  const namesATestFile = runArguments.some((argument) =>
+    /\.(spec|test|integration)\./.test(argument),
+  );
 
   const includePattern = integrationTests
     ? ['{src,tests}/**/*.{test,spec,integration}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}']
@@ -72,7 +76,7 @@ export function createVitestConfig(options: VitestProjectOptions) {
         ? { globalSetup: [`${relativePath}libs/testing/src/lib/integration-global-setup.ts`] }
         : {}),
       setupFiles: [`${relativePath}vitest.setup.ts`],
-      passWithNoTests: true,
+      passWithNoTests: !namesATestFile,
       ...(testTimeout && { testTimeout }),
       ...(hookTimeout && { hookTimeout }),
       coverage: {

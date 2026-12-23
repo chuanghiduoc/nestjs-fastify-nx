@@ -42,6 +42,8 @@ const DEFAULT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 900_000;
 const DEFAULT_MAX_CONCURRENT_REQUESTS = 4;
 const DEFAULT_MAX_CONCURRENT_REQUESTS_PER_USER = 2;
+const DEFAULT_STALL_WINDOW_MS = 30_000;
+const MINIMUM_BYTES_PER_WINDOW = 64 * 1024;
 const CAPACITY_RETRY_AFTER_SECONDS = '1';
 const SPOOL_FULL_RETRY_AFTER_SECONDS = '30';
 const SPOOL_FILE_PREFIX = 'upload-';
@@ -158,6 +160,20 @@ function clientClosedUpload(): BadRequestException {
   );
 }
 
+function abortWhenStalled({ raw }: FastifyRequest, abort: () => void): () => void {
+  let received = raw.socket.bytesRead;
+  const timer = setInterval(
+    () => {
+      const progress = raw.socket.bytesRead - received;
+      received = raw.socket.bytesRead;
+      if (!raw.complete && progress < MINIMUM_BYTES_PER_WINDOW) abort();
+    },
+    positiveIntEnv('UPLOAD_STALL_WINDOW_MS', DEFAULT_STALL_WINDOW_MS),
+  );
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSignal {
   if (request.raw.destroyed || reply.raw.destroyed) return AbortSignal.abort(clientClosedUpload());
   const releaseSlot = reserveSlot(request, reply);
@@ -168,12 +184,14 @@ function acquireRequest(request: FastifyRequest, reply: FastifyReply): AbortSign
     positiveIntEnv('UPLOAD_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOUT_MS),
   );
   timer.unref();
+  const stopWatching = abortWhenStalled(request, () => controller.abort());
   let released = false;
   const release = (closedBeforeReply?: Error | null): void => {
     if (released) return;
     released = true;
     releaseSlot();
     clearTimeout(timer);
+    stopWatching();
     controller.abort(closedBeforeReply ? clientClosedUpload() : undefined);
     request.raw.off('aborted', abortForClient);
   };
@@ -229,6 +247,12 @@ function isMultipartParserError(error: unknown): error is Error & { statusCode: 
   );
 }
 
+function isUncodedParserError(error: unknown): error is Error {
+  return (
+    error instanceof Error && Object.getPrototypeOf(error) === Error.prototype && !('code' in error)
+  );
+}
+
 function rethrowUploadFailure(error: unknown, reply: FastifyReply): never {
   if (isOutOfSpace(error)) {
     void reply.header('retry-after', SPOOL_FULL_RETRY_AFTER_SECONDS);
@@ -236,6 +260,9 @@ function rethrowUploadFailure(error: unknown, reply: FastifyReply): never {
   }
   if (isMultipartParserError(error)) {
     throw new HttpException('Invalid multipart upload.', error.statusCode, { cause: error });
+  }
+  if (isUncodedParserError(error)) {
+    throw new BadRequestException('Invalid multipart upload.', { cause: error });
   }
   throw error;
 }
@@ -256,11 +283,17 @@ async function prepare(
   try {
     return await receiveFiles(request, { directory, paths, signal });
   } catch (error) {
+    discardUnreadBody(request);
     signal.throwIfAborted();
     return rethrowUploadFailure(error, reply);
   } finally {
     signal.removeEventListener('abort', abort);
   }
+}
+
+function discardUnreadBody(request: FastifyRequest): void {
+  request.raw.unpipe();
+  request.raw.resume();
 }
 
 async function saveFile(

@@ -33,6 +33,18 @@ import { PLATFORM_ROLES, USER_STATUS } from '@nestjs-fastify-nx/shared';
 
 const logger = new Logger('BetterAuth');
 
+const NEST_LOG_METHOD = { debug: 'debug', info: 'log', warn: 'warn', error: 'error' } as const;
+
+function logBetterAuth(
+  level: keyof typeof NEST_LOG_METHOD,
+  message: unknown,
+  ...details: unknown[]
+): void {
+  const err = [message, ...details].find((value) => value instanceof Error);
+  const text = typeof message === 'string' && message ? message : 'Better Auth failure';
+  logger[NEST_LOG_METHOD[level]]({ err }, text);
+}
+
 const INVITATION_EXPIRES_IN_SECONDS = 60 * 60 * 48;
 
 const SESSION_OPTIONS = {
@@ -266,6 +278,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     trustedOrigins,
     disabledPaths: DISABLED_AUTH_PATHS,
     rateLimit: { enabled: false },
+    logger: { log: logBetterAuth },
     advanced: {
       database: { generateId: false }, // Postgres owns PKs via uuidv7() — B-tree friendly.
       // Secure whenever the app is served over HTTPS — keyed on the baseURL protocol, NOT NODE_ENV

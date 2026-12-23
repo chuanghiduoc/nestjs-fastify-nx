@@ -4,9 +4,11 @@ import * as Sentry from '@sentry/nestjs';
 import type { Queue } from 'bullmq';
 import {
   BULL_JOB_NAMES,
+  EMAIL_JOB_ATTEMPTS,
   GENERIC_EMAIL_TEMPLATE,
   RETRIED_JOB_OPTIONS,
   safeErrorSummary,
+  type EmailNotificationPayload,
 } from '@nestjs-fastify-nx/shared';
 import type { AuthMailDispatcher } from './auth-emails';
 
@@ -16,7 +18,9 @@ const FAILED_AUTH_EMAIL_RETENTION = { age: 48 * 60 * 60 };
 
 const logger = new Logger('AuthMailDispatcher');
 
-export function createAuthMailDispatcher(emailQueue: Queue): AuthMailDispatcher {
+export function createAuthMailDispatcher(
+  emailQueue: Queue<EmailNotificationPayload>,
+): AuthMailDispatcher {
   return {
     send: async ({ to, subject, body, templateId }) => {
       // Content fingerprint keeps the jobId idempotent: a retried callback
@@ -36,6 +40,7 @@ export function createAuthMailDispatcher(emailQueue: Queue): AuthMailDispatcher 
           {
             jobId,
             ...RETRIED_JOB_OPTIONS,
+            attempts: EMAIL_JOB_ATTEMPTS,
             removeOnComplete: SENT_AUTH_EMAIL_RETENTION,
             removeOnFail: FAILED_AUTH_EMAIL_RETENTION,
           },

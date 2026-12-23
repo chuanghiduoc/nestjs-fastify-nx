@@ -51,7 +51,7 @@ export class PrismaTeamRepository implements TeamRepositoryPort {
 
     const rows = await this.prisma.readTarget().team.findMany({
       where,
-      include: { _count: { select: { members: true } } },
+      include: { _count: { select: { members: { where: { team: { organizationId } } } } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });

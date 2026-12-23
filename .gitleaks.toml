@@ -1,0 +1,12 @@
+title = "nestjs-fastify-nx"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "connection-string-password"
+description = "Password inside a connection string"
+regex = '''(?i)\b(?:postgres(?:ql)?|rediss?|amqps?|mysql|mongodb(?:\+srv)?)://[^\s:/@'"]*:([^\s@/'"$<{]{16,})@'''
+secretGroup = 1
+entropy = 3.6
+keywords = ["://"]

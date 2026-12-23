@@ -9,6 +9,18 @@
       "options": {
         "args": ["**/*.ts"]
       }
+    },
+    "test": {
+      "inputs": [
+        "...",
+        "{workspaceRoot}/eslint.config.mjs",
+        "{workspaceRoot}/libs/**/eslint.config.mjs",
+        "{workspaceRoot}/libs/modules/package.json",
+        "{workspaceRoot}/libs/modules/src/*/index.ts",
+        "{workspaceRoot}/libs/infra/src/*/index.ts",
+        "{workspaceRoot}/libs/**/*spec.ts",
+        "{workspaceRoot}/apps/**/*spec.ts"
+      ]
     }
   }
 }

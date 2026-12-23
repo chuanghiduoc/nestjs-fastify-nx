@@ -49,7 +49,7 @@ export function storageEnvShape() {
     // Browser-facing endpoint for presigned URLs; overrides STORAGE_ENDPOINT for
     // signing when the app reaches storage at an internal hostname (containers).
     STORAGE_PUBLIC_ENDPOINT: z.string().optional(),
-    STORAGE_BUCKET: z.string().default('uploads'),
+    STORAGE_BUCKET: z.string().trim().default('uploads'),
     STORAGE_REGION: z.string().default('us-east-1'),
     // Self-hosted backends serve path-style; real AWS S3 documents virtual-hosted-style.
     STORAGE_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true'),
@@ -174,12 +174,35 @@ interface DatabaseUrlEnv {
 
 const POSTGRES_SCHEMES = ['postgres://', 'postgresql://'];
 
+const PUBLISHED_EXAMPLE_CREDENTIALS = [
+  'GK000000000000000000000000',
+  '0000000000000000000000000000000000000000000000000000000000000001',
+  'minioadmin',
+  'cache_dev_password',
+  'queue_dev_password',
+  'api_dev_password',
+  'worker_dev_password',
+  'scheduler_dev_password',
+  'postgres',
+];
+
+export function isPublishedExampleCredential(value: string | undefined): boolean {
+  return value !== undefined && PUBLISHED_EXAMPLE_CREDENTIALS.includes(value);
+}
+
 export function refineDatabaseUrlProd(data: DatabaseUrlEnv, ctx: z.RefinementCtx): void {
   if (!POSTGRES_SCHEMES.some((scheme) => data.DATABASE_URL.startsWith(scheme))) {
     ctx.addIssue({
       code: 'custom',
       path: ['DATABASE_URL'],
       message: 'DATABASE_URL must use the postgres:// or postgresql:// scheme in production',
+    });
+  }
+  if (PUBLISHED_EXAMPLE_CREDENTIALS.some((secret) => data.DATABASE_URL.includes(`:${secret}@`))) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_URL'],
+      message: 'DATABASE_URL must not use the example password in production',
     });
   }
 }
@@ -220,14 +243,14 @@ export function refineLocalStorageSigningProd(
 
 export function refineStorageProd(data: StorageCredentialsEnv, ctx: z.RefinementCtx): void {
   if (data.STORAGE_DRIVER === 'local') return;
-  if (data.STORAGE_ACCESS_KEY === 'minioadmin') {
+  if (isPublishedExampleCredential(data.STORAGE_ACCESS_KEY)) {
     ctx.addIssue({
       code: 'custom',
       path: ['STORAGE_ACCESS_KEY'],
       message: 'Must not use default value in production',
     });
   }
-  if (data.STORAGE_SECRET_KEY === 'minioadmin') {
+  if (isPublishedExampleCredential(data.STORAGE_SECRET_KEY)) {
     ctx.addIssue({
       code: 'custom',
       path: ['STORAGE_SECRET_KEY'],
@@ -244,12 +267,12 @@ export function refineRedisQueuePasswordProd(
   data: RedisQueuePasswordEnv,
   ctx: z.RefinementCtx,
 ): void {
-  if (!data.REDIS_QUEUE_PASSWORD) {
+  if (!data.REDIS_QUEUE_PASSWORD || isPublishedExampleCredential(data.REDIS_QUEUE_PASSWORD)) {
     ctx.addIssue({
       code: 'custom',
       path: ['REDIS_QUEUE_PASSWORD'],
       message:
-        'REDIS_QUEUE_PASSWORD must be set in production — an unauthenticated queue exposes every job payload and the DLQ',
+        'REDIS_QUEUE_PASSWORD must be set to a private value in production — an unauthenticated queue exposes every job payload and the DLQ',
     });
   }
 }

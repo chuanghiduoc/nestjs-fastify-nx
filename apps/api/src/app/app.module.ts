@@ -5,9 +5,10 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { GqlThrottlerGuard } from '../common/throttler/gql-throttler.guard';
 import { SentryModule } from '@sentry/nestjs/setup';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
-import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
+import { DatabaseModule, RowSecurityCheckService } from '@nestjs-fastify-nx/infra/database';
 import { RedisQueueModule } from '@nestjs-fastify-nx/infra/redis';
 import { MessagingModule } from '@nestjs-fastify-nx/infra/messaging';
+import { TracingShutdown } from '@nestjs-fastify-nx/infra/observability';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
 import { BetterAuthGuard, ApiKeyGuard, RolesGuard } from '@nestjs-fastify-nx/infra/auth';
 import { AuthorizationModule, PermissionGuard } from '@nestjs-fastify-nx/infra/authorization';
@@ -30,6 +31,7 @@ import { ThrottlerModule } from '../common/throttler/throttler.module';
 import { UploadModule } from '@nestjs-fastify-nx/modules/upload';
 import { GraphqlModule } from '../graphql/graphql.module';
 import { WebsocketModule } from '../websocket/websocket.module';
+import { IdleConnectionSweeper } from '../common/http/idle-connection-sweeper';
 import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
 import { TimeoutInterceptor } from '../common/interceptors';
 import { validateConfig } from '../config/env.validation';
@@ -79,6 +81,8 @@ import { AppController } from './app.controller';
   ],
   controllers: [AppController],
   providers: [
+    TracingShutdown,
+    RowSecurityCheckService,
     { provide: APP_GUARD, useClass: GqlThrottlerGuard },
     // Before BetterAuthGuard: it verifies a presented API key and stamps the request, which lets
     // the session guard skip cookie resolution for a machine caller.
@@ -96,6 +100,7 @@ import { AppController } from './app.controller';
     // already created above — see CqrsInstrumentationInitializer for why this can't be a
     // `{ provide: CommandBus, useClass }` DI override instead.
     CqrsInstrumentationInitializer,
+    IdleConnectionSweeper,
   ],
 })
 export class AppModule {}

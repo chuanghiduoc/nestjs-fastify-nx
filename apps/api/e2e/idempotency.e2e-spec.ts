@@ -187,4 +187,13 @@ describe('Idempotency E2E', () => {
       expect(JSON.stringify(second.body)).not.toContain(first.body.key);
     },
   );
+
+  it('does not read files on a route that takes none', async () => {
+    await request(ctx.app.getHttpServer())
+      .post('/api/v1/notifications/read-all')
+      .set('Cookie', cookie)
+      .set('Idempotency-Key', freshKey())
+      .attach('file', Buffer.from('text'), { filename: 'a.txt', contentType: 'text/plain' })
+      .expect(200);
+  });
 });

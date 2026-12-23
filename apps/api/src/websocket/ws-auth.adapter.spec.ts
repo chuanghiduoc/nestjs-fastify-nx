@@ -132,7 +132,7 @@ describe('createWsAuthMiddleware', () => {
 
     expect(onSessionError).toHaveBeenCalledWith(internal);
     const publicError = next.mock.calls[0]?.[0] as Error;
-    expect(publicError.message).toBe('UNAUTHORIZED: Session validation failed');
+    expect(publicError.message).toBe('SERVICE_UNAVAILABLE: Session validation failed');
     expect(publicError.message).not.toContain('prisma');
     expect(publicError.message).not.toContain('password');
   });

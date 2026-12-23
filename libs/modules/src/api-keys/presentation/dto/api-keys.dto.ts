@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -10,7 +10,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { CursorPaginationDto, IsStorableTime, QueryBoolean } from '@nestjs-fastify-nx/contracts';
+import { CursorPaginationDto, IsoInstant, QueryBoolean } from '@nestjs-fastify-nx/contracts';
 import { ALL_PERMISSIONS } from '@nestjs-fastify-nx/shared';
 import { API_KEY_SCOPES } from '../../domain/api-key-scopes';
 
@@ -41,8 +41,7 @@ export class CreateApiKeyDto {
     format: 'date-time',
   })
   @IsOptional()
-  @Type(() => Date)
-  @IsStorableTime()
+  @IsoInstant()
   expiresAt?: Date;
 }
 

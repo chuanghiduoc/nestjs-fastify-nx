@@ -10,6 +10,7 @@ export const RULES = {
   isObject: 'isObject',
   isString: 'isString',
   isUuid: 'isUuid',
+  maxLength: 'maxLength',
   min: 'min',
 } as const;
 
@@ -20,6 +21,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   isObject: 'must be an object',
   isString: 'must be a string',
   isUuid: 'must be a UUID',
+  maxLength: 'is too long',
   min: `must be a whole number from 0 to ${Number.MAX_SAFE_INTEGER}`,
 } satisfies Record<keyof typeof RULES, string>;
 

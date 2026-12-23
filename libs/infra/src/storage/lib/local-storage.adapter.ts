@@ -97,6 +97,12 @@ const MS_PER_SECOND = 1000;
 
 class ObjectSizeOutOfRange extends Error {}
 
+const CAN_FLUSH_DIRECTORY = process.platform !== 'win32';
+
+function isObjectKey(key: string): boolean {
+  return key.split('/').every((segment) => SEGMENT_PATTERN.test(segment));
+}
+
 function isMissing(err: unknown): boolean {
   return (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
 }
@@ -402,17 +408,23 @@ export class LocalStorageAdapter implements StoragePort, ObjectExpiryPort {
       join(bucketRoot, ...this.segments(this.bucket, prefix)),
       cutoff,
     );
+    let deleted = 0;
     for (const objectPath of expiredObjects) {
       const key = objectPath
         .slice(bucketRoot.length + 1)
         .split(sep)
         .join('/');
+      if (!isObjectKey(key)) {
+        this.logger.warn({ key }, 'skipped a file that the local storage driver did not write');
+        continue;
+      }
       await this.removeObject(this.locate(this.bucket, key));
+      deleted += 1;
     }
     await this.discardOrphanMetadata(prefix, cutoff);
     const expiredTemps = await this.collectOlderThan(join(this.root, TMP_DIR), cutoff);
     for (const tempPath of expiredTemps) await this.discard(tempPath);
-    return expiredObjects.length;
+    return deleted;
   }
 
   private async discardOrphanMetadata(prefix: string, cutoff: Date): Promise<void> {
@@ -486,9 +498,8 @@ export class LocalStorageAdapter implements StoragePort, ObjectExpiryPort {
           callback(null, chunk);
         },
       });
-      await pipeline(body, meter, createWriteStream(temp, { flags: 'wx', mode: 0o600 }), {
-        signal: limits.signal,
-      });
+      const file = createWriteStream(temp, { flags: 'wx', mode: 0o600, flush: true });
+      await pipeline(body, meter, file, { signal: limits.signal });
       if (overflowed || size < limits.minBytes) throw new ObjectSizeOutOfRange();
       await this.commit(temp, location, {
         contentType: contentType ?? 'application/octet-stream',
@@ -504,9 +515,21 @@ export class LocalStorageAdapter implements StoragePort, ObjectExpiryPort {
     await mkdir(dirname(location.objectPath), { recursive: true });
     await mkdir(dirname(location.metaPath), { recursive: true });
     const metaTemp = await this.tempPath();
-    await writeFile(metaTemp, JSON.stringify(meta), { flag: 'wx', mode: 0o600 });
+    await writeFile(metaTemp, JSON.stringify(meta), { flag: 'wx', mode: 0o600, flush: true });
     await rename(metaTemp, location.metaPath);
     await rename(temp, location.objectPath);
+    await this.syncDirectory(dirname(location.metaPath));
+    await this.syncDirectory(dirname(location.objectPath));
+  }
+
+  private async syncDirectory(path: string): Promise<void> {
+    if (!CAN_FLUSH_DIRECTORY) return;
+    const directory = await open(path, 'r');
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
   }
 
   private async readMeta(location: ObjectLocation): Promise<StoredMeta | null> {

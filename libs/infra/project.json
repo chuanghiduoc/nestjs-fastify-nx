@@ -45,14 +45,7 @@
       ]
     },
     "test": {
-      "dependsOn": ["prisma-generate"],
-      "inputs": [
-        "unitTest",
-        "^production",
-        "{workspaceRoot}/vitest.setup.ts",
-        "{workspaceRoot}/prisma/schema.prisma",
-        "{workspaceRoot}/prisma.config.ts"
-      ]
+      "dependsOn": ["prisma-generate"]
     }
   }
 }

@@ -1,4 +1,6 @@
+import { ConfigService } from '@nestjs/config';
 import { DiscoveryService } from '@nestjs/core';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -13,6 +15,8 @@ import {
 import { STORAGE_PORT } from '@nestjs-fastify-nx/core';
 import { LeaderJobRunner } from './leadership/leader-job.runner';
 import { SchedulerLeaderService } from './leadership/scheduler-leader.service';
+import { CleanupTask } from './tasks/cleanup.task';
+import type { SchedulerEnvConfig } from '../config/env.validation';
 
 const UNREACHABLE_PORT = '1';
 const RELAY_TIMEOUT_MS = 20_000;
@@ -222,5 +226,24 @@ describe('scheduler AppModule (integration)', () => {
         where: { organizationId, action: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_ADDED },
       }),
     ).resolves.toBe(1);
+  });
+
+  it('creates a missing audit partition before an outbox event uses up its retries', () => {
+    const config = scheduler.get<ConfigService<SchedulerEnvConfig, true>>(ConfigService);
+    const attempts = config.get('OUTBOX_MAX_ATTEMPTS', { infer: true });
+    const baseMs = config.get('OUTBOX_RETRY_BASE_MS', { infer: true });
+    const maxMs = config.get('OUTBOX_RETRY_MAX_MS', { infer: true });
+    const retriesLastMs = Array.from({ length: attempts - 1 }, (_, wait) =>
+      Math.min(baseMs * 2 ** wait, maxMs),
+    ).reduce((total, wait) => total + wait, 0);
+    const { cronTime } = Reflect.getMetadata(
+      CRON_METADATA,
+      CleanupTask.prototype.ensureAuditLogPartitions,
+    ) as { cronTime: string };
+    const jobs = [...scheduler.get(SchedulerRegistry, { strict: false }).getCronJobs().values()];
+    const job = jobs.find((candidate) => candidate.cronTime.source === cronTime);
+    const [first, second] = (job?.nextDates(2) ?? []).map((date) => date.toMillis());
+
+    expect(second - first).toBeLessThan(retriesLastMs);
   });
 }, 90_000);

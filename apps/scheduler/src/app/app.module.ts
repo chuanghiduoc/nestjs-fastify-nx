@@ -11,6 +11,7 @@ import { DeadLetterMonitorModule } from '@nestjs-fastify-nx/infra/redis';
 import {
   buildPinoLoggerConfig,
   LivenessProbeService,
+  TracingShutdown,
 } from '@nestjs-fastify-nx/infra/observability';
 import { UsersListenersModule, UsersMaintenanceModule } from '@nestjs-fastify-nx/modules/users';
 import {
@@ -67,6 +68,7 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     DeadLetterMonitorModule,
   ],
   providers: [
+    TracingShutdown,
     CleanupTask,
     DlqMonitorTask,
     HeartbeatTask,

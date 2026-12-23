@@ -23,7 +23,7 @@ import {
   ATTR_SERVICE_VERSION,
 } from '@opentelemetry/semantic-conventions';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
-import { safeErrorSummary, sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
+import { safeErrorSummary, sanitizeUrlForLogging, stringEnv } from '@nestjs-fastify-nx/shared';
 
 // Incubating OTel attr — inlined to avoid pulling in a package that requires moduleResolution: nodenext.
 const ATTR_DEPLOYMENT_ENVIRONMENT_NAME = 'deployment.environment.name';
@@ -104,9 +104,8 @@ function contextPropagator(): TextMapPropagator {
 
 function serviceResource(options: StartTracingOptions) {
   return resourceFromAttributes({
-    [ATTR_SERVICE_NAME]:
-      process.env['OTEL_SERVICE_NAME'] ?? options.serviceName ?? 'unknown_service',
-    [ATTR_SERVICE_NAMESPACE]: process.env['OTEL_SERVICE_NAMESPACE'] ?? 'app',
+    [ATTR_SERVICE_NAME]: stringEnv('OTEL_SERVICE_NAME', options.serviceName ?? 'unknown_service'),
+    [ATTR_SERVICE_NAMESPACE]: stringEnv('OTEL_SERVICE_NAMESPACE', 'app'),
     [ATTR_SERVICE_VERSION]:
       process.env['OTEL_SERVICE_VERSION'] ?? process.env['npm_package_version'] ?? '0.0.0',
     [ATTR_DEPLOYMENT_ENVIRONMENT_NAME]: process.env['NODE_ENV'] ?? 'development',
@@ -142,15 +141,17 @@ function recordSafeRequestUrl(span: Span, request: object): void {
   span.setAttribute('url.query', '');
 }
 
-function shutDownOnSignal(sdk: NodeSDK): void {
-  const shutdown = (): void => {
-    sdk.shutdown().catch((err) => {
-      process.stderr.write(`[otel] shutdown failed: ${safeErrorSummary(err)}\n`);
-    });
-  };
+function commandNameOnly(command: string): string {
+  return command;
+}
 
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+let activeSdk: NodeSDK | undefined;
+
+export async function stopTracing(): Promise<void> {
+  await activeSdk?.shutdown().catch((err) => {
+    process.stderr.write(`[otel] shutdown failed: ${safeErrorSummary(err)}\n`);
+  });
+  activeSdk = undefined;
 }
 
 // Call before any other import so the SDK patches native modules (http, pg, etc.) first.
@@ -177,15 +178,16 @@ export function startTracing(options: StartTracingOptions = {}): NodeSDK | null 
         '@opentelemetry/instrumentation-nestjs-core': { enabled: false },
         '@opentelemetry/instrumentation-http': { requestHook: recordSafeRequestUrl },
         '@opentelemetry/instrumentation-undici': { requestHook: recordSafeRequestUrl },
+        '@opentelemetry/instrumentation-ioredis': { dbStatementSerializer: commandNameOnly },
         // Pino instrumentation injects trace_id/span_id into every log line so
         // logs can be pivoted to their trace in the backend.
-        '@opentelemetry/instrumentation-pino': { enabled: true },
+        '@opentelemetry/instrumentation-pino': { enabled: true, disableLogSending: true },
       }),
     ],
   });
 
   sdk.start();
-  shutDownOnSignal(sdk);
+  activeSdk = sdk;
 
   return sdk;
 }

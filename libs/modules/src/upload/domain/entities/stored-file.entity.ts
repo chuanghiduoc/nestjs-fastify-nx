@@ -78,7 +78,6 @@ function mimeNotAllowed(contentType: string, path: string): DomainException {
       messageKey: I18N_KEYS.errors.upload.mime_not_allowed,
       path,
       message: `Mime type "${contentType}" is not allowed`,
-      args: { contentType },
     }),
   );
 }

@@ -109,6 +109,15 @@ describe('unwiredCode', () => {
     expect(unwiredCode(sources)).toEqual([]);
   });
 
+  it('reports a scheduled task that no module provides', () => {
+    const sources = changed([
+      'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
+      'export class OrderCleanupTask {}',
+    ]);
+
+    expect(unwiredCode(sources)).toEqual([expect.stringContaining('OrderCleanupTask')]);
+  });
+
   it('reports a queue when only a queue with a longer name has a processor', () => {
     const sources = changed([
       QUEUES,

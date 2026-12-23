@@ -174,9 +174,8 @@ and the email queue holds no job for it.
 Cause: the enqueue failed. Better Auth swallows what these mail callbacks
 throw, so the response cannot show it. It takes a queue Redis that answers the
 write with an error, for example `READONLY` on a replica after a failover or
-`OOM` at `maxmemory`. An unreachable queue Redis behaves differently: the
-enqueue waits for the connection instead of failing, and the route answers 503
-once `HTTP_REQUEST_TIMEOUT_MS` elapses.
+`OOM` at `maxmemory`, or a queue Redis that the api cannot reach. The queue
+client refuses the job immediately in each case.
 
 Diagnostic: search the api logs for `Auth email was not queued`. The line
 carries the template and the error class and code, never the recipient or the
@@ -209,12 +208,12 @@ Symptom: `docker compose ps` shows the worker as unhealthy even though logs
 look fine.
 
 Cause: the file-based liveness probe (`/tmp/worker-alive`) hasn't been
-refreshed in 60 seconds. The worker writes that file once per heartbeat — a
-stuck event loop or a frozen Redis connection prevents the refresh.
+refreshed in 90 seconds. A timer writes that file every 30 seconds and does not
+use Redis or PostgreSQL, so an old file means that the event loop is blocked.
 
 Diagnostic: `docker exec <worker> stat /tmp/worker-alive` to see the last
-modify time. If it's old, exec into the container and check Redis
-connectivity (`redis-cli -h redis-queue -p 6380 ping`).
+modify time. If it is old, look for a job that computes for a long time without
+a pause, and restart the container.
 
 ## PgBouncer (connection pooler)
 
@@ -405,8 +404,8 @@ readiness probe before routing real traffic.
 
 ### `compose.prod.yml` refuses to start because an image digest is missing
 
-Symptom: Compose reports that `APP_IMAGE` or `MIGRATION_IMAGE` is unset or is
-not immutable.
+Symptom: Compose reports that `APP_IMAGE` or `MIGRATION_IMAGE` is unset, or
+`./scripts/gen-env.sh --check` reports an image without a digest.
 
 Cause: production runs only explicitly selected, digest-pinned images. Set both
 values in `.env`:
@@ -420,8 +419,8 @@ MIGRATION_IMAGE=ghcr.io/your-org/migration@sha256:<digest>
 
 Symptom: `compose up` brings up a `mailpit` container in production.
 
-Cause: the prod overlay puts mailpit behind a `dev-only` profile. If it's
-running, you've forced it on with `--profile dev-only`. Remove the flag.
+Cause: only `docker/compose.dev.yml` defines mailpit. Remove this file from the
+`-f` list of the command.
 
 ### Multiple scheduler instances duplicate cron jobs
 

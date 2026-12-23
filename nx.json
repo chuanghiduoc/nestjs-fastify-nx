@@ -29,7 +29,11 @@
       "production",
       "{workspaceRoot}/tools/webpack/**/*",
       "{workspaceRoot}/prisma/schema.prisma",
-      "{workspaceRoot}/prisma.config.ts"
+      "{workspaceRoot}/prisma.config.ts",
+      {
+        "json": "{workspaceRoot}/package.json",
+        "fields": ["dependencies", "devDependencies", "packageManager"]
+      }
     ],
     "unitTest": [
       "default",
@@ -95,11 +99,22 @@
         "{workspaceRoot}/vitest.setup.ts",
         { "env": "DATABASE_URL" },
         { "env": "NODE_ENV" },
-        { "env": "VITEST_VERBOSE" }
+        { "env": "VITEST_VERBOSE" },
+        { "env": "CI" }
       ],
       "outputs": []
     },
-    "e2e": { "cache": true, "inputs": ["e2eTest", "^production"], "outputs": [] }
+    "e2e": {
+      "cache": true,
+      "inputs": [
+        "e2eTest",
+        "^production",
+        { "env": "E2E_DATABASE_URL" },
+        { "env": "E2E_REDIS_HOST" },
+        { "env": "E2E_REDIS_PORT" }
+      ],
+      "outputs": []
+    }
   },
   "sync": { "applyChanges": true },
   "release": {

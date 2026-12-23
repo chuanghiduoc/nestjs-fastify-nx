@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { DomainException } from '@nestjs-fastify-nx/core';
-import { ForbiddenException, HttpException } from '@nestjs/common';
+import { ForbiddenException, HttpException, Logger } from '@nestjs/common';
 import { GraphQLError, Source } from 'graphql';
 import type { MercuriusContext } from 'mercurius';
 import { createGraphqlErrorFormatter } from './graphql-error-formatter';
@@ -151,5 +151,18 @@ describe('createGraphqlErrorFormatter', () => {
       'Internal server error',
       'Insufficient permissions',
     ]);
+  });
+
+  it('reports a failure that the schema raised outside a resolver', () => {
+    const report = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const unserializable = new GraphQLError(
+      'Enum "UserStatus" cannot represent value: "ARCHIVED"',
+      {
+        originalError: new GraphQLError('Enum "UserStatus" cannot represent value: "ARCHIVED"'),
+      },
+    );
+
+    expect(messagesOf(format(unserializable))).toEqual(['Internal server error']);
+    expect(report).toHaveBeenCalledOnce();
   });
 });

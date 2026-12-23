@@ -9,7 +9,7 @@
  *
  * This seed talks to Postgres through the `pg` driver directly rather than the
  * Prisma Client. The Prisma 7 `prisma-client` generator emits the client as
- * TypeScript into `libs/infra/database/src/generated`, but the migration image
+ * TypeScript into `libs/infra/src/database/generated/prisma`, but the migration image
  * that runs this script (`node prisma/seed.mjs`) is a pruned, bundle-only image
  * — it carries `dist/apps/migration` + `prisma/` but not `libs/`, so the
  * generated client is simply not present at runtime. `pg` and `better-auth` are

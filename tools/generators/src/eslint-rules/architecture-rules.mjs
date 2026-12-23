@@ -174,6 +174,14 @@ const HTTP_CALL_IN_COMPOSITION = {
   message:
     'A composition lib does not call an external service. Dispatch to the context that does.',
 };
+const LISTENER_OPTIONS = Object.entries({ async: true, promisify: true, suppressErrors: false })
+  .map(([name, value]) => `:has(> Property[key.name="${name}"][value.value=${String(value)}])`)
+  .join('');
+const LISTENER_HIDES_ITS_ERRORS = {
+  selector: `Decorator > CallExpression[callee.name="OnEvent"]:not(:has(> ObjectExpression${LISTENER_OPTIONS}))`,
+  message:
+    'The relay does not see an error of this listener, so the event is lost. Add { async: true, promisify: true, suppressErrors: false }.',
+};
 const QUERY_OUTSIDE_AN_ADAPTER = {
   selector:
     'MemberExpression[property.name=/^(writeTarget|readTarget|runTenantScoped|withTenantContext)$/]',
@@ -269,7 +277,12 @@ export const architectureRules = defineConfig([
   restrict(
     'listener',
     [`${MODULES}/**/*.listener.ts`],
-    [...DEFAULT_CONVENTIONS, HTTP_CALL_IN_LISTENER, QUERY_OUTSIDE_AN_ADAPTER],
+    [
+      ...DEFAULT_CONVENTIONS,
+      HTTP_CALL_IN_LISTENER,
+      LISTENER_HIDES_ITS_ERRORS,
+      QUERY_OUTSIDE_AN_ADAPTER,
+    ],
   ),
   restrict('module', [`${MODULES}/**/*.module.ts`], [...CONTEXT_CONVENTIONS, ...PRIVATE_EXPORTS]),
   restrict(

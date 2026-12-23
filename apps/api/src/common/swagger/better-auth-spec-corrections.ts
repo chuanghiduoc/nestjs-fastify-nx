@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ORGANIZATION_RESULTS } from './better-auth-organization-results';
 
 type JsonSchema = {
   properties?: Record<string, unknown>;
@@ -18,7 +19,10 @@ interface Parameter {
 interface Operation {
   parameters?: Parameter[];
   requestBody?: { required?: boolean };
-  responses?: Record<string, { content?: Record<string, { schema?: Record<string, unknown> }> }>;
+  responses?: Record<
+    string,
+    { description?: string; content?: Record<string, { schema?: Record<string, unknown> }> }
+  >;
 }
 
 export interface AuthEndpoint {
@@ -57,6 +61,9 @@ export function correctAuthSpec(
     }));
   }
   replaceResult(operationAt(paths, DELETE_ORGANIZATION_PATH, 'post'), () => ORGANIZATION_SCHEMA);
+  for (const [method, path, schema] of ORGANIZATION_RESULTS) {
+    addResult(operationAt(paths, path, method), schema);
+  }
 
   if (!options.deferSessionRefresh) {
     delete (paths[GET_SESSION_PATH] as Record<string, unknown> | undefined)?.['post'];
@@ -118,6 +125,14 @@ function requiredProperties(schema: JsonSchema): Set<string> {
     ...(schema.required ?? []),
     ...(schema.allOf ?? []).flatMap((branch) => [...requiredProperties(branch)]),
   ]);
+}
+
+function addResult(operation: Operation | undefined, schema: Record<string, unknown>): void {
+  if (!operation) return;
+  operation.responses = {
+    ...operation.responses,
+    '200': { description: 'Success', content: { [JSON_MEDIA_TYPE]: { schema } } },
+  };
 }
 
 function replaceResult(

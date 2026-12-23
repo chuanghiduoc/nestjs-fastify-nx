@@ -115,11 +115,8 @@ services:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     restart: unless-stopped
     environment:
-      # This overlay binds every UI to 127.0.0.1 (reached via SSH tunnel), so the
-      # `admin` fallback is acceptable for local dev only. If you ever expose Grafana
-      # beyond localhost (public port, reverse proxy, shared host), you MUST set a
-      # strong GRAFANA_ADMIN_PASSWORD in .env — there is no boot-time guard here
-      # because this stack is not part of the production deployment path.
+      # This overlay binds every UI to 127.0.0.1 (reached via SSH tunnel). Compose stops when
+      # GRAFANA_ADMIN_PASSWORD is not set. Use a strong value before you expose Grafana.
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
       GF_USERS_ALLOW_SIGN_UP: 'false'
       GF_SERVER_HTTP_PORT: '3001'

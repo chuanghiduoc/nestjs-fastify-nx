@@ -6,7 +6,7 @@
     "invalid_range": "occurredFrom không được lớn hơn occurredUntil"
   },
   "upload": {
-    "mime_not_allowed": "Định dạng \"{contentType}\" không được phép",
+    "mime_not_allowed": "Định dạng tệp này không được phép",
     "object_not_found": "Không tìm thấy đối tượng tại key này",
     "size_out_of_range": "Kích thước nằm ngoài khoảng cho phép (1..{max} bytes)",
     "magic_bytes_mismatch": "Magic bytes không khớp với Content-Type khai báo",

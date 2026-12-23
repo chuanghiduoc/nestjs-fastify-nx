@@ -63,6 +63,14 @@ describe('api-client contract — UserProfileResponseDto', () => {
     );
   });
 
+  it('tells every cache not to keep the profile', async () => {
+    const res = await request(ctx.app.getHttpServer())
+      .get('/api/v1/users/me')
+      .set('Cookie', cookie);
+
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
   it('rejects the profile read with an RFC 9457 problem+json 401 when unauthenticated', async () => {
     const res = await request(ctx.app.getHttpServer()).get('/api/v1/users/me').expect(401);
 

@@ -12,16 +12,16 @@ import {
   MessagingModule,
   EventBusService,
   OutboxPublisher,
-  OutboxRelayService,
   OutboxRelayModule,
-  OUTBOX_SCHEMA_VERSION,
+  OutboxRetentionService,
   OUTBOX_RELAY_LEADERSHIP,
   type OutboxRelayLeadership,
 } from '@nestjs-fastify-nx/infra/messaging';
 ```
 
-`OUTBOX_SCHEMA_VERSION` stamps every serialized payload, so a relay can tell which shape it is
-reading. `OUTBOX_RELAY_LEADERSHIP` is the token `OutboxRelayModule` resolves to decide whether this
+The package keeps `OutboxRelayService` and `OUTBOX_SCHEMA_VERSION` internal. The version stamps every
+serialized payload, so a relay can tell which shape it is reading. `OutboxRetentionService` deletes old
+rows. `OUTBOX_RELAY_LEADERSHIP` is the token `OutboxRelayModule` resolves to decide whether this
 replica may drain the outbox — the scheduler binds its `SchedulerLeaderService` to it, which is why
 only one replica relays at a time.
 

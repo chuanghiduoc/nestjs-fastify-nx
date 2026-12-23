@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   databaseEnvShape,
   envFlag,
+  isPublishedExampleCredential,
   mailEnvShape,
   nodeEnvShape,
   otelEnvShape,
@@ -85,6 +86,7 @@ const envShape = z.object({
   UPLOAD_MAX_CONCURRENT_REQUESTS: uploadConcurrencyEnv(4),
   UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER: uploadConcurrencyEnv(2),
   UPLOAD_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(900_000),
+  UPLOAD_STALL_WINDOW_MS: z.coerce.number().int().min(1000).max(900_000).default(30_000),
   UPLOAD_SPOOL_DIR: z
     .string()
     .trim()
@@ -216,8 +218,9 @@ const PRODUCTION_REQUIREMENTS: readonly ProductionRequirement[] = [
   {
     path: 'REDIS_CACHE_PASSWORD',
     message:
-      'REDIS_CACHE_PASSWORD must be set in production — the cache holds session rate-limit and idempotency keys',
-    isMet: (env) => Boolean(env.REDIS_CACHE_PASSWORD),
+      'REDIS_CACHE_PASSWORD must be set to a private value in production — the cache holds session rate-limit and idempotency keys',
+    isMet: (env) =>
+      Boolean(env.REDIS_CACHE_PASSWORD) && !isPublishedExampleCredential(env.REDIS_CACHE_PASSWORD),
   },
   {
     path: 'BETTER_AUTH_URL',

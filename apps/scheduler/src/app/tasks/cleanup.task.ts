@@ -44,7 +44,7 @@ export class CleanupTask implements OnApplicationBootstrap {
     await this.jobs.run('VACUUM ANALYZE', () => this.database.vacuum());
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_4AM, { timeZone: 'UTC' })
+  @Cron(CronExpression.EVERY_5_MINUTES, { timeZone: 'UTC' })
   async ensureAuditLogPartitions(): Promise<void> {
     await this.jobs.run('Audit partition ensure', () =>
       this.commands.execute(new EnsureAuditLogPartitionsCommand()),

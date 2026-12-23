@@ -5,6 +5,7 @@ const LIBRARY = 'libs/';
 const MODULE_FILE = /\.module\.ts$/;
 const CONTEXT_MODULE = /^libs\/modules\/src\/.+\.module\.ts$/;
 const LISTENER_FILE = /^libs\/modules\/src\/.+\.listener\.ts$/;
+const TASK_FILE = /^apps\/[^/]+\/src\/app\/tasks\/.+\.task\.ts$/;
 const PROCESSOR_FILE = /^apps\/[^/]+\/src\/.+\.processor\.ts$/;
 const QUEUE_NAMES_FILE = 'libs/shared/src/lib/queue-names.ts';
 const QUEUE_NAMES = /QUEUE_NAMES = \{([^}]*)\}/;
@@ -72,6 +73,12 @@ function unreachedListeners(sources, reached) {
     );
 }
 
+function unreachedTasks(sources, reached) {
+  return classesIn(sources, TASK_FILE)
+    .filter(({ name }) => !reached.has(name))
+    .map(({ name, path }) => `${path}: no module provides ${name}, so its schedule never runs.`);
+}
+
 function queuesWithoutProcessor(sources, reached) {
   const [, declared = ''] = QUEUE_NAMES.exec(sources.get(QUEUE_NAMES_FILE) ?? '') ?? [];
   const processed = new Set(
@@ -94,6 +101,7 @@ export function unwiredCode(sources) {
   return [
     ...unreachedModules(sources, reached),
     ...unreachedListeners(sources, reachedByRelay),
+    ...unreachedTasks(sources, reached),
     ...queuesWithoutProcessor(sources, reached),
   ];
 }

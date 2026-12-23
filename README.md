@@ -85,7 +85,7 @@ If you've ever shipped a Node service to production, you've written this code al
 - **Better Auth (cookie sessions, scrypt hashing)** with WebSocket session reuse via a custom Socket.io adapter.
 - **Tenant self-service out of the box** — custom roles, teams, invitations, in-app notifications, feature flags with deterministic rollout, legal-terms acceptance, and session/device revocation, all behind the same permission model.
 - **API keys for machine-to-machine access** — SHA-256 digest at rest, scopes that can never exceed the issuer's own permissions, and routes that opt in explicitly.
-- **REST (OpenAPI/Swagger) + GraphQL (Mercurius) + Socket.io** all running on the same Fastify instance, with Redis pub/sub for cross-pod broadcast.
+- **REST (OpenAPI/Swagger) + GraphQL (Mercurius) + Socket.io** all running on the same Fastify instance, with a Redis adapter that reaches the sockets of every pod. The gateway authenticates each socket and joins it to the room `user:<id>`. The boilerplate itself does not send an event to that room.
 - **BullMQ + Bull Board** UI mounted behind admin auth; transactional outbox pattern wires domain events to durable jobs.
 - **OpenTelemetry + Sentry + Prometheus `/metrics`** — traces, errors, and Prometheus-scrapeable metrics out of the box.
 - **Production Dockerfiles** pinned by SHA256 digest, non-root, tini PID 1, npm CLI vendored stripped, healthchecks via Node `http`.
@@ -211,7 +211,8 @@ pnpm nx run-many -t test            # all projects
 
 # Single project
 ./scripts/dev.sh                    # hot reload: infra in Docker + api on host (nx watch + serve)
-pnpm nx serve api                   # build once then spawn Node (@nx/js:node, no HMR)
+pnpm nx serve api                   # build once then spawn Node (@nx/js:node, no HMR); the DATABASE_URL
+                                    # in .env is the owner, so row-level security is off here
 pnpm nx test api                    # vitest
 pnpm nx build api --configuration=production
 
@@ -278,7 +279,7 @@ Defense-in-depth across five layers — every layer runs locally and gates CI:
 | Secrets        | Gitleaks      | lefthook pre-push (full history)  | `ci.yml` (`secret-scan`)      |
 | Dependencies   | OSV-Scanner   | `scripts/security/scan-deps.sh`   | `ci.yml` (`dep-scan`)         |
 | SAST           | Semgrep       | `scripts/security/scan-sast.sh`   | `ci.yml` (`sast`)             |
-| Container CVEs | Trivy         | `scripts/security/scan-images.sh` | `release.yml`                 |
+| Container CVEs | Trivy         | `scripts/security/scan-images.sh` | `release.yml`, nightly        |
 | Supply chain   | Cosign + SLSA | `scripts/security/sign-images.sh` | `release.yml` (sign + attest) |
 
 Production images are signed with **keyless OIDC via Sigstore Fulcio**, ship with **SBOM + max-mode SLSA provenance** attestations, and `release.yml` publishes no tag until the Trivy scans of both images pass. Run the full local audit with `./scripts/security/scan-all.sh`.

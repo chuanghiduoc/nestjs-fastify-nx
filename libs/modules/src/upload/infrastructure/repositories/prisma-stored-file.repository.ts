@@ -51,11 +51,16 @@ function matchesSoftDeleted(from: StoredFileStatus, to: StoredFileStatus): boole
 export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
+  private ownedBy<T extends object>(where: T): T & { organizationId: string | undefined } {
+    return { ...where, organizationId: this.prisma.organizationId };
+  }
+
   private async findOne(
     where: { sourceKey: string } | { key: string } | { id: string },
   ): Promise<StoredFile | null> {
     const row = await this.prisma.runTenantScoped(
-      (client) => client.storedFile.findFirst({ where: { ...where, deletedAt: null } }),
+      (client) =>
+        client.storedFile.findFirst({ where: this.ownedBy({ ...where, deletedAt: null }) }),
       { readOnly: false },
     );
     return row ? this.toDomain(row) : null;
@@ -100,7 +105,11 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
     await this.prisma.runTenantScoped(
       async (client) => {
         const updated = await client.storedFile.updateMany({
-          where: { id: { in: [...ids] }, status: STORED_FILE_STATUS.FINALIZING, deletedAt: null },
+          where: this.ownedBy({
+            id: { in: [...ids] },
+            status: STORED_FILE_STATUS.FINALIZING,
+            deletedAt: null,
+          }),
           data: { status },
         });
         if (updated.count !== ids.length) {
@@ -123,7 +132,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
     const result = await this.prisma.runTenantScoped(
       (client) =>
         client.storedFile.updateMany({
-          where,
+          where: this.ownedBy(where),
           data: { status: to, ...fields },
         }),
       { readOnly: false },
@@ -151,7 +160,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
 
   async deleteIfStatus(id: string, status: StoredFileStatus): Promise<void> {
     await this.prisma.runTenantScoped(
-      (client) => client.storedFile.deleteMany({ where: { id, status } }),
+      (client) => client.storedFile.deleteMany({ where: this.ownedBy({ id, status }) }),
       { readOnly: false },
     );
   }
@@ -160,7 +169,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
     const result = await this.prisma.runTenantScoped(
       (client) =>
         client.storedFile.updateMany({
-          where: { id, deletedAt: null },
+          where: this.ownedBy({ id, deletedAt: null }),
           data: { deletedAt: new Date() },
         }),
       { readOnly: false },

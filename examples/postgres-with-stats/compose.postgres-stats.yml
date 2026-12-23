@@ -36,3 +36,7 @@ services:
       - 'track_io_timing=on'
       - '-c'
       - 'log_min_duration_statement=500'
+      - '-c'
+      - 'log_parameter_max_length=0'
+      - '-c'
+      - 'timezone=UTC'

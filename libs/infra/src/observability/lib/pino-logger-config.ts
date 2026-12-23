@@ -1,11 +1,13 @@
 import { hostname } from 'node:os';
 import { RequestMethod } from '@nestjs/common';
 import type { Params } from 'nestjs-pino';
+import type { LogFn, Logger } from 'pino';
 import { ClsServiceManager } from 'nestjs-cls';
 import type { RequestContextStore } from '@nestjs-fastify-nx/core';
 import {
   SENSITIVE_REDACT_CENSOR,
   SENSITIVE_REDACT_PATHS,
+  safeErrorSummary,
   sanitizeUrlForLogging,
   serializeErrorSafely,
   stringEnv,
@@ -39,6 +41,31 @@ function isNoisyProbe(req: { url?: string; originalUrl?: string }): boolean {
   return path === '/metrics' || path.startsWith('/api/v1/health');
 }
 
+const MAX_LOGGED_FRAMES = 10;
+
+function stackFrames({ message, stack = '' }: Error): string[] {
+  return stack
+    .slice(stack.indexOf(message) + message.length)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('at '))
+    .slice(0, MAX_LOGGED_FRAMES);
+}
+
+function serializeLoggedError(logged: unknown): Record<string, unknown> {
+  const { raw } = Object(logged) as { raw?: unknown };
+  const error = raw instanceof Error ? raw : logged;
+  const safe = serializeErrorSafely(error);
+  return error instanceof Error ? { ...safe, frames: stackFrames(error) } : { ...safe };
+}
+
+function replaceMissingText(this: Logger, args: Parameters<LogFn>, log: LogFn): void {
+  const [fields, text] = args as [unknown, unknown?];
+  const { err } = Object(fields) as { err?: unknown };
+  const isTextMissing = text === undefined && err instanceof Error;
+  log.apply(this, isTextMissing ? [fields, safeErrorSummary(err)] : args);
+}
+
 export function buildPinoLoggerConfig(): Params {
   const isProduction = process.env['NODE_ENV'] === 'production';
   const prettyLogs = !isProduction && process.env['LOG_PRETTY'] !== 'false';
@@ -59,6 +86,7 @@ export function buildPinoLoggerConfig(): Params {
       base: { service, env, pid: process.pid, hostname: hostname() },
       // requestId/correlationId/userId on every line app-wide — see requestContextMixin().
       mixin: requestContextMixin,
+      hooks: { logMethod: replaceMissingText },
       // Structured logs use a string level label; pino-pretty expects the numeric level.
       formatters: !prettyLogs ? { level: (label) => ({ level: label }) } : undefined,
       // Dev access logs come from dev-request-logger.ts instead.
@@ -68,7 +96,7 @@ export function buildPinoLoggerConfig(): Params {
       // upstream if you need the client IP. Error messages/stacks are excluded because drivers
       // and HTTP clients routinely embed credentials or response bodies in them.
       serializers: {
-        err: serializeErrorSafely,
+        err: serializeLoggedError,
         req: (req: { method?: string; url?: string; remoteAddress?: string }) => ({
           method: req.method,
           url: sanitizeUrlForLogging(req.url),

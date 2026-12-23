@@ -163,11 +163,15 @@ fi
 
 echo "=== BATCH D: Socket.io WebSocket ==="
 # Gateway is mounted at `/ws` (notification.gateway.ts:50), not the default
-# `/socket.io/`. The engine.io polling handshake therefore lives at /ws/.
+# `/socket.io/`. It accepts the WebSocket transport only. curl keeps an upgraded
+# connection open until --max-time and then exits with 28, hence `|| true`.
 
-WS_OK=$(curl -s -o "$TMP_DIR/ws-ok.txt" --max-time 10 -w '%{http_code}' \
-  -H "Cookie: $COOKIE" "$BASE/ws/?EIO=4&transport=polling")
-check "GET /ws/ handshake (cookie)" "200" "$WS_OK"
+WS_KEY=$(node -p 'require("node:crypto").randomBytes(16).toString("base64")')
+WS_OK=$(curl --http1.1 -s -o /dev/null --max-time 3 -w '%{http_code}' \
+  -H "Cookie: $COOKIE" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  -H 'Sec-WebSocket-Version: 13' -H "Sec-WebSocket-Key: $WS_KEY" \
+  "$BASE/ws/?EIO=4&transport=websocket" || true)
+check "GET /ws/ upgrade (cookie)" "101" "$WS_OK"
 
 WS_NO=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$BASE/ws/?EIO=4&transport=polling")
 # Without a cookie the auth middleware should reject the handshake but

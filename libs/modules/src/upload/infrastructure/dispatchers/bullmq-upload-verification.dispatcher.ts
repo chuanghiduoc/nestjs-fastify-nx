@@ -24,7 +24,7 @@ export async function enqueueUploadVerification(
     const state = await existing.getState();
     if (state === 'failed' || state === 'completed') {
       await existing.updateData(request);
-      await existing.retry(state);
+      await existing.retry(state, { resetAttemptsMade: true });
     }
     if (state !== 'unknown') return;
   }

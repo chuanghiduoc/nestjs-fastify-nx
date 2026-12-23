@@ -1,3 +1,5 @@
+import { subscribe } from 'node:diagnostics_channel';
+import type { IncomingMessage } from 'node:http';
 import * as Sentry from '@sentry/nestjs';
 import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import {
@@ -27,7 +29,9 @@ function scrub(value: unknown, depth = 0, seen = new WeakSet<object>()): void {
     if (SENSITIVE_KEY.test(key)) {
       (value as Record<string, unknown>)[key] = '[Filtered]';
     } else if (typeof child === 'string') {
-      (value as Record<string, unknown>)[key] = /(^|\.)(url|uri|request_url)(\.full)?$/i.test(key)
+      (value as Record<string, unknown>)[key] = /(^|\.)(url|uri|request_url|path)(\.full)?$/i.test(
+        key,
+      )
         ? sanitizeUrlForLogging(child)
         : sanitizeSensitiveText(child);
     } else {
@@ -36,9 +40,24 @@ function scrub(value: unknown, depth = 0, seen = new WeakSet<object>()): void {
   }
 }
 
+function dropRedisArguments(attributes: Record<string, unknown> | undefined): void {
+  if (attributes?.['db.system.name'] === 'redis') delete attributes['db.query.text'];
+}
+
 const PRODUCTION_SAMPLE_RATE_CAP = 0.1;
 const DEV_SAMPLE_RATE_CAP = 1;
 const DEFAULT_TRACES_SAMPLE_RATE = 0.01;
+
+function dropInboundTraceContext(message: unknown): void {
+  const { headers } = (message as { request: IncomingMessage }).request;
+  delete headers['sentry-trace'];
+  delete headers['baggage'];
+}
+
+function ignoreInboundTraceContext(): void {
+  if (process.env['OTEL_TRUST_INBOUND_TRACEPARENT'] === 'true') return;
+  subscribe('http.server.request.start', dropInboundTraceContext);
+}
 
 export function startSentry(options: StartSentryOptions): boolean {
   const dsn = process.env['SENTRY_DSN'];
@@ -60,6 +79,7 @@ export function startSentry(options: StartSentryOptions): boolean {
     );
   }
 
+  ignoreInboundTraceContext();
   Sentry.init({
     dsn,
     environment: process.env['SENTRY_ENVIRONMENT'] ?? process.env['NODE_ENV'] ?? 'development',
@@ -86,6 +106,7 @@ export function startSentry(options: StartSentryOptions): boolean {
     },
     beforeSendSpan(span) {
       scrub(span);
+      dropRedisArguments(span.attributes);
       return span;
     },
   });

@@ -159,6 +159,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: 'no'
     environment:
       NODE_ENV: production
     security_opt:

@@ -244,7 +244,8 @@ export function createWsAuthMiddleware(auth: BetterAuthInstance, options: WsAuth
       // Adapter/DB errors are not authentication facts. Keep the real cause server-side and expose
       // only a fixed denial; the Socket.IO handshake bypasses every HTTP/GraphQL exception filter.
       onSessionError?.(err);
-      next(new WsPublicError('UNAUTHORIZED: Session validation failed'));
+      const reason = isSessionRefusal(err) ? 'UNAUTHORIZED' : 'SERVICE_UNAVAILABLE';
+      next(new WsPublicError(`${reason}: Session validation failed`));
     }
   };
 }

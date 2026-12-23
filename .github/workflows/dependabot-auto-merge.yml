@@ -1,10 +1,10 @@
 name: Dependabot auto-merge
 
-# Auto-approve and auto-merge Dependabot PRs once CI passes.
+# Auto-merge Dependabot PRs once CI passes.
 # Major upgrades (semver-major) are NEVER auto-merged — they get a comment and
 # wait for manual review. Minor/patch and security updates flow through:
 #
-#   PR opened → CI passes → workflow approves + enables auto-merge (squash) →
+#   PR opened → CI passes → workflow enables auto-merge (squash) →
 #   GitHub merges → branch deleted → Dependabot rebases the next PR onto the
 #   new main → CI re-runs → auto-merges → and so on.
 #
@@ -28,7 +28,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Enable auto-merge (squash) for minor/patch updates
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.metadata.outputs.update-type)
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

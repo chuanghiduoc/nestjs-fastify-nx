@@ -6,10 +6,11 @@ import { LoggerModule } from 'nestjs-pino';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
 import { DeadLetterModule, RedisQueueCommandsModule } from '@nestjs-fastify-nx/infra/redis';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
-import { DatabaseModule } from '@nestjs-fastify-nx/infra/database';
+import { DatabaseModule, RowSecurityCheckService } from '@nestjs-fastify-nx/infra/database';
 import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
 import {
   LivenessProbeService,
+  TracingShutdown,
   buildPinoLoggerConfig,
 } from '@nestjs-fastify-nx/infra/observability';
 import { UploadVerificationModule } from '@nestjs-fastify-nx/modules/upload';
@@ -38,6 +39,8 @@ import { validateWorkerConfig } from '../config/env.validation';
     MailModule,
   ],
   providers: [
+    TracingShutdown,
+    RowSecurityCheckService,
     CqrsInstrumentationInitializer,
     EmailNotificationProcessor,
     UploadVerificationProcessor,

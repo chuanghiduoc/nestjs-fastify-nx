@@ -156,7 +156,14 @@ describe('GraphQL E2E', () => {
 
     expect(res.body.data).toBeNull();
     expect(res.body.errors).toMatchObject([
-      { path: ['users'], message: 'Missing permission "member:read"' },
+      {
+        path: ['users'],
+        message: 'Insufficient permissions',
+        extensions: {
+          code: 'forbidden',
+          errors: [{ message: 'Insufficient permissions' }],
+        },
+      },
     ]);
   });
 
@@ -171,5 +178,17 @@ describe('GraphQL E2E', () => {
 
     expect(res.headers['x-correlation-id']).toBe(correlationId);
     expect(res.headers['x-request-id']).toMatch(REQUEST_ID_FORMAT);
+  });
+
+  it('says which argument was refused and why', async () => {
+    const res = await request(ctx.app.getHttpServer())
+      .post(GRAPHQL_PATH)
+      .set('Cookie', cookie)
+      .send({ query: '{ users(limit: 500) { hasMore } }' });
+
+    expect(res.body.errors[0].extensions).toMatchObject({
+      code: 'validation_failed',
+      errors: [{ path: 'limit' }],
+    });
   });
 });

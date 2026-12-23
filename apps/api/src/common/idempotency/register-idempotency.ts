@@ -95,8 +95,12 @@ function extractPrincipal(req: FastifyRequest): string | undefined {
 }
 
 // Method + full URL (query included) + body. Detects a key reused for a different operation.
-async function buildFingerprint(req: FastifyRequest, reply: FastifyReply): Promise<string> {
-  if (req.isMultipart?.()) {
+async function buildFingerprint(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  policy: IdempotentReplayPolicy | undefined,
+): Promise<string> {
+  if (policy === IDEMPOTENT_REPLAY.FILE_BODY && req.isMultipart?.()) {
     const files = await prepareMultipartUploads(req, reply);
     return sha256(
       JSON.stringify([
@@ -200,7 +204,7 @@ class IdempotencyGate {
     }
 
     const storeKey = `idem:${sha256(JSON.stringify([principal, key]))}`;
-    const fingerprint = await buildFingerprint(req, reply);
+    const fingerprint = await buildFingerprint(req, reply, policy);
     const result = await this.tryAcquire(req, storeKey, fingerprint);
     if (!result) return;
     if (result.acquired) {

@@ -5,7 +5,8 @@ request paths, session provisioning policy and authorization ownership map.
 
 Defense-in-depth pipeline covering source, dependencies, code, images, and
 supply-chain provenance. Every layer runs both **locally** (developer feedback)
-and in **CI** (gate). A clean local run mirrors the CI gate.
+and in **CI** (gate). The local scripts pin their own versions of Gitleaks and Trivy, so CI can report
+more than a clean local run.
 
 ## Layers
 
@@ -26,16 +27,16 @@ Run the whole stack locally: `./scripts/security/scan-all.sh`.
 API keys, tokens, private keys committed to the repo. Three layers, each catching
 what the previous one would have let past:
 
-| Hook         | Scope                       | Command                    |
-| ------------ | --------------------------- | -------------------------- |
-| `pre-commit` | Staged changes only (fast)  | `scan-secrets.sh --staged` |
-| `pre-push`   | Full history                | `scan-secrets.sh full`     |
-| CI           | Full history + SARIF upload | `secret-scan` job          |
+| Hook         | Scope                      | Command                    |
+| ------------ | -------------------------- | -------------------------- |
+| `pre-commit` | Staged changes only (fast) | `scan-secrets.sh --staged` |
+| `pre-push`   | Full history               | `scan-secrets.sh full`     |
+| CI           | Full history               | `secret-scan` job          |
 
 ```bash
 ./scripts/security/scan-secrets.sh           # full repo + history
 ./scripts/security/scan-secrets.sh --staged  # what pre-commit runs
-./scripts/security/scan-secrets.sh --no-git  # filesystem only (skips .git)
+./scripts/security/scan-secrets.sh --no-git  # filesystem only; also reads ignored files such as .env
 ```
 
 **Test fixtures trip the `generic-api-key` rule.** The rule fires on a high-entropy literal
@@ -75,19 +76,18 @@ Pattern-based static analysis tuned for this stack:
 - `p/dockerfile`, `p/ci`
 
 ```bash
-./scripts/security/scan-sast.sh           # gate on ERROR
+./scripts/security/scan-sast.sh           # gate: each finding of the rule sets fails the run
 ./scripts/security/scan-sast.sh --audit   # show WARNING/INFO too
 ```
 
 ### Trivy — image CVEs
 
-Same engine + DB as `release.yml`, so a clean local scan implies a clean CI
-scan. Scope: OS packages (Alpine APK), language packages (npm), and known
-misconfigurations.
+Scope: OS packages (Alpine APK) and language packages (npm). The nightly workflow scans the images of
+the last release again, because a new advisory can appear after a release.
 
 ```bash
 ./scripts/security/scan-images.sh                # both images (app + migration)
-./scripts/security/scan-images.sh api            # subset
+./scripts/security/scan-images.sh app            # one image
 TRIVY_EXIT_CODE=0 ./scripts/security/scan-images.sh   # warn-only
 ```
 
@@ -131,8 +131,8 @@ The script and `release.yml` use the same Cosign version. Cosign v2.4 cannot fin
 v3 makes, so update both together.
 
 Combined with the SBOM + max-mode provenance attestations the build emits,
-this produces a SLSA-3-compatible chain: every deployed digest can be traced
-back to a specific commit, workflow run, and signing identity.
+each digest can be traced back to a commit, a workflow run and a signing identity. The deployment
+must verify the signature: nothing in this repository does it for you.
 
 ## Local developer workflow
 
@@ -171,7 +171,8 @@ pull request
   └── main               (sync check, format, lint, typecheck, test, build)
 
 nightly (full-check.yml)
-  ├── secret-scan, dep-scan, full-check (all projects)
+  ├── secret-scan, dep-scan, sast, full-check (all projects)
+  ├── released-images    (Trivy scan of the last release in the registry)
   ├── database-tests     (integration + e2e of all projects)
   └── production-smoke   (build the production images, boot them, check health)
 
@@ -214,12 +215,12 @@ itself.
 No process holds a credential it cannot use. A compromise of one app is bounded by that app's
 own grants rather than by the whole data tier.
 
-| Runtime     | Postgres role                                                                                   | Redis                        | Garage            |
-| ----------- | ----------------------------------------------------------------------------------------------- | ---------------------------- | ----------------- |
-| `migration` | admin (schema owner)                                                                            | —                            | —                 |
-| `api`       | `api_user` — `NOBYPASSRLS`, no `_prisma_migrations`, no `UPDATE`/`DELETE` on `outbox_events`    | cache **and** queue password | bucket-scoped key |
-| `worker`    | `worker_user` — `NOBYPASSRLS`, `stored_files` only                                              | queue password only          | bucket-scoped key |
-| `scheduler` | `scheduler_user` — `MAINTAIN` schema-wide, DML on its eight tables, `SELECT` on `organizations` | queue password only          | bucket-scoped key |
+| Runtime     | Postgres role                                                                                                 | Redis                        | Garage            |
+| ----------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------- | ----------------- |
+| `migration` | admin (schema owner)                                                                                          | —                            | —                 |
+| `api`       | `api_user` — `NOBYPASSRLS`, no `_prisma_migrations`, no `UPDATE`/`DELETE` on `outbox_events` and `audit_logs` | cache **and** queue password | bucket-scoped key |
+| `worker`    | `worker_user` — `NOBYPASSRLS`, `stored_files` only                                                            | queue password only          | bucket-scoped key |
+| `scheduler` | `scheduler_user` — `MAINTAIN` schema-wide, DML on its eight tables, `SELECT` on `organizations`               | queue password only          | bucket-scoped key |
 
 Provisioned by `docker/postgres/provision-runtime-roles.sh` and
 `docker/garage/provision.sh`, both run as one-shot compose services gated ahead of the apps.
@@ -252,9 +253,11 @@ that matter, all enforced in code and pinned by tests:
   and is unrecoverable afterwards. A database leak yields digests, not credentials. The response
   is also never stored by the idempotency replay cache. A retry with the same `Idempotency-Key`
   gets `409 idempotency_key_consumed`.
-- **A key can never exceed its issuer.** Requested scopes are checked against the permissions the
+- **A new key cannot exceed its issuer.** Requested scopes are checked against the permissions the
   calling member actually holds; anything beyond them is refused with
   `api_key_scope_exceeds_grant`. Without this, `api_key:create` is a grant of the whole catalog.
+  The key belongs to the organization, not to the issuer. It keeps its scopes when the issuer loses a
+  role, is suspended or leaves. Revoke the keys of a person who leaves: `GET /api/v1/api-keys`.
 - **A key does not outlive the members of its organization.** When the last member goes, the
   database revokes every key of the organization in the same transaction. The
   `api_keys_issuer_is_member` trigger refuses a key of an issuer who is not a member and locks the

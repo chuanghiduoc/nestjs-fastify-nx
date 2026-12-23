@@ -12,6 +12,7 @@ import {
   refineRedisQueuePasswordProd,
   refineStorageProd,
   refineLocalStorageSigningProd,
+  storageEnvShape,
 } from './env-schema';
 
 describe('envFlag', () => {
@@ -34,6 +35,13 @@ describe('nodeEnvShape', () => {
     const schema = z.object(nodeEnvShape());
     expect(schema.parse({}).LOG_PRETTY).toBe('true');
     expect(() => schema.parse({ LOG_PRETTY: 'False' })).toThrow();
+  });
+});
+
+describe('storageEnvShape', () => {
+  it('gives the storage adapters the bucket name without the spaces around it', () => {
+    const { STORAGE_BUCKET } = z.object(storageEnvShape()).parse({ STORAGE_BUCKET: ' invoices ' });
+    expect(STORAGE_BUCKET).toBe('invoices');
   });
 });
 

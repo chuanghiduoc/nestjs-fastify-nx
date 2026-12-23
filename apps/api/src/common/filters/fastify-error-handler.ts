@@ -7,6 +7,7 @@ import { GRAPHQL_PATH } from '../http/global-prefix';
 import { ensureRequestIds, sanitizeClientId, type RequestIdCarrier } from '../logging/request-id';
 import {
   buildProblemDetails,
+  sendProblem,
   statusCode,
   statusTitle,
   PROBLEM_CONTENT_TYPE,
@@ -57,6 +58,14 @@ export function applyFastifyProblemDetailsHook(fastify: FastifyInstance): void {
         : normalizeUnshapedError(source, failure);
     done(null, JSON.stringify(body));
   });
+}
+
+export function answerFrameworkError(
+  error: FastifyError,
+  request: FastifyRequest,
+  reply: FastifyReply,
+): void {
+  void sendProblem(request, reply, { status: resolveFastifyStatus(error) });
 }
 
 function stampRequestIds(

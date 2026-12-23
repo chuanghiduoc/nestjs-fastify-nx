@@ -44,7 +44,7 @@ describe('createAuthMailDispatcher', () => {
       MAIL,
       expect.objectContaining({
         jobId: expect.stringMatching(/^auth-email__password-reset__[0-9a-f]{32}$/),
-        attempts: 3,
+        attempts: 10,
         removeOnComplete: { age: 3_600 },
         removeOnFail: { age: 172_800 },
       }),

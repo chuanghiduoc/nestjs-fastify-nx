@@ -163,7 +163,7 @@ export default defineConfig(
             },
             {
               // The migration app is a thin CMD wrapper around `prisma migrate
-              // deploy` and `prisma/seed.js`. It must NOT pull in domain code
+              // deploy` and `prisma/seed.mjs`. It must NOT pull in domain code
               // — accidentally importing a use-case here would couple schema
               // rollouts to runtime business logic. Empty allow-list enforces
               // that.

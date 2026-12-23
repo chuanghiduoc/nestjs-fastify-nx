@@ -62,4 +62,15 @@ describe('Error type documentation E2E', () => {
   it('stays outside the versioned api prefix', async () => {
     await request(ctx.app.getHttpServer()).get('/api/v1/errors/not-found').expect(404);
   });
+
+  it.each(['/api/v1/%zz', `/api/v1/upload/${'a'.repeat(200)}`, '/api/auth/nope'])(
+    'answers a problem document for %s',
+    async (path) => {
+      const res = await request(ctx.app.getHttpServer()).get(path);
+
+      expect(res.headers['content-type']).toContain('application/problem+json');
+      expect(res.headers['x-request-id']).toBeDefined();
+      expect(res.body).toMatchObject({ status: res.status, code: expect.any(String) });
+    },
+  );
 });

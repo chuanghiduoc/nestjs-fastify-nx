@@ -62,10 +62,11 @@ export async function routeFailedJobToDlq(
       failedAt: new Date().toISOString(),
     };
 
-    await dlq.add(job.name, envelope, {
+    const entry = await dlq.add(job.name, envelope, {
       ...DLQ_JOB_OPTIONS,
       jobId: dlqJobIdFor(envelope.originalJobId),
     });
+    await entry.updateData(envelope);
 
     logger.warn(
       { jobName: job.name, jobId: envelope.originalJobId, attempts: envelope.attemptsMade },
