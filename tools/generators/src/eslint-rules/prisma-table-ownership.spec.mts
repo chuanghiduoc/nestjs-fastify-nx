@@ -550,3 +550,29 @@ describe('prisma-table-ownership without type information', () => {
     ).toThrow(/type information/);
   });
 });
+
+const ACCESS_FILTER = `${'../'.repeat(10)}libs/core/src/lib/authorization/access-filter`;
+const AUTHORIZATION_PORT = `${'../'.repeat(10)}libs/core/src/lib/authorization/authorization.port`;
+
+function filteredCode(base: string): string {
+  return `import type { PrismaClient, UserWhereInput } from '${MODULE_CLIENT}';
+import { applyAccessFilter } from '${ACCESS_FILTER}';
+import type { AccessFilter } from '${AUTHORIZATION_PORT}';
+declare const db: PrismaClient;
+export async function run(filter: AccessFilter): Promise<unknown> {
+  const where = applyAccessFilter<UserWhereInput>(${base}, filter);
+  return where === null ? [] : db.user.findMany({ where });
+}
+`;
+}
+
+ruleTester.run('a query that applyAccessFilter() narrows', ruleWith([]), {
+  valid: [{ code: filteredCode("{ email: 'a@b.example' }"), filename: USERS_FILE }],
+  invalid: [
+    {
+      code: filteredCode('{ memberships: { some: {} } }'),
+      filename: USERS_FILE,
+      errors: [{ messageId: 'foreignRelation' }],
+    },
+  ],
+});

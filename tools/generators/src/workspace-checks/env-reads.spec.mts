@@ -8,25 +8,31 @@ describe('undeclaredEnvReads', () => {
   it('accepts a variable that an env schema or a shared shape validates', () => {
     const sources = new Map([
       [SCHEMA, '  ORDER_PURGE_DAYS: z.coerce.number(),'],
-      [SHARED_SHAPE, '    DATABASE_POOL_MAX: z.coerce.number(),'],
+      ['libs/shared/src/lib/database-env-schema.ts', '    DATABASE_POOL_MAX: z.coerce.number(),'],
       [READER, "positiveIntEnv('ORDER_PURGE_DAYS', 90); intEnv('DATABASE_POOL_MAX', 20);"],
     ]);
 
     expect(undeclaredEnvReads(sources)).toEqual([]);
   });
 
-  it.each(['intEnv', 'positiveIntEnv', 'boolEnv'])('reports a read through %s', (reader) => {
-    const sources = new Map([
-      [SCHEMA, ''],
-      [READER, `${reader}(\n  'ORDER_PURGE_DAYS',\n)`],
-    ]);
+  it.each(['intEnv', 'positiveIntEnv', 'boolEnv', 'stringEnv'])(
+    'reports a read through %s',
+    (reader) => {
+      const sources = new Map([
+        [SCHEMA, ''],
+        [READER, `${reader}(\n  'ORDER_PURGE_DAYS',\n)`],
+      ]);
 
-    expect(undeclaredEnvReads(sources)).toEqual([
-      `${READER}: ORDER_PURGE_DAYS is not in an env schema. A wrong value would silently use the default.`,
-    ]);
-  });
+      expect(undeclaredEnvReads(sources)).toEqual([
+        `${READER}: ORDER_PURGE_DAYS is not in an env schema. A wrong value would silently use the default.`,
+      ]);
+    },
+  );
 
   it.each([
+    "this.config.get('ORDER_PURGE_DAYS', 90)",
+    "config.get<number>('ORDER_PURGE_DAYS')",
+    "configService.getOrThrow<string>(\n  'ORDER_PURGE_DAYS',\n)",
     "process.env['ORDER_PURGE_DAYS']",
     'process.env["ORDER_PURGE_DAYS"]',
     'process.env.ORDER_PURGE_DAYS',

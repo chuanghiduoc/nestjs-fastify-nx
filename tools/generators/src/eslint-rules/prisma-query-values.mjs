@@ -5,6 +5,7 @@ const FALLBACK_OPERATORS = new Set([
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,
 ]);
+const ACCESS_FILTER_FILE = /\/libs\/core\/.*\/authorization\/access-filter\.(?:d\.)?ts$/;
 const RIGHT_OPERATORS = new Set([
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.CommaToken,
@@ -74,6 +75,13 @@ function fieldNamesOf(checker, name) {
     .map((type) => type.value);
 }
 
+function narrowsAnotherQuery(declaration) {
+  return (
+    declaration?.name?.text === 'applyAccessFilter' &&
+    ACCESS_FILTER_FILE.test(declaration.getSourceFile().fileName)
+  );
+}
+
 function createValueReader(checker) {
   function symbolOf(node) {
     const symbol = ts.isShorthandPropertyAssignment(node.parent)
@@ -94,8 +102,9 @@ function createValueReader(checker) {
     if (ts.isIdentifier(node)) return valuesOfName(node);
     if (ts.isPropertyAccessExpression(node)) return valuesOfName(node.name);
     if (!ts.isCallExpression(node)) return branchesOf(node);
-    const body = checker.getResolvedSignature(node)?.getDeclaration()?.body;
-    return body && returnedExpressions(body);
+    const declaration = checker.getResolvedSignature(node)?.getDeclaration();
+    if (narrowsAnotherQuery(declaration)) return node.arguments.slice(0, 1);
+    return declaration?.body && returnedExpressions(declaration.body);
   };
 }
 

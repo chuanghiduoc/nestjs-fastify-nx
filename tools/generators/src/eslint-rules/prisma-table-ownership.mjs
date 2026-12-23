@@ -99,6 +99,7 @@ export function createTableOwnershipRule({ models, owners, grants }) {
       }
 
       const reportedRelations = new Set();
+      const unresolvedNodes = new Set();
 
       function reportRelation({ node, field, target, mode }) {
         const relation = `${node.range[0]}:${field}`;
@@ -108,9 +109,11 @@ export function createTableOwnershipRule({ models, owners, grants }) {
       }
 
       function reportUnresolved({ node, reachable }) {
+        if (unresolvedNodes.has(node)) return;
         for (const { target, mode } of reachable) {
           const violation = violationOf(accessor, target, mode);
           if (!violation) continue;
+          unresolvedNodes.add(node);
           context.report({
             node,
             messageId: 'unresolvedQuery',

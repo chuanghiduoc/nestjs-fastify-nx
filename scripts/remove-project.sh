@@ -22,4 +22,4 @@ fi
 sec::log "Removing project '${NAME}' and its references"
 pnpm exec nx g @nx/workspace:remove --projectName="$NAME"
 pnpm exec nx sync
-sec::ok "Removed. Verify nothing dangles: pnpm nx affected -t typecheck --base=origin/main"
+sec::ok "Removed. Verify nothing dangles: pnpm nx affected -t typecheck"

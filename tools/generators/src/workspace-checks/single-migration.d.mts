@@ -1,1 +1,4 @@
-export declare function extraMigrations(folder: string): string[];
+export declare function migrationProblems(
+  folder: string,
+  frozenMigrations: Readonly<Record<string, string>>,
+): string[];

@@ -34,7 +34,7 @@ else
   sec::warn "The module does not typecheck until you complete these steps:"
   sec::log "1. Add the Prisma model to prisma/schema.prisma, then fold its SQL into init (docs/deployment.md, Database Migrations)"
   sec::log "2. Enable row-level security and add the tenant policy in the same SQL. Copy stored_files_tenant_isolation"
-  sec::log "3. Add the model to TABLE_OWNERS in tools/generators/src/eslint-rules/table-ownership.map.mjs"
+  sec::log "3. Add the model to tableOwners in tools/generators/src/eslint-rules/project.map.mjs"
   sec::log "4. Import the module in apps/api/src/app/app.module.ts"
   sec::log "5. Import the module in apps/api/src/common/swagger/codegen-app.module.ts, then run: pnpm codegen:full"
   sec::log "Details: docs/creating-a-module.md"
