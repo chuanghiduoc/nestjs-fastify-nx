@@ -7,6 +7,7 @@ import { PROJECT, type ProjectMap } from './project.map.mjs';
 const WORKSPACE_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const CTX = 'libs/modules/src/orders';
 const UPLOAD = 'libs/modules/src/upload';
+const USERS = 'libs/modules/src/users';
 const COMPOSITION = 'libs/composition/admin/src';
 const TASK = 'apps/scheduler/src/app/tasks/order-cleanup.task.ts';
 const OPERATION = `${CTX}/application/commands/create-order.ts`;
@@ -208,6 +209,23 @@ const ACCEPTED: [string, string, string][] = [
     TASK,
     "import { CommandBus } from '@nestjs/cqrs';\nimport { PurgeOrdersCommand } from '@nestjs-fastify-nx/modules/orders';",
   ],
+  [
+    'the contract of its own context in an adapter that implements a published port',
+    `${USERS}/infrastructure/repositories/prisma-user.repository.ts`,
+    importOf('../../contract'),
+  ],
+  ...[
+    ['an adapter', ADAPTER],
+    ['a queue processor', 'apps/worker/src/app/processors/order.processor.ts'],
+    ['a scheduled task', TASK],
+    ['the module of an app', 'apps/worker/src/app/app.module.ts'],
+    ['the API', 'apps/api/src/websocket/order.gateway.ts'],
+    ['a composition controller', `${COMPOSITION}/presentation/controllers/orders.controller.ts`],
+  ].map(([name, filePath]): [string, string, string] => [
+    `the contract of another context in ${name}`,
+    filePath,
+    importOf('@nestjs-fastify-nx/modules/users/contract'),
+  ]),
   ['a spec', `${CTX}/helpers/format-order.spec.ts`, importOf('stripe')],
   ['a test double in testing/', `${CTX}/testing/fake-order-repository.ts`, importOf('stripe')],
 ];

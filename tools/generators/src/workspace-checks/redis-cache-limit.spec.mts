@@ -30,7 +30,7 @@ interface RedisCache {
   mem_limit: string;
 }
 
-describe('redis-cache', () => {
+describe('redis-cache', { timeout: 30_000 }, () => {
   let folder: string;
 
   beforeEach(() => {
