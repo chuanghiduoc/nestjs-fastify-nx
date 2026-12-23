@@ -349,6 +349,13 @@ and the `${VAR:+...}` form. Use the stack name as the value of `-p`, because it 
 the network and the volumes. The output of `config` contains every secret, so do not save it. The
 header of `compose.swarm.yml` describes the cluster setup and the node labels.
 
+The script also writes `tmpfs` as a mount, because `docker stack deploy` ignores the short key and
+gives no warning. Without the mount, the worker and the scheduler cannot write their liveness files.
+
+Swarm ignores `security_opt`. On each node, set `"no-new-privileges": true` in
+`/etc/docker/daemon.json` and restart Docker. Without this setting, the containers run without that
+protection.
+
 > **Swarm note**: `compose.swarm.yml` publishes the api through the routing mesh
 > (`ports: !override` with `mode: ingress`) and strips the data-tier ports the
 > same way, so the swarm path is unaffected by `API_BIND_HOST`.

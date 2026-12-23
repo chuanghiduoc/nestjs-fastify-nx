@@ -51,7 +51,7 @@ export class CleanupTask implements OnApplicationBootstrap {
     );
   }
 
-  @Cron('30 4 * * *', { timeZone: 'UTC' }) // daily 04:30 UTC — after partition ensure at 04:00; DROP is O(1) vs streaming DELETE
+  @Cron('30 4 * * *', { timeZone: 'UTC' }) // daily 04:30 UTC — DROP is O(1) vs streaming DELETE
   async purgeAuditLogPartitions(): Promise<void> {
     await this.jobs.run('Audit partition purge', () =>
       this.commands.execute(new PurgeAuditLogPartitionsCommand()),

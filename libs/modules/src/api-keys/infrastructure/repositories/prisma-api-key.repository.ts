@@ -3,7 +3,7 @@ import { PrismaService, isForeignKeyViolation } from '@nestjs-fastify-nx/infra/d
 import { Prisma } from '@nestjs-fastify-nx/infra/database';
 import { keysetAfter, takePage, type Permission } from '@nestjs-fastify-nx/shared';
 import { issuerLeftOrganization } from '../../application/api-key-errors';
-import { ApiKey } from '../../domain/entities/api-key.entity';
+import { ApiKey, LAST_USE_RESOLUTION_MS } from '../../domain/entities/api-key.entity';
 import type {
   ApiKeyRepositoryPort,
   FindApiKeysCursorOptions,
@@ -34,8 +34,6 @@ const ISSUER_CONSTRAINTS: readonly string[] = [
 function toEntity(row: ApiKeyRow): ApiKey {
   return ApiKey.reconstitute({ ...row, scopes: row.scopes as Permission[] });
 }
-
-const LAST_USE_RESOLUTION_MS = 60_000;
 
 @Injectable()
 export class PrismaApiKeyRepository implements ApiKeyRepositoryPort {

@@ -309,7 +309,8 @@ Properties of the `app` and `migration` images (one `Dockerfile`) that the scann
   (they write to their volumes) and instead keep only the five capabilities their
   entrypoints need to chown the data directory and drop to a service account —
   `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`. `no-new-privileges:true`
-  everywhere.
+  everywhere. Swarm ignores that key: configure it in the Docker daemon of each node, as described in
+  [Swarm](deployment.md#swarm).
 - Multi-stage build — only pruned production node_modules + compiled JS in
   the final layer; no `node_modules` ever copied from the host
   (`.dockerignore` enforces this).

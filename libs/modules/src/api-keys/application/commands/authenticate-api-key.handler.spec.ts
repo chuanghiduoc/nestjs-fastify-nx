@@ -47,6 +47,24 @@ describe('AuthenticateApiKeyHandler', () => {
     expect(repository.lastUseOf(entity.id)).toBeInstanceOf(Date);
   });
 
+  it.each([
+    ['59 seconds', 59_000, 0],
+    ['60 seconds', 60_000, 1],
+  ])('writes the next use of a key only after one minute (%s)', async (_age, ageMs, writes) => {
+    const { entity, raw } = issue();
+    await repository.recordUse(entity.id, new Date(0));
+    const recordUse = vi.spyOn(repository, 'recordUse');
+    vi.useFakeTimers({ now: ageMs });
+
+    try {
+      await handler.execute(new AuthenticateApiKeyCommand(raw));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(recordUse).toHaveBeenCalledTimes(writes);
+  });
+
   it('refuses an unknown key', async () => {
     const { raw } = issue();
 
