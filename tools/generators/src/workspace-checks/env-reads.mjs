@@ -1,9 +1,12 @@
 const APP_SCHEMA_FILE = /^(apps\/[^/]+)\/src\/config\/env\.validation\.ts$/;
-const SHARED_SCHEMA_FILE = 'libs/shared/src/lib/env-schema.ts';
+const SHARED_SCHEMA_FILE = /^libs\/shared\/src\/lib\/(?:.+\/)?(?:[a-z0-9-]+-)?env-schema\.ts$/;
 const DECLARED_NAME = /^\s+([A-Z][A-Z0-9_]*):/gm;
-const HELPER_READ = /\b(?:intEnv|positiveIntEnv|boolEnv)\(\s*'([A-Z][A-Z0-9_]*)'/g;
+const HELPER_READ =
+  /\b(?:intEnv|positiveIntEnv|boolEnv|stringEnv)\(\s*(?<quote>['"`])(?<name>[A-Z][A-Z0-9_]*)\k<quote>/g;
 const DIRECT_READ =
   /\bprocess\.env(?:\??\.([A-Z][A-Z0-9_]*)\b|(?:\?\.)?\[\s*(['"`])([A-Z][A-Z0-9_]*)\2\s*\])/g;
+const CONFIG_READ =
+  /\b\w*[cC]onfig(?:Service)?\s*\.(?:get|getOrThrow)(?:<[^>]*>)?\(\s*(?<quote>['"`])(?<name>[A-Z][A-Z0-9_]*)\k<quote>/g;
 const DESTRUCTURED_READ = /\{([^{}]*)\}\s*=\s*process\.env\b/g;
 const DESTRUCTURED_NAME = /(?:^|,)\s*([A-Z][A-Z0-9_]*)/g;
 const TEST_FILE = /\.(spec|e2e-spec)\.m?ts$/;
@@ -11,18 +14,23 @@ const APP_FOLDER = /^(apps\/[^/]+)\/src\//;
 const LIB_THAT_AN_APP_RUNS = /^libs\/(?!(?:testing|api-client)\/)/;
 
 function namesIn(text, pattern) {
-  return [...text.matchAll(pattern)].map(([, name]) => name);
+  return [...text.matchAll(pattern)].map(({ groups, 1: name }) => groups?.name ?? name);
 }
 
 function directReads(text) {
   return [
     ...[...text.matchAll(DIRECT_READ)].map(([, member, , key]) => member ?? key),
+    ...namesIn(text, CONFIG_READ),
     ...namesIn(text, DESTRUCTURED_READ).flatMap((names) => namesIn(names, DESTRUCTURED_NAME)),
   ];
 }
 
 function declaredNames(files) {
-  const shared = new Set(namesIn(files.get(SHARED_SCHEMA_FILE) ?? '', DECLARED_NAME));
+  const shared = new Set(
+    [...files]
+      .filter(([path]) => SHARED_SCHEMA_FILE.test(path))
+      .flatMap(([, text]) => namesIn(text, DECLARED_NAME)),
+  );
   const byApp = new Map();
   for (const [path, text] of files) {
     const app = APP_SCHEMA_FILE.exec(path)?.[1];

@@ -1,6 +1,6 @@
 import '@fastify/multipart';
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, type ReadStream } from 'node:fs';
 import { readdir, rm, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +24,7 @@ import {
 import { readUploadLimits, UPLOAD_MAGIC_BYTE_COUNT } from '../../application/upload-limits';
 
 export interface PreparedMultipartUpload {
-  filepath: string;
+  open: () => ReadStream;
   contentType: string;
   size: number;
   digest: string;
@@ -302,7 +302,7 @@ async function saveFile(
     part.mimetype,
   );
   return {
-    filepath: options.filepath,
+    open: () => createReadStream(options.filepath),
     contentType: part.mimetype,
     size,
     digest: hash.digest('hex'),

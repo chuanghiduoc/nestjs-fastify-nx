@@ -1,3 +1,5 @@
+import { PROJECT } from './project.map.mjs';
+
 export const TABLE_OWNERS = {
   User: 'modules/users',
   Session: 'modules/sessions',
@@ -17,6 +19,7 @@ export const TABLE_OWNERS = {
   FeatureFlag: 'modules/feature-flags',
   Term: 'modules/terms',
   TermAcceptance: 'modules/terms',
+  ...PROJECT.tableOwners,
 };
 
 export const TABLES_WITHOUT_RLS = {
@@ -27,6 +30,7 @@ export const TABLES_WITHOUT_RLS = {
   ApiKey: 'The guard finds the key by its hash before the organization is known.',
   OutboxEvent:
     'The api writes events without an organization and counts the backlog of all of them.',
+  ...PROJECT.tablesWithoutRls,
 };
 
 const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.integration.spec.ts';
@@ -96,4 +100,5 @@ export const TABLE_GRANTS = [
       'OutboxLagCollector reads the oldest pending row and counts parked rows for the outbox gauges.',
     test: 'apps/api/src/common/metrics/outbox-lag.collector.integration.spec.ts',
   },
+  ...PROJECT.tableGrants,
 ];

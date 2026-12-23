@@ -52,6 +52,8 @@ LEFTOVERS="$(
   grep -nHE "\b(RESOURCE_TYPES\.)?${CONSTANT}(_[A-Z]+)?\]?:" \
     libs/shared/src/lib/permissions.ts libs/infra/src/authorization/lib/access-policy.ts || true
   grep -nH "'modules/${NAME}'" tools/generators/src/eslint-rules/table-ownership.map.mjs || true
+  grep -nHE "(^|[^a-z0-9-])${NAME}([^a-z0-9-]|\$)" \
+    tools/generators/src/eslint-rules/{project,context-edges}.map.mjs || true
 )"
 if [[ -n "$LEFTOVERS" ]]; then
   sec::warn "Leftover references to clean up:"
@@ -60,4 +62,4 @@ else
   sec::ok "No leftover references"
 fi
 
-sec::ok "Removed. Verify: pnpm nx affected -t lint typecheck test --base=origin/main"
+sec::ok "Removed. Verify: pnpm nx affected -t lint typecheck test"

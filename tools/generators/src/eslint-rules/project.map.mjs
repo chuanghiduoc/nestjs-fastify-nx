@@ -1,0 +1,16 @@
+export const PROJECT = {
+  contextVendors: {},
+  infraFolders: {},
+  packages: {},
+  adapterRoles: [],
+  apiFolders: [],
+  coreFolders: [],
+  sharedFiles: [],
+  workerApps: [],
+  contractEdges: {},
+  infraEdges: {},
+  tableOwners: {},
+  tablesWithoutRls: {},
+  tableGrants: [],
+  frozenMigrations: {},
+};

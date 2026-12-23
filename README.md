@@ -206,7 +206,7 @@ For deeper setup steps see [docs/getting-started.md](docs/getting-started.md).
 ```bash
 # Workspace
 pnpm nx graph                       # interactive dependency graph
-pnpm nx affected -t lint test build typecheck --base=origin/main   # CI parity
+pnpm gate                              # CI parity
 pnpm nx run-many -t test            # all projects
 
 # Single project
@@ -355,6 +355,7 @@ Full flow: [docs/deployment.md](docs/deployment.md).
 - [Troubleshooting](docs/troubleshooting.md) — known issues, debug tips
 - [Runbook](docs/runbook.md) — ops runbook: outbox, DLQ, leaked API keys, missing notifications, backups
 - [Code Standards](docs/code-standards.md) — logging, error handling, DTOs, boundary rules
+- [Start a project from this boilerplate](docs/forking.md) — what to declare, frozen migrations, how to merge a new version
 - [Scaling to services](docs/scaling-to-services.md) — what is ready to split out, and in what order
 - [API Reference](http://localhost:3000/docs) (Scalar, dev only)
 

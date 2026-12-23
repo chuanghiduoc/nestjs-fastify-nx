@@ -50,7 +50,8 @@ Smoke boot uses project-specific image tags and checks for both labelled resourc
 
 The boilerplate keeps one migration, `20260501000000_init`. It creates the full schema, including the
 custom SQL for row-level security, partitions and triggers. One file shows the full schema, and the
-boilerplate has no database with data to keep. `pnpm check:workspace` refuses a second migration.
+boilerplate has no database with data to keep. `pnpm check:workspace` refuses a second migration
+until a project freezes this one.
 
 To change the schema:
 
@@ -72,7 +73,7 @@ database, or run the new statements by hand. Refer to
 
 Stop the fold before the first deploy to a database with data to keep:
 
-1. Remove the `extraMigrations` check from `tools/generators/src/workspace-checks/check.mjs`.
+1. Add `init` and its checksum to `frozenMigrations`. Read [Freeze the migrations that a database ran](./forking.md#freeze-the-migrations-that-a-database-ran).
 2. Write each later schema change as a new migration: `pnpm db:migrate --name <slug>`.
 3. Do not edit a migration that a database has applied. If a migration is wrong, write a new migration
    that corrects it.

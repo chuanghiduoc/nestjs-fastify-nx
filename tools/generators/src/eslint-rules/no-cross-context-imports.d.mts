@@ -1,9 +1,16 @@
 import type { Rule } from 'eslint';
 
+type Edges = Readonly<Record<string, readonly string[]>>;
+
+export interface CrossContextEdges {
+  readonly contractEdges: Edges;
+  readonly infraEdges: Edges;
+  readonly infraNamespaces: readonly string[];
+}
+
 declare const rule: Rule.RuleModule;
 
-export declare const CONTRACT_EDGES: Readonly<Record<string, readonly string[]>>;
-export declare const INFRA_EDGES: Readonly<Record<string, readonly string[]>>;
-export declare function assertAcyclic(edges: Readonly<Record<string, readonly string[]>>): void;
+export declare function assertAcyclic(edges: Edges): void;
+export declare function createCrossContextRule(edges: CrossContextEdges): Rule.RuleModule;
 
 export default rule;

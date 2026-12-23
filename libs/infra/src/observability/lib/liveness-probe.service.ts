@@ -4,7 +4,7 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
-import { writeFileSync } from 'fs';
+import { writeFileSync } from 'node:fs';
 
 const DEFAULT_INTERVAL_MS = 30_000;
 

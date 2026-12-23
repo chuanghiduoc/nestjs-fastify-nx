@@ -11,7 +11,7 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { SYSTEM_ROLES, groupPermissionsByResource } from '@nestjs-fastify-nx/shared';
 import type { OrganizationPolicy } from '@nestjs-fastify-nx/infra/auth';
 import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
-import { createOrganizationPolicy } from './create-organization-policy';
+import { createOrganizationPolicy } from './organization-policy.factory';
 
 const PASSWORD = 'correct-horse-battery-staple';
 const ANALYST_ROLE = 'analyst';

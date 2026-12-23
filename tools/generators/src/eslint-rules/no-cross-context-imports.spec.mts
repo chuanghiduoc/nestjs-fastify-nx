@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { RuleTester } from 'eslint';
 import tseslint from 'typescript-eslint';
-import rule, { CONTRACT_EDGES, assertAcyclic } from './no-cross-context-imports.mjs';
+import { CONTRACT_EDGES } from './context-edges.map.mjs';
+import { mergeNames } from './merge-names.mjs';
+import rule, { assertAcyclic, createCrossContextRule } from './no-cross-context-imports.mjs';
 
 const ruleTester = new RuleTester({
   languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
@@ -246,7 +248,51 @@ ruleTester.run('libs-groups/no-cross-context-imports (published contracts)', rul
   ],
 });
 
+const platformTester = new RuleTester({
+  languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
+});
+
+platformTester.run(
+  'the folder of a platform',
+  createCrossContextRule({
+    contractEdges: {},
+    infraEdges: { 'platforms/acme': ['redis'] },
+    infraNamespaces: ['platforms'],
+  }),
+  {
+    valid: [
+      {
+        code: `import { AcmeClient } from '${INFRA}/platforms/acme';`,
+        filename: 'libs/modules/src/orders/infrastructure/acme.adapter.ts',
+      },
+      {
+        code: `import { REDIS } from '${INFRA}/redis';`,
+        filename: 'libs/infra/src/platforms/acme/lib/acme.client.ts',
+      },
+    ],
+    invalid: [
+      {
+        code: `import { AcmeClient } from '${INFRA}/platforms/acme/lib/acme.client';`,
+        filename: 'libs/modules/src/orders/infrastructure/acme.adapter.ts',
+        errors: [{ messageId: 'deepImport' }],
+      },
+      {
+        code: "import { OtherClient } from '../../other/lib/other.client';",
+        filename: 'libs/infra/src/platforms/acme/lib/acme.client.ts',
+        errors: [{ messageId: 'crossContext' }],
+      },
+    ],
+  },
+);
+
 describe('contract edges', () => {
+  it('keep the edges of the boilerplate when a project adds its own', () => {
+    expect(mergeNames({ a: ['b'] }, { a: ['b', 'c'], d: ['a'] })).toEqual({
+      a: ['b', 'c'],
+      d: ['a'],
+    });
+  });
+
   it('stop lint when the edges form a cycle', () => {
     expect(() => assertAcyclic({ a: ['b'], b: ['c'], c: ['a'] })).toThrow('a -> b -> c -> a');
   });

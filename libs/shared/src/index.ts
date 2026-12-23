@@ -20,7 +20,7 @@ export {
   serializeErrorSafely,
   type SafeSerializedError,
 } from './lib/logger-redact';
-export { intEnv, positiveIntEnv, boolEnv } from './lib/env-readers';
+export { intEnv, positiveIntEnv, boolEnv, stringEnv } from './lib/env-readers';
 export {
   envFlag,
   databaseEnvShape,

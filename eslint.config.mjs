@@ -3,11 +3,13 @@ import nxPlugin from '@nx/eslint-plugin';
 import tseslint from 'typescript-eslint';
 import { defineConfig } from 'eslint/config';
 import { architectureRules } from './tools/generators/src/eslint-rules/architecture-rules.mjs';
+import { fileKindRules } from './tools/generators/src/eslint-rules/file-kinds.mjs';
 import noCrossContextImports from './tools/generators/src/eslint-rules/no-cross-context-imports.mjs';
 import noRequestUser from './tools/generators/src/eslint-rules/no-request-user.mjs';
 import outboxPublishInTransaction from './tools/generators/src/eslint-rules/outbox-publish-in-transaction.mjs';
 import prismaClientAccess from './tools/generators/src/eslint-rules/prisma-client-access.mjs';
 import prismaTableOwnership from './tools/generators/src/eslint-rules/prisma-table-ownership.mjs';
+import { PROJECT } from './tools/generators/src/eslint-rules/project.map.mjs';
 
 const libsGroupsPlugin = {
   rules: {
@@ -53,7 +55,7 @@ export default defineConfig(
   // TypeScript files — production boundaries
   {
     files: ['**/*.ts'],
-    ignores: ['**/*.spec.ts', '**/*.integration.ts', '**/e2e/**/*.ts'],
+    ignores: ['**/*.spec.ts', '**/e2e/**/*.ts'],
     extends: [
       // Correctness-focused, not strictTypeChecked: the latter's stylistic rules
       // (no-extraneous-class on every @Module(), dot-notation vs our process.env['X'])
@@ -238,7 +240,7 @@ export default defineConfig(
 
   // Test files — relaxed: allow scope:testing imports
   {
-    files: ['**/*.spec.ts', '**/*.integration.ts', '**/e2e/**/*.ts'],
+    files: ['**/*.spec.ts', '**/e2e/**/*.ts'],
     languageOptions: {
       parserOptions: {
         projectService: true,
@@ -296,7 +298,7 @@ export default defineConfig(
   // contexts once they are folders, so this rule owns that edge.
   {
     files: ['**/*.ts'],
-    ignores: ['**/*.spec.ts', '**/*.test.ts', '**/*.integration.ts', '**/e2e/**'],
+    ignores: ['**/*.spec.ts', '**/*.test.ts', '**/e2e/**'],
     plugins: {
       'libs-groups': libsGroupsPlugin,
     },
@@ -309,7 +311,7 @@ export default defineConfig(
   {
     basePath: import.meta.dirname,
     files: ['libs/modules/src/**/*.ts', 'libs/infra/src/**/*.ts', 'apps/*/src/**/*.ts'],
-    ignores: ['**/*.spec.ts', '**/*.test.ts', '**/*.integration.ts', '**/e2e/**'],
+    ignores: ['**/*.spec.ts', '**/*.test.ts', '**/e2e/**'],
     plugins: {
       'libs-groups': libsGroupsPlugin,
     },
@@ -321,4 +323,5 @@ export default defineConfig(
   },
 
   ...architectureRules,
+  ...fileKindRules(PROJECT),
 );

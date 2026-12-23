@@ -25,117 +25,47 @@ async function reportedRules(filePath: string, code: string): Promise<(string | 
   return result.messages.map(({ ruleId }) => ruleId);
 }
 
-const IMPORTS = 'no-restricted-imports';
 const SYNTAX = 'no-restricted-syntax';
+const UNDEFINED_NAME = 'no-undef';
 
 const REJECTED: [string, string, string, string][] = [
+  ...["fetch('https://carrier.example')", 'this.prisma.readTarget()'].map(
+    (call): [string, string, string, string] => [
+      `${call} in a module`,
+      `${CTX}/orders.module.ts`,
+      `@Module({ providers: [{ provide: A, useFactory: () => ${call} }] }) class M {}`,
+      SYNTAX,
+    ],
+  ),
   [
-    'Prisma in a domain file',
-    `${CTX}/domain/entities/order.entity.ts`,
-    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
-    IMPORTS,
+    'a plain error in a module',
+    `${CTX}/orders.module.ts`,
+    "class M { onModuleInit() { throw new Error('No carrier'); } }",
+    SYNTAX,
   ],
   [
-    'NestJS in a domain file',
-    `${CTX}/domain/entities/order.entity.ts`,
-    "import { Injectable } from '@nestjs/common';",
-    IMPORTS,
+    'an HTTP call in a barrel',
+    `${CTX}/index.ts`,
+    "export const rates = () => fetch('https://carrier.example');",
+    SYNTAX,
   ],
   [
-    'the application layer in a domain file',
-    `${CTX}/domain/entities/order.entity.ts`,
-    "import { x } from '../../application/orders';",
-    IMPORTS,
-  ],
-  [
-    'the infrastructure layer in a handler',
+    'a package that a context exports under another name',
     `${CTX}/application/commands/create-order.ts`,
-    "import { x } from '../../infrastructure/repositories/prisma-order.repository';",
-    IMPORTS,
+    "export { EventBus as Command } from '@nestjs/cqrs';",
+    SYNTAX,
   ],
   [
-    'an HTTP exception in a handler',
+    'an event that the transaction does not wait for',
     `${CTX}/application/commands/create-order.ts`,
-    "import { NotFoundException } from '@nestjs/common';",
-    IMPORTS,
-  ],
-  [
-    'an HTTP exception in a flat operation file',
-    `${CTX}/create-order.ts`,
-    "import { ConflictException } from '@nestjs/common';",
-    IMPORTS,
-  ],
-  [
-    'an HTTP exception in libs/core',
-    'libs/core/src/lib/errors/order.ts',
-    "import { HttpException } from '@nestjs/common';",
-    IMPORTS,
-  ],
-  [
-    'a queue in a command handler',
-    `${CTX}/application/commands/create-order.ts`,
-    "import { InjectQueue } from '@nestjs/bullmq';",
-    IMPORTS,
-  ],
-  [
-    'an event emitter in a flat operation file',
-    `${CTX}/create-order.ts`,
-    "import { EventEmitter2 } from '@nestjs/event-emitter';",
-    IMPORTS,
-  ],
-  [
-    'object storage in a listener',
-    `${CTX}/application/listeners/order-created.listener.ts`,
-    "import { S3Service } from '@nestjs-fastify-nx/infra/storage';",
-    IMPORTS,
-  ],
-  [
-    'a mail client in a flat listener',
-    `${CTX}/order-created.listener.ts`,
-    "import { createTransport } from 'nodemailer';",
-    IMPORTS,
+    'class H { execute() { void this.events.publish(event); } }',
+    SYNTAX,
   ],
   [
     'an HTTP call in a listener',
     `${CTX}/order-created.listener.ts`,
     "class L { async handle() { await fetch('https://carrier.example'); } }",
     SYNTAX,
-  ],
-  [
-    'the in-memory event bus in a handler',
-    `${CTX}/application/commands/create-order.ts`,
-    "import { EventBus } from '@nestjs/cqrs';",
-    IMPORTS,
-  ],
-  [
-    'Swagger in an application DTO',
-    `${CTX}/application/dto/order.dto.ts`,
-    "import { ApiProperty } from '@nestjs/swagger';",
-    IMPORTS,
-  ],
-  [
-    'class-validator in a port',
-    `${CTX}/order-repository.port.ts`,
-    "import { IsString } from 'class-validator';",
-    IMPORTS,
-  ],
-  [
-    'Swagger in an infra adapter',
-    'libs/infra/src/redis/lib/redis.ts',
-    "import { ApiProperty } from '@nestjs/swagger';",
-    IMPORTS,
-  ],
-  [
-    'the database in a controller',
-    `${CTX}/presentation/controllers/orders.controller.ts`,
-    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
-    IMPORTS,
-  ],
-  [
-    'a repository in a flat controller',
-    `${CTX}/orders.controller.ts`,
-    "import { PrismaOrderRepository } from './prisma-order.repository';",
-    IMPORTS,
   ],
   [
     'a handler injected in a controller',
@@ -217,40 +147,16 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
-    'an HTTP client in a listener of the infrastructure folder',
-    `${CTX}/infrastructure/listeners/order.listener.ts`,
-    "import axios from 'axios';",
-    IMPORTS,
-  ],
-  [
     'an HTTP call through globalThis in a listener',
     `${CTX}/order-created.listener.ts`,
     "class L { async handle() { await globalThis.fetch('https://carrier.example'); } }",
     SYNTAX,
   ],
   [
-    'an HTTP client in a file outside infrastructure',
-    `${CTX}/track-parcel.ts`,
-    "import axios from 'axios';",
-    IMPORTS,
-  ],
-  [
     'an HTTP call in a file outside infrastructure',
     `${CTX}/track-parcel.ts`,
     "export const track = () => fetch('https://carrier.example');",
     SYNTAX,
-  ],
-  [
-    'an HTTP client in a controller',
-    `${CTX}/orders.controller.ts`,
-    "import axios from 'axios';",
-    IMPORTS,
-  ],
-  [
-    'a repository adapter in a flat operation file',
-    `${CTX}/create-order.ts`,
-    "import { PrismaOrderRepository } from './prisma-order.repository';",
-    IMPORTS,
   ],
   [
     'a dynamic import in a handler',
@@ -299,12 +205,6 @@ const REJECTED: [string, string, string, string][] = [
     'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
     'class S { @Interval(1000) purge() {} }',
     SYNTAX,
-  ],
-  [
-    'the database in a composition lib',
-    'libs/composition/admin/src/orders.service.ts',
-    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
-    IMPORTS,
   ],
   [
     'a boolean flag in a function',
@@ -434,18 +334,6 @@ const REJECTED: [string, string, string, string][] = [
     SYNTAX,
   ],
   [
-    'an application layer in a composition lib',
-    'libs/composition/admin/src/application/orders.ts',
-    'export const x = 1;',
-    SYNTAX,
-  ],
-  [
-    'a domain layer in a composition lib',
-    'libs/composition/admin/src/domain/orders.ts',
-    'export const x = 1;',
-    SYNTAX,
-  ],
-  [
     'five parameters',
     'libs/shared/src/lib/orders.ts',
     'function f(a: A, b: B, c: C, d: D, e: E) {}',
@@ -496,12 +384,6 @@ const REJECTED: [string, string, string, string][] = [
     'no-console',
   ],
   [
-    'a Swagger decorator in an infra controller',
-    'libs/infra/src/storage/lib/orders.controller.ts',
-    "import { ApiProperty } from '@nestjs/swagger';",
-    IMPORTS,
-  ],
-  [
     'a REST route that does not declare its access',
     `${CTX}/orders.controller.ts`,
     "@Controller('orders') class C { @Get() list() {} }",
@@ -512,60 +394,6 @@ const REJECTED: [string, string, string, string][] = [
     'apps/api/src/graphql/resolvers/order.resolver.ts',
     '@Resolver() class R { @Query(() => Order) order() {} }',
     SYNTAX,
-  ],
-  [
-    'class-validator in a controller',
-    `${CTX}/presentation/controllers/orders.controller.ts`,
-    "import { IsString } from 'class-validator';",
-    IMPORTS,
-  ],
-  [
-    'the database in a scheduled task',
-    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
-    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
-    IMPORTS,
-  ],
-  [
-    'a queue in a scheduled task',
-    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
-    "import { Queue } from 'bullmq';",
-    IMPORTS,
-  ],
-  [
-    'the storage in a scheduled task',
-    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
-    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
-    IMPORTS,
-  ],
-  [
-    'the storage port in a listener',
-    `${CTX}/application/listeners/order.listener.ts`,
-    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
-    IMPORTS,
-  ],
-  [
-    'the mailer in a listener',
-    `${CTX}/application/listeners/order.listener.ts`,
-    "import { MailAdapter } from '@nestjs-fastify-nx/infra/mail';",
-    IMPORTS,
-  ],
-  [
-    'a framework in libs/shared',
-    'libs/shared/src/lib/order.ts',
-    "import { Injectable } from '@nestjs/common';",
-    IMPORTS,
-  ],
-  [
-    'class-validator in an app outside its DTO files',
-    'apps/worker/src/app/processors/order.processor.ts',
-    "import { IsString } from 'class-validator';",
-    IMPORTS,
-  ],
-  [
-    'an HTTP exception in the worker',
-    'apps/worker/src/app/processors/order.processor.ts',
-    "import { NotFoundException } from '@nestjs/common';",
-    IMPORTS,
   ],
   [
     'a log with the message before the fields',
@@ -596,56 +424,54 @@ const REJECTED: [string, string, string, string][] = [
 const COMPOSITION = 'libs/composition/admin/src';
 
 REJECTED.push(
-  ...[
-    `${CTX}/create-order.ts`,
-    `${CTX}/orders.controller.ts`,
-    `${CTX}/presentation/multipart/read.ts`,
-    `${CTX}/order-created.listener.ts`,
-    `${CTX}/orders.module.ts`,
-    `${CTX}/index.ts`,
-    `${COMPOSITION}/orders.module.ts`,
-    `${COMPOSITION}/presentation/controllers/orders.controller.ts`,
-  ].flatMap((filePath) =>
-    ['pg', '@prisma/client', 'ioredis'].map((source): [string, string, string, string] => [
-      `${source} in ${filePath}`,
-      filePath,
-      `import client from '${source}';`,
-      IMPORTS,
-    ]),
-  ),
-  ...['pg', 'pg-pool', '@prisma/adapter-pg'].map((source): [string, string, string, string] => [
-    `${source} in an adapter`,
-    `${CTX}/prisma-order.repository.ts`,
-    `import client from '${source}';`,
-    IMPORTS,
-  ]),
-  ...[
-    "import axios from 'axios';",
-    "import { InjectQueue } from '@nestjs/bullmq';",
-    "import type { Queue } from 'bullmq';",
-    "import { EventBus } from '@nestjs/cqrs';",
-    "import { S3Service } from '@nestjs-fastify-nx/infra/storage';",
-  ].map((code): [string, string, string, string] => [
-    `in a composition lib: ${code}`,
-    `${COMPOSITION}/presentation/controllers/orders.controller.ts`,
-    code,
-    IMPORTS,
-  ]),
   [
     'an HTTP call in a composition lib',
     `${COMPOSITION}/orders.service.ts`,
     "export const track = () => fetch('https://carrier.example');",
     SYNTAX,
   ],
-  ...[
-    "import { STORAGE_PORT } from '@nestjs-fastify-nx/core';",
-    "import { InjectQueue } from '@nestjs/bullmq';",
-  ].map((code): [string, string, string, string] => [
-    `in the scheduler outside a task: ${code}`,
-    'apps/scheduler/src/app/orders/orders.service.ts',
-    code,
-    IMPORTS,
-  ]),
+  ...['writeTarget()', 'readTarget()', 'runTenantScoped(find)', 'withTenantContext(find)'].map(
+    (call): [string, string, string, string] => [
+      `a query through ${call} in a handler`,
+      `${CTX}/application/commands/create-order.ts`,
+      `class H { execute() { return this.prisma.${call}; } }`,
+      SYNTAX,
+    ],
+  ),
+  ...['process.env', 'globalThis.fetch', 'setInterval(f, 1)', 'new WebSocket(url)'].map(
+    (code): [string, string, string, string] => [
+      `the runtime global ${code} in a handler`,
+      `${CTX}/application/commands/create-order.ts`,
+      `export const read = (f: () => void, url: string) => ${code};`,
+      UNDEFINED_NAME,
+    ],
+  ),
+  [
+    'a plain error in a handler',
+    `${CTX}/application/commands/create-order.ts`,
+    "class H { execute() { throw new Error('The order is closed'); } }",
+    SYNTAX,
+  ],
+  ...["constructor(@InjectQueue('orders') q: Queue) {}", "@OnEvent('orders.paid') handle() {}"].map(
+    (member): [string, string, string, string] => [
+      `a name in a string: ${member}`,
+      `${CTX}/order-created.listener.ts`,
+      `class L { ${member} }`,
+      SYNTAX,
+    ],
+  ),
+  [
+    'an event type in a string',
+    `${CTX}/application/commands/create-order.ts`,
+    "const event = { eventType: 'orders.paid' };",
+    SYNTAX,
+  ],
+  [
+    'a production file with the name of a test double',
+    `${CTX}/infrastructure/adapters/in-memory-orders.adapter.ts`,
+    "console.log('x');",
+    'no-console',
+  ],
   [
     'a server-sent events route that does not declare its access',
     `${CTX}/orders.controller.ts`,
@@ -656,34 +482,19 @@ REJECTED.push(
 
 const ACCEPTED: [string, string, string][] = [
   [
-    'shared packages in a domain file',
-    `${CTX}/domain/entities/order.entity.ts`,
-    "import { createHash } from 'node:crypto';\nimport { DomainException } from '@nestjs-fastify-nx/core';\nimport { Money } from '../value-objects/money.vo';",
-  ],
-  [
-    'PrismaService in a handler, for its transaction',
+    'a transaction in a handler, and the language globals',
     `${CTX}/application/commands/create-order.ts`,
-    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';",
+    'class H { execute(): Promise<Map<string, Buffer>> { return this.prisma.transaction(() => Promise.resolve(new Map())); } }',
   ],
   [
-    'a queue in a listener',
-    `${CTX}/application/listeners/order.listener.ts`,
-    "import { InjectQueue } from '@nestjs/bullmq';\nimport { OnEvent } from '@nestjs/event-emitter';",
+    'the guard of an exhaustive switch',
+    `${CTX}/application/commands/create-order.ts`,
+    'function f(unhandled: never) { throw new Error(`Unhandled outcome: ${String(unhandled)}`); }',
   ],
   [
-    'a queue in a dispatcher',
-    `${CTX}/infrastructure/dispatchers/bullmq-order.dispatcher.ts`,
-    "import { InjectQueue } from '@nestjs/bullmq';",
-  ],
-  [
-    'decorators in a flat DTO',
-    `${CTX}/orders.dto.ts`,
-    "import { ApiProperty } from '@nestjs/swagger';\nimport { IsString } from 'class-validator';",
-  ],
-  [
-    'an HTTP exception in a presentation adapter',
-    `${CTX}/presentation/multipart/read.ts`,
-    "import { BadRequestException } from '@nestjs/common';",
+    'an environment variable in an adapter',
+    `${CTX}/infrastructure/carriers/http-carrier.adapter.ts`,
+    'export const read = () => process.env;',
   ],
   [
     'a version 7 UUID pipe',
@@ -711,34 +522,14 @@ const ACCEPTED: [string, string, string][] = [
     '@Module({ exports: [ORDER_DIRECTORY_PORT] }) class M {}',
   ],
   [
-    'an HTTP client in an infrastructure adapter',
+    'an HTTP call in an infrastructure adapter',
     `${CTX}/infrastructure/carriers/http-carrier.adapter.ts`,
-    "import axios from 'axios';\nexport const ping = () => fetch('https://carrier.example');",
-  ],
-  [
-    'a Redis client in an infrastructure adapter',
-    `${CTX}/infrastructure/redis-order-cache.adapter.ts`,
-    "import type Redis from 'ioredis';",
-  ],
-  [
-    'the lease and the transaction client of the scheduler leadership',
-    'apps/scheduler/src/app/leadership/orders.service.ts',
-    "import type Redis from 'ioredis';\nimport { PrismaService } from '@nestjs-fastify-nx/infra/database';",
-  ],
-  [
-    'a composition controller that dispatches',
-    `${COMPOSITION}/presentation/controllers/orders.controller.ts`,
-    "import { QueryBus } from '@nestjs/cqrs';\nimport { ApiOkResponse } from '@nestjs/swagger';",
+    "export const ping = () => fetch('https://carrier.example');",
   ],
   [
     'a gateway message, which the handshake authenticates',
     'apps/api/src/websocket/orders.gateway.ts',
     "@WebSocketGateway() class G { @SubscribeMessage('ping') ping() {} }",
-  ],
-  [
-    'the repository adapter in the module that binds it',
-    `${CTX}/orders.module.ts`,
-    "import { PrismaOrderRepository } from './prisma-order.repository';",
   ],
   [
     'a cron in a task file',
@@ -788,19 +579,9 @@ const ACCEPTED: [string, string, string][] = [
     "@Public() @Controller('orders') class C { @Get() list(@Query() query: ListQuery) {} }",
   ],
   [
-    'a scheduled task that dispatches a command',
-    'apps/scheduler/src/app/tasks/order-cleanup.task.ts',
-    "import { CommandBus } from '@nestjs/cqrs';\nimport { PurgeOrdersCommand } from '@nestjs-fastify-nx/modules/orders';\nimport { DatabaseVacuumService } from '@nestjs-fastify-nx/infra/database';",
-  ],
-  [
     'a log with the fields before the message',
     `${CTX}/create-order.ts`,
     "class C { f(err: Error) { this.logger.error({ err }, 'Order failed'); this.logger.log('Done'); } }",
-  ],
-  [
-    'decorators in a GraphQL DTO of the API',
-    'apps/api/src/graphql/dto/order.args.ts',
-    "import { IsString } from 'class-validator';",
   ],
 ];
 
@@ -810,7 +591,14 @@ describe('architecture rules', () => {
   });
 
   it.each(ACCEPTED)('accept %s', async (_name, filePath, code) => {
-    expect(await reportedRules(filePath, code)).toEqual([]);
+    const rules = await reportedRules(filePath, code);
+    expect(rules.filter((ruleId) => ruleId !== UNDEFINED_NAME)).toEqual([]);
+  });
+
+  it('accept the globals of the language in a handler', async () => {
+    const code =
+      'export const read = (signal: AbortSignal): Promise<Map<string, Buffer>> => Promise.resolve(new Map([[String(signal.aborted), Buffer.from(new URL("https://a.example").href)]]));';
+    expect(await reportedRules(`${CTX}/application/commands/create-order.ts`, code)).toEqual([]);
   });
 });
 

@@ -21,6 +21,10 @@ export function boolEnv(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() === 'true';
 }
 
+export function stringEnv(name: string, fallback: string): string {
+  return process.env[name]?.trim() || fallback;
+}
+
 // `KEY=` in a .env file arrives as `""`, not `undefined`, so a zod `.optional()` would still run
 // `.min(1)` on the empty string and fail — and `.default()` would never apply. Stripping empties
 // first lets optional fields fall back to their defaults and keeps required fields failing loudly.

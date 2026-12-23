@@ -16,7 +16,7 @@ import {
 } from '@nestjs-fastify-nx/shared';
 import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
 import { MAX_ROLES_PER_ORGANIZATION } from '../../domain/entities/organization-role.entity';
-import { createOrganizationPolicy } from './create-organization-policy';
+import { createOrganizationPolicy } from './organization-policy.factory';
 
 const PASSWORD = 'correct-horse-battery-staple';
 const ORIGIN = 'http://localhost:3000';
