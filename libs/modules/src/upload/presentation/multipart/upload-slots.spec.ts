@@ -12,12 +12,14 @@ const HEAD =
 describe('upload slots', () => {
   let server: FastifyInstance;
   let port: number;
+  let started: number;
   const sockets: Socket[] = [];
 
   beforeEach(async () => {
     vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS', '4');
     vi.stubEnv('UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER', '2');
-    vi.stubEnv('UPLOAD_STALL_WINDOW_MS', '200');
+    vi.stubEnv('UPLOAD_STALL_WINDOW_MS', '1000');
+    started = 0;
     server = Fastify();
     await server.register(multipart);
     server.setErrorHandler((error: unknown, _request, reply) => {
@@ -27,10 +29,11 @@ describe('upload slots', () => {
     server.addHook('preHandler', async (request) => {
       Object.assign(request, { user: { userId: request.headers['x-user'] } });
     });
-    server.post(
-      '/',
-      async (request, reply) => (await prepareMultipartUploads(request, reply)).length,
-    );
+    server.post('/', async (request, reply) => {
+      const uploads = prepareMultipartUploads(request, reply);
+      started += 1;
+      return (await uploads).length;
+    });
     await server.listen({ port: 0, host: '127.0.0.1' });
     port = (server.server.address() as AddressInfo).port;
   });
@@ -60,12 +63,10 @@ describe('upload slots', () => {
 
   it('returns to other accounts once the clients that hold them stop sending', async () => {
     for (const user of ['mallory', 'mallory', 'trudy', 'trudy']) startThenStall(user);
-    await sleep(100);
+    await vi.waitFor(() => expect(started).toBe(4));
     expect((await upload('alice')).statusCode).toBe(429);
 
-    await sleep(1_500);
-
-    expect((await upload('alice')).statusCode).toBe(200);
+    await vi.waitFor(async () => expect((await upload('alice')).statusCode).toBe(200), 5_000);
   });
 
   it('keeps an upload that makes progress', async () => {
@@ -83,7 +84,7 @@ describe('upload slots', () => {
     socket.write(PNG);
     for (let i = 0; i < 6; i += 1) {
       socket.write(chunk);
-      await sleep(150);
+      await sleep(300);
     }
     socket.write('\r\n--b--\r\n');
     expect(await answer).toBe('HTTP/1.1 200 OK');
