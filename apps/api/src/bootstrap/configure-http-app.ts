@@ -79,7 +79,7 @@ export function createHttpAdapter(): FastifyAdapter {
   return new FastifyAdapter({
     trustProxy: trustedProxies.length > 0 ? trustedProxies : false,
     bodyLimit: bodyLimitBytes,
-    ignoreTrailingSlash: true,
+    routerOptions: { ignoreTrailingSlash: true },
     requestTimeout: requestReceiveTimeoutMs(),
     frameworkErrors: answerFrameworkError,
   });
