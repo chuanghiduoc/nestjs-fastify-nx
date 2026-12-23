@@ -126,7 +126,7 @@ describe('module generator', () => {
         'list-orders.ts',
         'orders-repository.port.ts',
         'prisma-orders.repository.ts',
-        'prisma-orders.repository.integration.spec.ts',
+        'orders.integration.spec.ts',
       ]) {
         expect(tree.exists(`${folder}/${file}`), file).toBe(true);
       }
@@ -258,21 +258,16 @@ describe('module generator', () => {
       expect(repo).toContain('takePage');
     });
 
-    it('integration spec colocates with the adapter and uses the shared test database', async () => {
+    it('tests the context through its commands and queries', async () => {
       await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
 
-      const spec =
-        tree.read(
-          'libs/modules/src/orders/prisma-orders.repository.integration.spec.ts',
-          'utf-8',
-        ) ?? '';
-      expect(spec).toContain('createMigratedTestDatabase');
-      expect(spec).toContain('DatabaseCleaner');
-      expect(spec).toContain('PrismaOrdersRepository');
-      const calls = spec.match(/repository\.(create|findById|findAllCursor)\(/g) ?? [];
-      const scopes = spec.match(/prisma\.runInOrganization\(/g) ?? [];
-      expect(calls).toHaveLength(5);
-      expect(scopes).toHaveLength(calls.length);
+      const spec = tree.read('libs/modules/src/orders/orders.integration.spec.ts', 'utf-8') ?? '';
+      expect(spec).toContain('imports: [OrdersModule]');
+      expect(spec).toContain('new CreateOrdersCommand(');
+      expect(spec).toContain('new ListOrdersQuery(');
+      expect(spec).not.toContain('Repository');
+      expect(spec.match(/harness\.(execute|query)\(/g)).toHaveLength(2);
+      expect(spec.match(/harness\.inOrganization\(/g)).toHaveLength(2);
     });
 
     it('presentation dto is the only template file importing @nestjs/swagger', async () => {
@@ -304,7 +299,7 @@ describe('module generator', () => {
         'create-orders.ts',
         'list-orders.ts',
         'prisma-orders.repository.ts',
-        'prisma-orders.repository.integration.spec.ts',
+        'orders.integration.spec.ts',
       ];
       for (const file of filesToCheck) {
         const content = tree.read(`libs/modules/src/orders/${file}`, 'utf-8') ?? '';
@@ -400,6 +395,14 @@ describe('module generator', () => {
 
       expect(tree.exists('libs/modules/src/orders/create-orders.ts')).toBe(false);
       expect(tree.exists('libs/modules/src/orders/list-orders.ts')).toBe(false);
+
+      const spec = tree.read('libs/modules/src/orders/orders.integration.spec.ts', 'utf-8') ?? '';
+      expect(spec).toContain('get<OrdersRepositoryPort>(ORDERS_REPOSITORY');
+      expect(spec).not.toMatch(/Command|Query/);
+      expect(
+        parseTypeScriptFile(tree, 'libs/modules/src/orders/orders.integration.spec.ts')
+          .parseDiagnostics,
+      ).toEqual([]);
 
       const moduleFile = tree.read('libs/modules/src/orders/orders.module.ts', 'utf-8') ?? '';
       expect(moduleFile).toContain('ORDERS_REPOSITORY, useClass: PrismaOrdersRepository');

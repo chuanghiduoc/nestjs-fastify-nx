@@ -1,0 +1,94 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { generateId } from '@nestjs-fastify-nx/shared';
+import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/testing';
+<% if (withCqrs) { %>import { Create<%= className %>Command } from './create-<%= fileName %>';
+import { List<%= className %>Query } from './list-<%= fileName %>';
+<% } else { %>import {
+  <%= constantName %>_REPOSITORY,
+  type <%= className %>RepositoryPort,
+} from './<%= fileName %>-repository.port';
+<% } %>import { <%= className %>Module } from './<%= fileName %>.module';
+
+const ORG = generateId();
+const OTHER_ORG = generateId();
+const USER = generateId();
+
+describe('<%= fileName %>', () => {
+  let harness: ModuleHarness<PrismaService>;
+
+  beforeAll(async () => {
+    harness = await createModuleHarness({ imports: [<%= className %>Module], prisma: PrismaService });
+  });
+
+  afterAll(() => harness?.close());
+
+  beforeEach(async () => {
+    await harness.reset();
+    await harness.owner.db.organization.createMany({
+      data: [
+        { id: ORG, name: 'First', slug: 'first' },
+        { id: OTHER_ORG, name: 'Second', slug: 'second' },
+      ],
+    });
+    await harness.owner.db.user.create({
+      data: { id: USER, email: 'member@test.local', name: 'Member' },
+    });
+  });
+<% if (withCqrs) { %>
+  const create = (name: string, organizationId = ORG) =>
+    harness.inOrganization(organizationId, () =>
+      harness.execute(new Create<%= className %>Command({ organizationId, userId: USER, name })),
+    );
+  const list = (limit: number, startingAfter?: string) =>
+    harness.inOrganization(ORG, () =>
+      harness.query(new List<%= className %>Query(ORG, limit, startingAfter)),
+    );
+
+  it('lists a new record only in its organization', async () => {
+    const created = await create('first');
+    await create('other', OTHER_ORG);
+
+    expect(await list(10)).toMatchObject({ hasMore: false, data: [created] });
+  });
+
+  it('continues after the cursor, newest first', async () => {
+    const first = await create('first');
+    const second = await create('second');
+    const third = await create('third');
+
+    const newest = await list(2);
+    const oldest = await list(2, newest.lastCursor ?? undefined);
+
+    expect(newest).toMatchObject({ hasMore: true, data: [{ id: third.id }, { id: second.id }] });
+    expect(oldest).toMatchObject({ hasMore: false, data: [{ id: first.id }] });
+  });
+
+  it('rejects a malformed cursor', async () => {
+    await expect(list(10, '!!!')).rejects.toMatchObject({
+      kind: 'malformed',
+      code: 'invalid_cursor',
+    });
+  });
+<% } else { %>
+  const repository = () =>
+    harness.module.get<<%= className %>RepositoryPort>(<%= constantName %>_REPOSITORY, { strict: false });
+  const create = async (name: string, organizationId = ORG) => {
+    const now = new Date();
+    const record = { id: generateId(), organizationId, userId: USER, name, createdAt: now, updatedAt: now };
+    await harness.inOrganization(organizationId, () => repository().create(record));
+    return record;
+  };
+
+  it('lists the records of the organization, newest first', async () => {
+    const first = await create('first');
+    const second = await create('second');
+    await create('other', OTHER_ORG);
+
+    const page = await harness.inOrganization(ORG, () =>
+      repository().findAllCursor({ organizationId: ORG, limit: 10 }),
+    );
+
+    expect(page).toEqual({ items: [second, first], hasMore: false });
+  });
+<% } %>});
