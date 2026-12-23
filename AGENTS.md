@@ -46,7 +46,9 @@ Three things that are **not** what you would guess:
 
 ## Architecture & boundaries
 
-**`docs/code-standards.md` is the authority, not the existing code.** If the two disagree, follow the standard. Do not use existing code as proof that a pattern is correct. A rule has no exception: ESLint ignores inline disables, and an exempt list is not a correction. Read its "Forbidden" and "Common pitfalls" tables before you write code. `tools/generators/src/eslint-rules/architecture-rules.mjs` holds the layer and convention rules.
+**`docs/code-standards.md` is the authority, not the existing code.** If the two disagree, follow the standard. Do not use existing code as proof that a pattern is correct. A rule has no exception: ESLint ignores inline disables, and an exempt list is not a correction. Read its "Forbidden" and "Common pitfalls" tables before you write code. `tools/generators/src/eslint-rules/file-kinds.map.mjs` holds each kind of file and the imports that it can use. `architecture-rules.mjs` in the same folder holds the convention rules.
+
+**The architecture is a closed map.** ESLint refuses each file, folder and npm package that no map declares (`architecture/known-file`, `boundaries/dependencies`). If lint refuses new code, first move it to a kind that exists: an external service goes behind a port with an adapter in `infrastructure/`. If the project needs a new folder or package, declare it in `project.map.mjs`, and tell the maintainer about the entry. A project that started from this boilerplate puts all its own data in `project.map.mjs` and does not edit the other rule files. Read `docs/forking.md`.
 
 DDD layering enforced by Nx tags + `@nx/enforce-module-boundaries` (`eslint.config.mjs`); folder-to-folder edges inside the `modules` and `infra` groups are enforced by the custom `libs-groups/no-cross-context-imports` rule:
 
@@ -54,7 +56,7 @@ The tag matrix is in `docs/architecture.md` (Module Boundary Rules).
 
 **Boundaries are sacred.** If lint fails on `@nx/enforce-module-boundaries` or `libs-groups/no-cross-context-imports`, fix the architecture — never relax the rule and never add a cross-module import. Cross-context aggregation goes through `scope:composition`, one-way. The `scope:modules` and `scope:infra` rows of that matrix are scope-level only: all contexts live in one `modules` project and all adapters in one `infra` project, so they say nothing about edges between folders — those are what `libs-groups/no-cross-context-imports` constrains.
 
-Inside `libs/modules/src/<ctxA>/`, importing `@nestjs-fastify-nx/modules/<ctxB>` (`ctxB !== ctxA`) is an error, and every consumer (apps, composition) must import through a context barrel — `@nestjs-fastify-nx/modules/<ctx>/<internal-path>` is an error everywhere. The one allowed subpath is `@nestjs-fastify-nx/modules/<ctx>/contract`: the per-event payload schemas a context publishes, and the ports that other contexts call (interface, injection token, input and result types). A port that other contexts call lives in the `contract/` of the context that owns it, never in `libs/core`. Apps and composition may import it freely; another context may import it only along an edge declared in `CONTRACT_EDGES` (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the edges must stay acyclic. A contract file may import only `zod`, `@nestjs-fastify-nx/shared` and files inside its own `contract/` folder.
+Inside `libs/modules/src/<ctxA>/`, importing `@nestjs-fastify-nx/modules/<ctxB>` (`ctxB !== ctxA`) is an error, and every consumer (apps, composition) must import through a context barrel — `@nestjs-fastify-nx/modules/<ctx>/<internal-path>` is an error everywhere. The one allowed subpath is `@nestjs-fastify-nx/modules/<ctx>/contract`: the per-event payload schemas a context publishes, and the ports that other contexts call (interface, injection token, input and result types). A port that other contexts call lives in the `contract/` of the context that owns it, never in `libs/core`. Apps and composition may import it freely; another context may import it only along an edge declared in `CONTRACT_EDGES` (`tools/generators/src/eslint-rules/context-edges.map.mjs`, or `contractEdges` in `project.map.mjs`), and the edges must stay acyclic. A contract file may import only `zod`, `@nestjs-fastify-nx/shared` and files inside its own `contract/` folder.
 
 Table ownership is enforced too. `libs-groups/prisma-table-ownership` (type-aware, `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`) gives every Prisma model one owner in `tools/generators/src/eslint-rules/table-ownership.map.mjs` and reports a delegate call, a relation key or a raw-SQL table that the accessor does not own. **Only the owner writes a table; no grant can permit a write.** `TABLE_GRANTS` declares each read of a table of another owner, with a reason and the spec that covers it. A new model needs an owner, or the map spec fails. Add a read only for a guard that resolves the caller, or for one SQL statement that must join, filter or sort across two tables. In all other cases, use a port or an event.
 
@@ -64,7 +66,7 @@ The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `da
 
 `scope:composition` libs are **orchestrators only**: wire routes, call CQRS handlers from several modules. A `domain/` or `application/` layer growing inside one means the rule is being broken — the logic belongs in the owning module, and what is missing is a domain event. Lint refuses both folders and the database there.
 
-The boundary rules apply to production code. They do not apply to `*.spec.ts`, `*.integration.ts` and `e2e/**`.
+The boundary rules apply to production code. They do not apply to `*.spec.ts`, `*.test.ts`, `testing/**` and `e2e/**`. They apply to an `in-memory-*` file outside `testing/`.
 
 ## Module anatomy (tier ladder)
 
@@ -77,7 +79,7 @@ Read `docs/domain-module-anatomy.md` before you create, promote, or restructure 
 After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
 
 1. Add the Prisma model, and fold its SQL into `init`. A table with an `organizationId` column needs `ENABLE ROW LEVEL SECURITY` and a policy in the same file.
-2. Add the owner of the model to `TABLE_OWNERS` in `tools/generators/src/eslint-rules/table-ownership.map.mjs`.
+2. Add the owner of the model to `tableOwners` in `tools/generators/src/eslint-rules/project.map.mjs`. In the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`.
 3. Import the module in `apps/api/src/app/app.module.ts` and in `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`.
 4. Replace the example fields and operations with the real ones. Give the permissions to the roles that need them.
 
@@ -112,7 +114,7 @@ Rules that bite:
 ./scripts/build-dev.sh                  # build + boot full dev stack
 ./scripts/dev.sh [app]                  # hot reload: infra in Docker, app on host
 
-pnpm nx affected -t lint test build typecheck --base=origin/main   # the gate
+pnpm gate                               # workspace checks, format, lint, typecheck, test, build (affected)
 pnpm nx test <project> -- --coverage    # coverage is CI-only locally; reproduce before pushing
 pnpm nx run api:e2e                     # Testcontainers; TESTCONTAINERS_REUSE=true to persist
 
@@ -123,7 +125,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 
 **A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `libs/modules` group package's exports map the moment the folder + entry exist. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
 
-**The boilerplate keeps one migration: `20260501000000_init`.** Fold each schema change into it. Change `prisma/schema.prisma`, run `pnpm db:migrate --create-only --name <slug>`, move the SQL into `init` as the final state (change the `CREATE TABLE`, do not add an `ALTER TABLE`), and delete the new folder. `pnpm check:workspace` refuses a second migration. `prisma migrate deploy` does not apply a changed `init` to a database that recorded it, so reset the local database with `pnpm prisma migrate reset`, which deletes its data. Ask the maintainer before you reset a database. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
+**The boilerplate keeps one migration: `20260501000000_init`.** Fold each schema change into it. Change `prisma/schema.prisma`, run `pnpm db:migrate --create-only --name <slug>`, move the SQL into `init` as the final state (change the `CREATE TABLE`, do not add an `ALTER TABLE`), and delete the new folder. `pnpm check:workspace` refuses a second migration until a project adds the first one to `frozenMigrations`. `prisma migrate deploy` does not apply a changed `init` to a database that recorded it, so reset the local database with `pnpm prisma migrate reset`, which deletes its data. Ask the maintainer before you reset a database. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
 
 ## Conventions agents must respect
 
@@ -134,7 +136,7 @@ pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:pr
 4. **e2e lives at `apps/api/e2e/`**, never `apps/api/test/`. Use `createTestApp()`.
 5. **Conventional Commits** (lefthook + commitlint): `feat|fix|chore|test|docs|refactor|ci|perf|build|revert|style`, subject lowercase, ≤100 chars.
 6. **Validation is declarative.** Pipes and decorators, not hand-rolled `if`/regex. Id path params MUST be `@Param('id', new ParseUUIDPipe({ version: '7' }))` — a bare `ParseUUIDPipe` accepts any version. Read the caller via `@CurrentUser() user: AuthenticatedSession` from `@nestjs-fastify-nx/infra/auth` — never `@Req() req: FastifyRequest & { user }`, and never a per-module copy of that decorator. Reserve `if`/`else` for authorization logic no decorator can express.
-7. **Pre-commit gate (mandatory)**: `pnpm nx affected -t lint test build typecheck --base=origin/main` — `origin/main`, not `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
+7. **Pre-commit gate (mandatory)**: `pnpm gate`. The base branch comes from `defaultBase` in `nx.json` (`origin/main`). Do not use `main`, or `affected` silently returns nothing. Changes under `apps/api/` also need `pnpm nx run api:e2e`. The full gate (test/build/e2e) runs in CI. Coverage thresholds are 60% for every project via `vitest.shared.ts`, minus the files each project lists in `coverageExclude`; `libs/testing` sets its thresholds to 0 because its Testcontainers harness cannot be unit-tested.
 8. **Authorization has two axes that must not be mixed.** `User.role` (`ADMIN`/`USER`) + `@Roles()` is the _provider's own staff_, for back-office surfaces only. Every tenant-facing endpoint uses `@RequirePermission()` + `PermissionGuard` instead. Lint refuses a route that declares none of `@RequirePermission()`, `@Roles()`, `@Public()` and `@AnySignedInCaller()`; use the last one only when the operation itself decides. Putting `@Roles('ADMIN')` on a tenant endpoint locks out the org owner **and** exposes other tenants. Two engines (Better Auth's plugin for `/api/auth/organization/*`, `PostgresPbacAdapter` for `/api/v1/*`) must stay in step — details in `docs/contributor-gotchas.md`.
 
 ### API contract (fixed)
@@ -165,7 +167,7 @@ Full guides: `docs/error-handling.md`, `docs/code-standards.md`.
 
 ## Documentation map
 
-`docs/contributor-gotchas.md` (read first) · `architecture.md` · `getting-started.md` · `creating-a-module.md` · `domain-module-anatomy.md` · `environment.md` · `deployment.md` · `security.md` · `authentication-flow.md` · `observability.md` · `troubleshooting.md` · `runbook.md` · `code-standards.md` · `error-handling.md` · `scaling-to-services.md` · `CONTRIBUTING.md` (repo root)
+`docs/contributor-gotchas.md` (read first) · `architecture.md` · `getting-started.md` · `creating-a-module.md` · `domain-module-anatomy.md` · `environment.md` · `deployment.md` · `security.md` · `authentication-flow.md` · `observability.md` · `troubleshooting.md` · `runbook.md` · `code-standards.md` · `error-handling.md` · `scaling-to-services.md` · `forking.md` · `CONTRIBUTING.md` (repo root)
 
 ## Knowledge graph (code-review-graph MCP)
 

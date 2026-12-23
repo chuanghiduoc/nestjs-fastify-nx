@@ -146,7 +146,8 @@ the integration lane).
 
 1. **Add Prisma model** to `prisma/schema.prisma` (the scaffold's port and adapter assume it)
 2. **Add the table to `init`**: run `pnpm db:migrate --create-only --name add-products`, then fold the SQL into `20260501000000_init`. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, enable row-level security in the same file. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy. Lint fails if a table with an `organizationId` column has no row-level security.
-   - **Declare the table owner**: add the model to `TABLE_OWNERS` in `tools/generators/src/eslint-rules/table-ownership.map.mjs`. Lint fails until the model has an owner.
+   - **Declare the table owner**: add the model to `tableOwners` in `tools/generators/src/eslint-rules/project.map.mjs`. In the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`. Lint fails until the model has an owner.
+   - **Declare an external package**: if an adapter of the context uses an npm package, add it to `contextVendors` in `project.map.mjs`. Refer to [Each file has a declared kind](code-standards.md#each-file-has-a-declared-kind).
    - **Add a `version` column** if a command updates the row after it reads the row. Refer to "Concurrent writes" in `domain-module-anatomy.md`.
 3. **Adapt the record type**: adjust `products-repository.port.ts` and the adapter's `create`/`find` shapes to the real columns
 4. **Review permissions**: the generator registered `<CTX>_CREATE` and `<CTX>_READ`. Add more actions in `@nestjs-fastify-nx/shared` when the surface needs them, and grant them to the roles that need them

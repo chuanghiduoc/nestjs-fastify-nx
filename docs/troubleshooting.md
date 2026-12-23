@@ -59,7 +59,7 @@ Resolution:
 ```bash
 pnpm nx daemon --stop   # release daemon file locks
 pnpm nx reset           # clear the cache + flaky task history
-pnpm nx affected -t lint typecheck test build --base=origin/main
+pnpm nx affected -t lint typecheck test build
 ```
 
 Prevention: exclude the workspace folder from Windows Defender real-time scanning

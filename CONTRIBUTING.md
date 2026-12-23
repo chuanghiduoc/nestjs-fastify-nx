@@ -109,7 +109,7 @@ Integration tests use real Postgres via Testcontainers (no mocks).
 ### 10. Verify boundaries
 
 ```bash
-pnpm nx affected -t lint --base=origin/main
+pnpm nx affected -t lint
 ```
 
 Full walkthrough: [docs/creating-a-module.md](./docs/creating-a-module.md)
@@ -126,11 +126,11 @@ Full walkthrough: [docs/creating-a-module.md](./docs/creating-a-module.md)
 | Remove folder module | `pnpm rm:module <name>`                                                      |
 | Remove a project     | `pnpm rm:project <name>`                                                     |
 | Run tests for module | `pnpm nx test modules`                                                       |
-| Affected unit tests  | `pnpm nx affected -t test --base=origin/main`                                |
+| Affected unit tests  | `pnpm nx affected -t test`                                                   |
 | All unit tests       | `pnpm nx run-many --target=test --all`                                       |
 | Integration tests    | `pnpm nx run-many --target=test --parallel=2 --skip-nx-cache -- integration` |
 | API E2E tests        | `pnpm nx run api:e2e --skip-nx-cache`                                        |
-| Check lint           | `pnpm nx affected -t lint --base=origin/main`                                |
+| Check lint           | `pnpm nx affected -t lint`                                                   |
 | Create migration SQL | `pnpm db:migrate --create-only --name add_field`                             |
 | View DB              | `pnpm db:studio`                                                             |
 | Seed DB              | `pnpm db:seed`                                                               |
@@ -160,7 +160,7 @@ Enforced by ESLint + Lefthook + CI.
 > **Note:** the Lefthook pre-commit hook runs `lint-staged`, `typecheck` and a staged-only Gitleaks
 > scan (fast). It does **not** run tests or build — Testcontainers-backed tests are too slow for
 > every commit. Run the full gate yourself before pushing:
-> `pnpm nx affected -t lint test build typecheck --base=origin/main`. CI is the real enforcement
+> `pnpm gate`. CI is the real enforcement
 > point, but running it locally avoids a red PR.
 >
 > **Coverage is enforced only in CI.** The local `nx test` target omits `--coverage`, so a project
@@ -170,8 +170,8 @@ Enforced by ESLint + Lefthook + CI.
 > other targets.
 
 - [ ] Tests added/updated (`pnpm nx test`), coverage checked (`pnpm nx run-many -t test -- --coverage`)
-- [ ] Lint pass (`pnpm nx affected -t lint --base=origin/main`)
-- [ ] Build pass (`pnpm nx affected -t build --base=origin/main`)
+- [ ] Lint pass (`pnpm nx affected -t lint`)
+- [ ] Build pass (`pnpm nx affected -t build`)
 - [ ] API docs updated (if endpoints changed) — and `pnpm codegen:full` re-run so `libs/api-client` matches
 - [ ] New permission added to `PERMISSIONS` reaches both authorization engines (parity spec is the check)
 - [ ] CHANGELOG.md is not edited by hand — `nx release` owns it (see `docs/deployment.md`)

@@ -156,7 +156,7 @@ Scope-level edges are enforced by `@nx/enforce-module-boundaries`; the edges
 **between folders** inside a group are enforced by the custom
 `libs-groups/no-cross-context-imports` rule (see `eslint.config.mjs`). In the
 `modules` group, a context imports only the `contract/` of another context, along an
-edge that `CONTRACT_EDGES` declares. The `infra` group allows only its documented DAG — `auth → database, i18n`, `authorization → auth,
+edge that `CONTRACT_EDGES` or `contractEdges` in `project.map.mjs` declares. The `infra` group allows only its documented DAG — `auth → database, i18n`, `authorization → auth,
 database`, `messaging → database`:
 
 | Source tag          | Allowed dependencies                                 |
@@ -230,7 +230,7 @@ dispatches its queries and exposes admin-only routes, but `organizations` knows 
 
 ### Test files
 
-The boundary rules apply to production code. `*.spec.ts`, `*.integration.ts`, and
+The boundary rules apply to production code. `*.spec.ts`, `*.test.ts`, `testing/**` and
 `e2e/**/*.ts` may cross a boundary and may import `scope:testing` (Testcontainers helpers, fixtures).
 
 ## Auth Flow

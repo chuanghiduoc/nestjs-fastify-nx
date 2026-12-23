@@ -685,7 +685,8 @@ export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAd
 - The owning context imports its contract by a relative path. Apps and
   `libs/composition/*` import the package subpath freely. Another context
   imports it only along an edge in `CONTRACT_EDGES`
-  (`tools/generators/src/eslint-rules/no-cross-context-imports.mjs`), and the
+  (`tools/generators/src/eslint-rules/context-edges.map.mjs`) or in `contractEdges`
+  (`project.map.mjs` in the same folder), and the
   edges must stay acyclic. Today the edges are `notifications → organizations` and
   `organizations → users`.
 - A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files
@@ -730,8 +731,8 @@ An in-memory repository implementing the same port as the Prisma adapter
 unit tests fast and DB-free, while the colocated `*.integration.spec.ts`
 exercises the real adapter against Testcontainers Postgres.
 
-**Rules**: the boundary lint rule applies to production code. It does not apply
-to fakes, `*.spec.ts` and `*.integration.ts`. Keep a fake behaviorally faithful — an in-memory
+**Rules**: the boundary lint rules apply to production code, and to a fake outside `testing/`.
+They do not apply to `testing/**` and `*.spec.ts`. Keep a fake behaviorally faithful — an in-memory
 `findAllCursor` replicates the same sort/cursor semantics as Postgres so
 handler tests catch real pagination bugs. A fake that always returns
 everything turns a tenant-scoping bug into a passing test.

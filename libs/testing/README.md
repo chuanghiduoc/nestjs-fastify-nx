@@ -4,7 +4,7 @@ Test infrastructure for integration and e2e suites — Testcontainers harness
 for real Postgres + Redis, plus a fast database cleaner.
 
 **Tag**: `scope:testing` — may only be imported from test files
-(`*.spec.ts`, `*.integration.ts`, `e2e/**`). The boundary rules apply to
+(`*.spec.ts`, `*.test.ts`, `testing/**`, `e2e/**`). The boundary rules apply to
 production code, not to these files.
 
 ## Public API
