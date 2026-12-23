@@ -197,6 +197,27 @@ const PACKAGE_REEXPORT = {
   selector: 'ExportNamedDeclaration[source.value=/^[^.]/]',
   message: 'Import the name from its package. A new name hides it from the import rules.',
 };
+const REPOSITORY_TYPE = '[typeName.name=/(Repository(Port)?|^PrismaService)$/]';
+const REPLACED_DATABASE = [
+  {
+    selector:
+      'CallExpression[callee.object.name="vi"][callee.property.name=/^(mock|doMock)$/]:matches([arguments.0.value=/^(\\.|@nestjs-fastify-nx\\/|@prisma\\/)/], [arguments.0.type="ImportExpression"])',
+    message:
+      'A spec that replaces a file of the project tests the replacement. Run the context with createModuleHarness().',
+  },
+  {
+    selector: `:matches(TSAsExpression, TSSatisfiesExpression) > :matches(TSTypeReference${REPOSITORY_TYPE}, TSTypeReference[typeName.name=/^(Partial|Pick|Omit|Mocked)$/]:has(TSTypeReference${REPOSITORY_TYPE}))`,
+    message: 'A fake repository does not run the SQL. Run the context with createModuleHarness().',
+  },
+  {
+    selector: `VariableDeclarator[init.type="ObjectExpression"] > Identifier.id TSTypeReference${REPOSITORY_TYPE}`,
+    message: 'A fake repository does not run the SQL. Run the context with createModuleHarness().',
+  },
+  {
+    selector: 'ClassDeclaration > TSClassImplements[expression.name=/Repository(Port)?$/]',
+    message: 'A fake repository does not run the SQL. Run the context with createModuleHarness().',
+  },
+];
 const CONTEXT_CONVENTIONS = [
   ...DEFAULT_CONVENTIONS,
   HTTP_CALL_IN_CONTEXT,
@@ -300,4 +321,10 @@ export const architectureRules = defineConfig([
     ['libs/composition/*/src/**/*.ts'],
     [...DEFAULT_CONVENTIONS, HTTP_CALL_IN_COMPOSITION],
   ),
+  {
+    name: 'architecture/context-specs',
+    basePath: WORKSPACE_ROOT,
+    files: [`${MODULES}/**/*.spec.ts`, `${MODULES}/**/testing/**/*.ts`],
+    rules: { 'no-restricted-syntax': ['error', ...REPLACED_DATABASE] },
+  },
 ]);

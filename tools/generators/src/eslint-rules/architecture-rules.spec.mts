@@ -125,6 +125,28 @@ const REJECTED: [string, string, string, string][] = [
     'class R { f(statement: Sql) { return this.prisma.writeTarget().$executeRaw(statement); } }',
     SYNTAX,
   ],
+  ...[
+    "vi.mock('../infrastructure/prisma-order.repository');",
+    "vi.doMock('@nestjs-fastify-nx/infra/database', () => ({}));",
+    "vi.mock(import('./create-order'));",
+    'const prisma = { db: {} } as unknown as PrismaService;',
+    'const orders = { save: vi.fn() } as OrderRepositoryPort;',
+    'const orders: OrderRepositoryPort = { save: vi.fn() };',
+    'const orders = { save: vi.fn() } satisfies Partial<OrderRepositoryPort>;',
+    'class InMemoryOrderRepository implements OrderRepositoryPort {}',
+    'class OrdersDouble implements OrderRepositoryPort {}',
+  ].map((code): [string, string, string, string] => [
+    `a spec that replaces the database: ${code}`,
+    `${CTX}/orders.integration.spec.ts`,
+    code,
+    SYNTAX,
+  ]),
+  [
+    'a repository in memory in the testing folder',
+    `${CTX}/testing/in-memory-order-repository.ts`,
+    'export class InMemoryOrderRepository implements OrderRepositoryPort {}',
+    SYNTAX,
+  ],
   ['a wildcard export in a barrel', `${CTX}/index.ts`, "export * from './create-order';", SYNTAX],
   [
     'a handler in a barrel under another name',
@@ -586,6 +608,22 @@ const ACCEPTED: [string, string, string][] = [
     'a long callback in a spec',
     `${CTX}/create-order.spec.ts`,
     `describe('x', () => {\n${'  it();\n'.repeat(60)}});`,
+  ],
+  ...[
+    "vi.mock('node:fs', async (load) => ({ ...(await load()) }));",
+    'const orders = harness.module.get<OrderRepositoryPort>(ORDER_REPOSITORY);',
+    'const storage = { head: vi.fn() } as unknown as StoragePort;',
+    'const started = value as ModuleHarness<PrismaService>;',
+    'class RecordingDispatcher implements OrderDispatcherPort {}',
+  ].map((code): [string, string, string] => [
+    `a spec that keeps the database: ${code}`,
+    `${CTX}/orders.integration.spec.ts`,
+    code,
+  ]),
+  [
+    'a repository in memory outside a context',
+    'libs/infra/src/auth/lib/session-cache.spec.ts',
+    'class InMemorySessionRepository implements SessionRepositoryPort {}',
   ],
   [
     'the process streams in the migration CLI',
