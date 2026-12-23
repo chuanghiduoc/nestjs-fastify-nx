@@ -6,9 +6,11 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import type { FastifyAdapter } from '@nestjs/platform-fastify';
 import { GqlArgumentsHost, GqlContextType } from '@nestjs/graphql';
 import * as Sentry from '@sentry/nestjs';
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { I18nService } from 'nestjs-i18n';
 import { DomainException, type DomainErrorKind } from '@nestjs-fastify-nx/core';
@@ -131,7 +133,10 @@ export function isPrismaError(exception: unknown): exception is { name: string }
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
 
-  constructor(private readonly i18n: I18nService) {}
+  constructor(
+    private readonly i18n: I18nService,
+    private readonly adapterHost: HttpAdapterHost<FastifyAdapter>,
+  ) {}
 
   async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
     // Mercurius owns GraphQL error formatting — re-throw into the GraphQL envelope.
@@ -141,34 +146,35 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     }
 
     const ctx = host.switchToHttp();
-    const reply = ctx.getResponse<FastifyReply>();
-    const request = ctx.getRequest<FastifyRequest>();
-    const raw = request.raw as RawWithIds;
+    const { httpAdapter } = this.adapterHost;
+    const response = ctx.getResponse<FastifyReply | ServerResponse>();
+    const request = ctx.getRequest<FastifyRequest | RawWithIds>();
+    const raw: RawWithIds = 'raw' in request ? request.raw : request;
     const lang = resolveRequestLocale(request);
-    const safeUrl = sanitizeUrlForLogging(request.url);
+    const safeUrl = sanitizeUrlForLogging(httpAdapter.getRequestUrl(raw));
 
     const normalized = normalizeException(exception);
     await this.translateNormalized(normalized, lang);
 
     this.reportHttpFailure(exception, normalized, { url: safeUrl, raw });
 
-    if (reply.raw.headersSent) return;
+    if (httpAdapter.isHeadersSent(response)) return;
 
-    reply
-      .status(normalized.status)
-      .header('content-type', PROBLEM_CONTENT_TYPE)
-      .send(
-        buildProblemDetails({
-          status: normalized.status,
-          title: normalized.title,
-          detail: normalized.detail,
-          code: normalized.code,
-          instance: safeUrl,
-          requestId: raw.requestId,
-          errors: normalized.errors,
-          checks: normalized.checks,
-        }),
-      );
+    httpAdapter.setHeader(response, 'content-type', PROBLEM_CONTENT_TYPE);
+    httpAdapter.reply(
+      response,
+      buildProblemDetails({
+        status: normalized.status,
+        title: normalized.title,
+        detail: normalized.detail,
+        code: normalized.code,
+        instance: safeUrl,
+        requestId: raw.requestId,
+        errors: normalized.errors,
+        checks: normalized.checks,
+      }),
+      normalized.status,
+    );
   }
 
   private async toGraphqlFailure(exception: unknown, request: FastifyRequest): Promise<unknown> {
