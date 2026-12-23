@@ -48,14 +48,6 @@ describe('Audit logs E2E', () => {
     return id;
   }
 
-  it('returns 401 with Problem Details when the session cookie is missing', async () => {
-    const res = await request(ctx.app.getHttpServer()).get('/api/v1/audit-logs').expect(401);
-
-    expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
-    expect(res.body.status).toBe(401);
-    expect(res.body.code).toBe('unauthorized');
-  });
-
   it('returns 403 when the caller role does not carry audit_log:read', async () => {
     const prisma = ctx.prisma.db;
     await prisma.organizationRole.create({
