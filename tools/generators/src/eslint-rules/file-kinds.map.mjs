@@ -1,3 +1,5 @@
+import { mergeNames } from './merge-names.mjs';
+
 const OWN = '@nestjs-fastify-nx';
 const CONTEXT = 'libs/modules/src/*';
 const COMPOSITION = 'libs/composition/*/src';
@@ -87,7 +89,7 @@ const INFRA_FOLDERS = {
   i18n: ['nestjs-i18n'],
   mail: ['nodemailer'],
   messaging: ['@nestjs/event-emitter'],
-  observability: ['nestjs-pino', '@sentry/*', '@opentelemetry/*'],
+  observability: ['nestjs-pino', 'pino', '@sentry/*', '@opentelemetry/*'],
   redis: ['ioredis'],
   storage: ['@aws-sdk/*'],
 };
@@ -275,7 +277,7 @@ function contextKinds({ contextVendors, adapterRoles }) {
 }
 
 function libraryKinds({ coreFolders, sharedFiles, infraFolders }) {
-  const vendors = { ...INFRA_FOLDERS, ...infraFolders };
+  const vendors = mergeNames(INFRA_FOLDERS, infraFolders);
   return [
     {
       kind: 'composition',

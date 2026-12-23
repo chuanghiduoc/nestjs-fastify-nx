@@ -20,11 +20,11 @@ const WIRED = new Map([
   [QUEUES, "export const QUEUE_NAMES = {\n  ORDER_EXPORT: 'order-export',\n} as const;"],
   [PROCESSOR, '@Processor(QUEUE_NAMES.ORDER_EXPORT, {}) export class OrderProcessor {}'],
   [API, '@Module({ imports: [OrdersModule] }) export class AppModule {}'],
-  [WORKER, '@Module({ providers: [OrderProcessor] }) export class AppModule {}'],
   [
     SCHEDULER,
     '@Module({ imports: [OutboxRelayModule, OrdersListenersModule] }) export class AppModule {}',
   ],
+  [WORKER, '@Module({ providers: [OrderProcessor] }) export class AppModule {}'],
 ]);
 
 function changed(...entries: [string, string][]): Map<string, string> {
@@ -53,6 +53,11 @@ describe('unwiredCode', () => {
       [CODEGEN_APP, '@Module({ imports: [OrdersModule] }) export class CodegenAppModule {}'],
     ],
     ['only a spec uses', ['libs/modules/src/orders/orders.spec.ts', 'new OrdersModule();']],
+    ['only a comment names', [API, '// OrdersModule\nexport class AppModule {}']],
+    [
+      'an app imports but does not use',
+      [API, "import { OrdersModule } from '@app/orders';\nexport class AppModule {}"],
+    ],
   ] as [string, [string, string]][])('reports a context module that %s', (_name, entry) => {
     const sources = changed([API, 'export class AppModule {}'], entry);
 
@@ -75,6 +80,42 @@ describe('unwiredCode', () => {
     );
 
     expect(unwiredCode(sources)).toEqual([expect.stringContaining('OrderPaidListener')]);
+  });
+
+  it('reports a listener that only another app provides', () => {
+    const sources = changed(
+      [SCHEDULER, '@Module({ imports: [OutboxRelayModule] }) export class AppModule {}'],
+      [
+        WORKER,
+        '@Module({ imports: [OrdersListenersModule], providers: [OrderProcessor] }) export class AppModule {}',
+      ],
+    );
+
+    expect(unwiredCode(sources)).toEqual([expect.stringContaining('OrderPaidListener')]);
+  });
+
+  it('accepts a listener in an app that reaches the outbox relay through another module', () => {
+    const sources = changed(
+      [
+        SCHEDULER,
+        '@Module({ imports: [RelayModule, OrdersListenersModule] }) export class AppModule {}',
+      ],
+      [
+        'apps/scheduler/src/app/relay.module.ts',
+        '@Module({ imports: [OutboxRelayModule] }) export class RelayModule {}',
+      ],
+    );
+
+    expect(unwiredCode(sources)).toEqual([]);
+  });
+
+  it('reports a queue when only a queue with a longer name has a processor', () => {
+    const sources = changed([
+      QUEUES,
+      "export const QUEUE_NAMES = {\n  ORDER: 'order',\n  ORDER_EXPORT: 'order-export',\n} as const;",
+    ]);
+
+    expect(unwiredCode(sources)).toEqual([expect.stringMatching(/processes ORDER,/)]);
   });
 
   it.each([

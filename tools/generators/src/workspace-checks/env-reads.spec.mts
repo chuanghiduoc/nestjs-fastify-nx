@@ -30,6 +30,9 @@ describe('undeclaredEnvReads', () => {
   );
 
   it.each([
+    'intEnv("ORDER_PURGE_DAYS", 90)',
+    'intEnv(`ORDER_PURGE_DAYS`, 90)',
+    'config.get(`ORDER_PURGE_DAYS`)',
     "this.config.get('ORDER_PURGE_DAYS', 90)",
     "config.get<number>('ORDER_PURGE_DAYS')",
     "configService.getOrThrow<string>(\n  'ORDER_PURGE_DAYS',\n)",

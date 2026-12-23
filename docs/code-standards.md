@@ -31,12 +31,13 @@ A context is a folder in `libs/modules/src/`. The rules come from external sourc
 
 `tools/generators/src/eslint-rules/file-kinds.map.mjs` lists each kind of file, its path and the imports that it can use. ESLint refuses all other files and imports. Thus the rule also covers a feature that does not exist yet: a new package, folder or app is refused until a person declares it.
 
-| Lint refuses                                                     | Do this                                                                                                                                      |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| A file (`architecture/known-file`)                               | Move the code to a kind that exists. If the project needs a new folder, declare it in `project.map.mjs`                                      |
-| An npm package (`boundaries/dependencies`)                       | Write a port and an adapter in `infrastructure/`. Then declare the package for that context in `contextVendors`                              |
-| An import of another layer or context                            | Change the design. No declaration permits it                                                                                                 |
-| A runtime global such as `process` or `setInterval` (`no-undef`) | Read the environment with `stringEnv()`, `positiveIntEnv()` or `boolEnv()`. For a schedule, add a task. For a network call, write an adapter |
+| Lint refuses                                                        | Do this                                                                                                                                      |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| A file (`architecture/known-file`)                                  | Move the code to a kind that exists. If the project needs a new folder, declare it in `project.map.mjs`                                      |
+| An npm package (`boundaries/dependencies`)                          | Write a port and an adapter in `infrastructure/`. Then declare the package for that context in `contextVendors`                              |
+| An import of the `contract/` of another context                     | Add the edge to `contractEdges` in `project.map.mjs`. The edges must not form a cycle                                                        |
+| An import of another layer, or of a private file of another context | Change the design. No declaration permits it                                                                                                 |
+| A runtime global such as `process` or `setInterval` (`no-undef`)    | Read the environment with `stringEnv()`, `positiveIntEnv()` or `boolEnv()`. For a schedule, add a task. For a network call, write an adapter |
 
 A file in `infrastructure/` has the name `<name>.<role>.ts`. The roles are `adapter`, `client`, `dispatcher`, `factory`, `mapper`, `provider`, `query`, `repository`, `schema` and `where`. A file without a role is often a business rule in the wrong layer.
 

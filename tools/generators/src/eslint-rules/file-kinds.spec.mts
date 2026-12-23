@@ -283,9 +283,19 @@ describe('the declarations of a project', () => {
     { infraFolders: { '*': [] } },
     { apiFolders: ['**'] },
     { adapterRoles: ['*'] },
+    { apiFolders: ['mcp,**'] },
+    { coreFolders: ['realtime/**'] },
+    { packages: { operation: ['stripe,*'] } },
   ])('cannot open everything with a wildcard: %j', (project) => {
     expect(() => fileKindRules({ ...EMPTY_PROJECT, ...project })).toThrow(/must name each entry/);
   });
+});
+
+it('a package that a project adds to an infra folder keeps the packages of that folder', async () => {
+  const lint = linterFor({ infraFolders: { storage: ['axios'] } });
+  const code = "import { S3Client } from '@aws-sdk/client-s3';\nimport axios from 'axios';";
+
+  expect(await lint('libs/infra/src/storage/lib/acme-storage.adapter.ts', code)).toEqual([]);
 });
 
 describe('project.map.mjs', () => {

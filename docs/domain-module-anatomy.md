@@ -389,6 +389,7 @@ export class UserRegisteredListener {
       {
         to: event.payload.email,
         subject: 'Welcome to the platform!',
+        body: 'Your account is ready.',
         templateId: 'welcome',
         variables: { userId: event.aggregateId, email: event.payload.email },
       },
@@ -732,7 +733,8 @@ unit tests fast and DB-free, while the colocated `*.integration.spec.ts`
 exercises the real adapter against Testcontainers Postgres.
 
 **Rules**: the boundary lint rules apply to production code, and to a fake outside `testing/`.
-They do not apply to `testing/**` and `*.spec.ts`. Keep a fake behaviorally faithful — an in-memory
+They do not apply to `*.spec.ts`. In `testing/**`, the Nx tags, the edges between contexts and the
+table owners still apply. Keep a fake behaviorally faithful — an in-memory
 `findAllCursor` replicates the same sort/cursor semantics as Postgres so
 handler tests catch real pagination bugs. A fake that always returns
 everything turns a tenant-scoping bug into a passing test.

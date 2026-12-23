@@ -19,8 +19,9 @@ const WILDCARD = /[*{]/;
 const ANY_ORIGIN = { module: { origin: ['local', 'external', 'core'] } };
 const MAP = 'tools/generators/src/eslint-rules/file-kinds.map.mjs';
 
-const PACKAGE_NAME = /^(?:@[a-z0-9-]+\/)?(?:[a-z0-9]|(?<=\/)\*$)/;
-const FOLDER_NAME = /^[a-z0-9]/;
+const PACKAGE_NAME =
+  /^(?:@[a-z0-9._-]+\/\*|(?:node:|@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9._-]+)*(?:\/\*)?)$/i;
+const FOLDER_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9._-]+)*(?:\/\*)?$/;
 
 const knownFile = {
   meta: {

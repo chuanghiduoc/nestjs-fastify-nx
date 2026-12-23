@@ -66,7 +66,7 @@ The `infra` group is `libs/infra/src/<folder>/` for `auth`, `authorization`, `da
 
 `scope:composition` libs are **orchestrators only**: wire routes, call CQRS handlers from several modules. A `domain/` or `application/` layer growing inside one means the rule is being broken — the logic belongs in the owning module, and what is missing is a domain event. Lint refuses both folders and the database there.
 
-The boundary rules apply to production code. They do not apply to `*.spec.ts`, `*.test.ts`, `testing/**` and `e2e/**`. They apply to an `in-memory-*` file outside `testing/`.
+The boundary rules apply to production code. They do not apply to `*.spec.ts` and `e2e/**`. In `testing/**`, a file can have any name and import any npm package, but the Nx tags, the edges between contexts and the table owners still apply. An `in-memory-*` file outside `testing/` obeys all the rules.
 
 ## Module anatomy (tier ladder)
 

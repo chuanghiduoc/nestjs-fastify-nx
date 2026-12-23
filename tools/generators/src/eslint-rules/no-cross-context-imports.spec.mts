@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { RuleTester } from 'eslint';
 import tseslint from 'typescript-eslint';
-import { CONTRACT_EDGES, mergeEdges } from './context-edges.map.mjs';
+import { CONTRACT_EDGES } from './context-edges.map.mjs';
+import { mergeNames } from './merge-names.mjs';
 import rule, { assertAcyclic, createCrossContextRule } from './no-cross-context-imports.mjs';
 
 const ruleTester = new RuleTester({
@@ -286,7 +287,7 @@ platformTester.run(
 
 describe('contract edges', () => {
   it('keep the edges of the boilerplate when a project adds its own', () => {
-    expect(mergeEdges({ a: ['b'] }, { a: ['b', 'c'], d: ['a'] })).toEqual({
+    expect(mergeNames({ a: ['b'] }, { a: ['b', 'c'], d: ['a'] })).toEqual({
       a: ['b', 'c'],
       d: ['a'],
     });

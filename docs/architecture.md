@@ -230,8 +230,10 @@ dispatches its queries and exposes admin-only routes, but `organizations` knows 
 
 ### Test files
 
-The boundary rules apply to production code. `*.spec.ts`, `*.test.ts`, `testing/**` and
-`e2e/**/*.ts` may cross a boundary and may import `scope:testing` (Testcontainers helpers, fixtures).
+The boundary rules apply to production code. `*.spec.ts` and `e2e/**/*.ts` may cross a boundary and
+may import `scope:testing` (Testcontainers helpers, fixtures). In `testing/**`, a file can have any
+name and import any npm package. The Nx tags, the edges between contexts and the table owners still
+apply there.
 
 ## Auth Flow
 

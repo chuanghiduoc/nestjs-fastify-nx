@@ -29,6 +29,38 @@ const SYNTAX = 'no-restricted-syntax';
 const UNDEFINED_NAME = 'no-undef';
 
 const REJECTED: [string, string, string, string][] = [
+  ...["fetch('https://carrier.example')", 'this.prisma.readTarget()'].map(
+    (call): [string, string, string, string] => [
+      `${call} in a module`,
+      `${CTX}/orders.module.ts`,
+      `@Module({ providers: [{ provide: A, useFactory: () => ${call} }] }) class M {}`,
+      SYNTAX,
+    ],
+  ),
+  [
+    'a plain error in a module',
+    `${CTX}/orders.module.ts`,
+    "class M { onModuleInit() { throw new Error('No carrier'); } }",
+    SYNTAX,
+  ],
+  [
+    'an HTTP call in a barrel',
+    `${CTX}/index.ts`,
+    "export const rates = () => fetch('https://carrier.example');",
+    SYNTAX,
+  ],
+  [
+    'a package that a context exports under another name',
+    `${CTX}/application/commands/create-order.ts`,
+    "export { EventBus as Command } from '@nestjs/cqrs';",
+    SYNTAX,
+  ],
+  [
+    'an event that the transaction does not wait for',
+    `${CTX}/application/commands/create-order.ts`,
+    'class H { execute() { void this.events.publish(event); } }',
+    SYNTAX,
+  ],
   [
     'an HTTP call in a listener',
     `${CTX}/order-created.listener.ts`,

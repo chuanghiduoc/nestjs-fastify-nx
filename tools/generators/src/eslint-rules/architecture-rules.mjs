@@ -110,6 +110,11 @@ const CONVENTIONS = [
       ':matches(Decorator > CallExpression[callee.name=/^(InjectQueue|Processor|OnEvent)$/] > Literal, Property[key.name="eventType"] > Literal)',
     message: 'Use the name from QUEUE_NAMES or DOMAIN_EVENTS. Nothing checks a name in a string.',
   },
+  {
+    selector:
+      'UnaryExpression[operator="void"] > CallExpression[callee.property.name=/^publish(All)?$/]',
+    message: 'The transaction can commit before the event is written. Await the publisher.',
+  },
 ];
 const PLAIN_ERROR_IN_CONTEXT = {
   selector:
@@ -175,6 +180,17 @@ const QUERY_OUTSIDE_AN_ADAPTER = {
   message:
     'Only a repository queries the database. Outside a repository, PrismaService opens a transaction or a tenant scope.',
 };
+const PACKAGE_REEXPORT = {
+  selector: 'ExportNamedDeclaration[source.value=/^[^.]/]',
+  message: 'Import the name from its package. A new name hides it from the import rules.',
+};
+const CONTEXT_CONVENTIONS = [
+  ...DEFAULT_CONVENTIONS,
+  HTTP_CALL_IN_CONTEXT,
+  PLAIN_ERROR_IN_CONTEXT,
+  QUERY_OUTSIDE_AN_ADAPTER,
+  PACKAGE_REEXPORT,
+];
 const LANGUAGE_GLOBALS = {
   AbortController: 'readonly',
   AbortSignal: 'readonly',
@@ -248,27 +264,18 @@ export const architectureRules = defineConfig([
     ['apps/scheduler/src/app/tasks/*.task.ts'],
     [...CONVENTIONS, DYNAMIC_IMPORT, TIMER_IN_SCHEDULER],
   ),
-  restrict(
-    'context',
-    [`${MODULES}/**/*.ts`],
-    [
-      ...DEFAULT_CONVENTIONS,
-      HTTP_CALL_IN_CONTEXT,
-      PLAIN_ERROR_IN_CONTEXT,
-      QUERY_OUTSIDE_AN_ADAPTER,
-    ],
-  ),
+  restrict('context', [`${MODULES}/**/*.ts`], CONTEXT_CONVENTIONS),
   restrict('adapter', ADAPTER_FILES, DEFAULT_CONVENTIONS),
   restrict(
     'listener',
     [`${MODULES}/**/*.listener.ts`],
     [...DEFAULT_CONVENTIONS, HTTP_CALL_IN_LISTENER, QUERY_OUTSIDE_AN_ADAPTER],
   ),
-  restrict('module', [`${MODULES}/**/*.module.ts`], [...DEFAULT_CONVENTIONS, ...PRIVATE_EXPORTS]),
+  restrict('module', [`${MODULES}/**/*.module.ts`], [...CONTEXT_CONVENTIONS, ...PRIVATE_EXPORTS]),
   restrict(
     'barrel',
     [`${MODULES}/*/index.ts`],
-    [...DEFAULT_CONVENTIONS, ...PRIVATE_BARREL_EXPORTS],
+    [...CONTEXT_CONVENTIONS, ...PRIVATE_BARREL_EXPORTS],
   ),
   restrict(
     'composition',

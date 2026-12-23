@@ -98,14 +98,30 @@ function createValueReader(checker) {
     return valuesOfDeclaration(declaration);
   }
 
+  function filterValuesOf(filter) {
+    if (!filter) return [];
+    return ts.isIdentifier(filter) ? (valuesOfName(filter) ?? []) : [filter];
+  }
+
   return function valuesOf(node) {
     if (ts.isIdentifier(node)) return valuesOfName(node);
     if (ts.isPropertyAccessExpression(node)) return valuesOfName(node.name);
     if (!ts.isCallExpression(node)) return branchesOf(node);
     const declaration = checker.getResolvedSignature(node)?.getDeclaration();
-    if (narrowsAnotherQuery(declaration)) return node.arguments.slice(0, 1);
+    if (narrowsAnotherQuery(declaration)) {
+      const [query, filter] = node.arguments;
+      return [query, ...filterValuesOf(filter).flatMap(inlineWhereOf)];
+    }
     return declaration?.body && returnedExpressions(declaration.body);
   };
+}
+
+function inlineWhereOf(filter) {
+  const node = unwrapped(filter);
+  if (!ts.isObjectLiteralExpression(node)) return [];
+  return node.properties
+    .filter((property) => property.name?.getText() === 'where')
+    .flatMap((property) => (ts.isPropertyAssignment(property) ? [property.initializer] : []));
 }
 
 export function createQueryWalker({ checker, sourceFile, visitProperty, visitUnresolved }) {
