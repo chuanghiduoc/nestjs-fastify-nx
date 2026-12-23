@@ -135,7 +135,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Integration tests (all)
-        run: pnpm nx run-many -t test --all --parallel=2 -- integration
+        run: pnpm nx run-many -t test --all --exclude=modules --parallel=2 -- integration
+
+      - name: Unit and integration tests of the contexts + coverage thresholds
+        run: pnpm nx test modules -- --coverage
+        env:
+          VITEST_LANE: all
 
       - name: E2E tests (all)
         run: pnpm nx run-many -t e2e --all --parallel=1

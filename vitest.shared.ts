@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export interface CoverageThresholds {
   lines?: number;
@@ -16,7 +16,16 @@ export interface VitestProjectOptions {
   coverageExclude?: string[];
   coverageThresholds?: CoverageThresholds;
   coverageThresholdGlobs?: readonly string[];
+  coverageThresholdLane?: 'all';
 }
+
+const TEST_INFRASTRUCTURE = [
+  '**/pnpm-lock.yaml',
+  '**/vitest.{shared,setup}.ts',
+  '**/libs/testing/src/**',
+  '**/prisma/**',
+  '**/docker/**',
+];
 
 function computeRelativePath(rootDir: string): string {
   const depth = rootDir.split(/[/\\]/).filter(Boolean).length;
@@ -33,6 +42,7 @@ export function createVitestConfig(options: VitestProjectOptions) {
     coverageExclude = [],
     coverageThresholds,
     coverageThresholdGlobs = [],
+    coverageThresholdLane,
   } = options;
 
   const defaultThresholds: CoverageThresholds = {
@@ -52,9 +62,9 @@ export function createVitestConfig(options: VitestProjectOptions) {
 
   const relativePath = computeRelativePath(rootDir);
   const runArguments = process.argv.slice(2);
+  const runsEveryLane = process.env['VITEST_LANE'] === 'all';
   const isIntegrationRun =
-    process.env['VITEST_LANE'] === 'all' ||
-    runArguments.some((argument) => argument.includes('integration'));
+    runsEveryLane || runArguments.some((argument) => argument.includes('integration'));
   const namesATestFile = runArguments.some((argument) =>
     /\.(spec|test|integration)\./.test(argument),
   );
@@ -74,6 +84,7 @@ export function createVitestConfig(options: VitestProjectOptions) {
       // only the latter would run Testcontainers suites in the plain `test` target.
       exclude: isIntegrationRun ? [] : ['**/*.integration.*'],
       reporters: ['default'],
+      forceRerunTriggers: [...configDefaults.forceRerunTriggers, ...TEST_INFRASTRUCTURE],
       ...(integrationTests && isIntegrationRun
         ? { globalSetup: [`${relativePath}libs/testing/src/lib/integration-global-setup.ts`] }
         : {}),
@@ -96,7 +107,7 @@ export function createVitestConfig(options: VitestProjectOptions) {
           'src/**/types/**',
           ...coverageExclude,
         ],
-        thresholds,
+        ...(coverageThresholdLane === undefined || runsEveryLane ? { thresholds } : {}),
       },
     },
   };
