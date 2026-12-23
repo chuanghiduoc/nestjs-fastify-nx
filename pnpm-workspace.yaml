@@ -18,10 +18,6 @@ blockExoticSubdeps: true
 strictPeerDependencies: true
 autoInstallPeers: true
 
-peerDependencyRules:
-  allowedVersions:
-    '@typescript-eslint/typescript-estree>@typescript/native': '7'
-
 # Docker builds run `pnpm install --offline`; verifyDepsBeforeRun would trigger a
 # network install on every `pnpm run`/`pnpm nx` and break the offline layer.
 verifyDepsBeforeRun: false
