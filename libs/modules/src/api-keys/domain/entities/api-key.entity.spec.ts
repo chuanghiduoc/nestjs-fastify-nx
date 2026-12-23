@@ -83,10 +83,10 @@ describe('ApiKey', () => {
   });
 
   it('rejects a name that is empty once trimmed', () => {
-    expect(() => issue({ name: '   ' })).toThrow(DomainException);
+    expect(() => issue({ name: '   ' })).toThrow(expect.objectContaining({ kind: 'validation' }));
   });
 
-  describe('isUsableAt', () => {
+  describe('at a given time', () => {
     const now = new Date('2026-08-01T12:00:00.000Z');
     const live = {
       id: '019dd1a5-9235-70db-8d57-54ef90800003',
@@ -108,8 +108,16 @@ describe('ApiKey', () => {
       ['a key one millisecond before its expiry', { expiresAt: new Date(+now + 1) }, true],
       ['a key at the moment of its expiry', { expiresAt: now }, false],
       ['a revoked key that never expires', { revokedAt: now }, false],
-    ])('answers for %s', (_case, overrides, usable) => {
+    ])('is usable or not for %s', (_case, overrides, usable) => {
       expect(ApiKey.reconstitute({ ...live, ...overrides }).isUsableAt(now)).toBe(usable);
+    });
+
+    it.each([
+      { lastUse: 'never', lastUsedAt: null, records: true },
+      { lastUse: 'one minute ago', lastUsedAt: new Date(+now - 60_000), records: true },
+      { lastUse: 'less than one minute ago', lastUsedAt: new Date(+now - 59_999), records: false },
+    ])('records the use when the last use was $lastUse: $records', ({ lastUsedAt, records }) => {
+      expect(ApiKey.reconstitute({ ...live, lastUsedAt }).recordsUseAt(now)).toBe(records);
     });
   });
 });
