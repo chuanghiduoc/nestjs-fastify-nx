@@ -1,4 +1,6 @@
 const context = process.env.MUTATION_CONTEXT;
+if (!context) throw new Error('Set MUTATION_CONTEXT to a folder of libs/modules/src');
+process.env.VITEST_LANE = 'all';
 
 export default {
   packageManager: 'pnpm',
@@ -18,6 +20,7 @@ export default {
   ],
   concurrency: 4,
   timeoutMS: 30_000,
+  thresholds: { high: 80, low: 75, break: 75 },
   reporters: ['clear-text', 'json'],
   jsonReporter: { fileName: `reports/mutation-${context}.json` },
 };
