@@ -14,6 +14,7 @@ export type {
   OrganizationActor,
   OrganizationPolicy,
   OrganizationPolicyFactory,
+  OrganizationReader,
   OrganizationRoleReference,
 } from './lib/auth-policies';
 export { grantsOfCustomRole, grantsOfSystemRole } from './lib/organization-access-control';
@@ -24,6 +25,7 @@ export { Public, IS_PUBLIC_KEY } from './lib/public.decorator';
 export { AnySignedInCaller, ANY_SIGNED_IN_CALLER_KEY } from './lib/any-signed-in-caller.decorator';
 export { CurrentUser } from './lib/current-user.decorator';
 export { requireOrganizationId } from './lib/require-organization';
+export { requireVerifiedEmail } from './lib/require-verified-email';
 export { sessionCookieName } from './lib/session-cookie';
 export { ApiKeyGuard } from './lib/api-key.guard';
 export { AllowApiKey, ALLOW_API_KEY_KEY } from './lib/allow-api-key.decorator';

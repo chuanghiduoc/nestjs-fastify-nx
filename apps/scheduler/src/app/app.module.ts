@@ -30,6 +30,7 @@ import { CleanupTask } from './tasks/cleanup.task';
 import { DlqMonitorTask } from './tasks/dlq-monitor.task';
 import { HeartbeatTask } from './tasks/heartbeat.task';
 import { InvitationCleanupTask } from './tasks/invitation-cleanup.task';
+import { OrganizationCleanupTask } from './tasks/organization-cleanup.task';
 import { NotificationCleanupTask } from './tasks/notification-cleanup.task';
 import { OutboxCleanupTask } from './tasks/outbox-cleanup.task';
 import { SchedulerLeadershipModule } from './leadership/scheduler-leadership.module';
@@ -74,6 +75,7 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     HeartbeatTask,
     NotificationCleanupTask,
     InvitationCleanupTask,
+    OrganizationCleanupTask,
     OutboxCleanupTask,
     {
       provide: LivenessProbeService,

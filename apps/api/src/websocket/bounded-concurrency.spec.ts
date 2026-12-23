@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { BoundedConcurrencyLimiter, jitterDelay } from './bounded-concurrency';
+import { describe, expect, it } from 'vitest';
+import { BoundedConcurrencyLimiter } from './bounded-concurrency';
 
 describe('BoundedConcurrencyLimiter', () => {
   it('never runs more than maxConcurrent tasks at once', async () => {
@@ -39,50 +39,5 @@ describe('BoundedConcurrencyLimiter', () => {
 
   it('rejects a non-positive concurrency limit', () => {
     expect(() => new BoundedConcurrencyLimiter(0)).toThrow();
-  });
-});
-
-describe('jitterDelay', () => {
-  it('resolves without scheduling a timer when maxMs is zero', async () => {
-    await expect(jitterDelay(0)).resolves.toBeUndefined();
-  });
-
-  it('resolves once the scheduled timeout elapses', async () => {
-    vi.useFakeTimers();
-    try {
-      const spy = vi.fn();
-      void jitterDelay(1000).then(spy);
-
-      await vi.advanceTimersByTimeAsync(1000);
-
-      expect(spy).toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('resolves immediately when the signal is already aborted', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await expect(jitterDelay(60_000, controller.signal)).resolves.toBeUndefined();
-  });
-
-  it('resolves early and clears the timer when aborted mid-wait', async () => {
-    vi.useFakeTimers();
-    try {
-      const controller = new AbortController();
-      const spy = vi.fn();
-      void jitterDelay(60_000, controller.signal).then(spy);
-
-      controller.abort();
-      await Promise.resolve();
-      expect(spy).toHaveBeenCalled();
-
-      // No pending timer survives the abort — advancing time triggers nothing further.
-      const pending = vi.getTimerCount();
-      expect(pending).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

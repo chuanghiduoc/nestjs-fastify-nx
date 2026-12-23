@@ -12,7 +12,8 @@
     "magic_bytes_mismatch": "Magic bytes do not match the declared Content-Type",
     "magic_bytes_unknown": "Object has no recognized binary signature",
     "in_progress": "Upload confirmation is still in progress. Retry shortly.",
-    "source_changed": "The uploaded object changed during confirmation. Request a new upload."
+    "source_changed": "The uploaded object changed during confirmation. Request a new upload.",
+    "organization_storage_full": "The organization has reached its storage limit ({max} bytes)"
   },
   "users": {
     "not_found": "User not found"
@@ -22,7 +23,8 @@
     "session_expired": "Session expired",
     "account_inactive": "Account is not active",
     "insufficient_permissions": "Insufficient permissions",
-    "organization_context_required": "No active organization selected for this session"
+    "organization_context_required": "No active organization selected for this session",
+    "email_not_verified": "Verify the email address of your account first"
   },
   "storage": {
     "upload_failed": "Storage upload failed",
@@ -56,7 +58,8 @@
     "member_role_not_defined": "A role in this membership is no longer defined in the organization",
     "owner_required": "Transfer ownership of every organization that still has other members before deleting this account",
     "invalid_team_name": "Team name must be between 1 and 100 characters",
-    "invitation_single_team_only": "An invitation accepts one team"
+    "invitation_single_team_only": "An invitation accepts one team",
+    "invitation_not_grantable": "The person who invited you can no longer give this role. Ask for a new invitation."
   },
   "api_keys": {
     "not_found": "API key not found",

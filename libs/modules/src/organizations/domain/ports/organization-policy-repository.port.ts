@@ -3,6 +3,17 @@ export interface MembershipKey {
   readonly userId: string;
 }
 
+export interface MembershipReference {
+  readonly userId: string;
+  readonly organizationId?: string;
+  readonly organizationSlug?: string;
+}
+
+export interface Membership {
+  readonly organizationId: string;
+  readonly role: string;
+}
+
 export interface RoleReference {
   readonly id?: string;
   readonly name?: string;
@@ -16,6 +27,8 @@ export interface InvitationLock {
 
 export interface OrganizationPolicyRepositoryPort {
   findMemberRole(member: MembershipKey): Promise<string | null>;
+  findActiveMemberRole(member: MembershipKey): Promise<string | null>;
+  findMembership(reference: MembershipReference): Promise<Membership | null>;
   findRolePermissions(organizationId: string, roles: readonly string[]): Promise<string[]>;
   countRoles(organizationId: string, roles: readonly string[]): Promise<number>;
   lockInvitation(invitation: InvitationLock): Promise<void>;

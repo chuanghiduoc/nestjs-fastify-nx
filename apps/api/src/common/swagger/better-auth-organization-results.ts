@@ -33,7 +33,6 @@ const MEMBER_WITH_USER = {
 };
 
 export const ORGANIZATION_RESULTS: readonly (readonly ['get' | 'post', string, Schema])[] = [
-  ['post', '/organization/cancel-invitation', componentOf('Invitation')],
   ['get', '/organization/list-invitations', listOf(componentOf('Invitation'))],
   ['post', '/organization/check-slug', objectOf({ status: FLAG })],
   ['post', '/organization/leave', componentOf('Member')],

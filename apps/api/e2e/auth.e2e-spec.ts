@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
+import { EMAIL_TEMPLATES } from '@nestjs-fastify-nx/shared';
 import { GRAPHQL_PATH } from '../src/common/http/global-prefix';
 import {
   createTestApp,
@@ -8,6 +9,7 @@ import {
   resetRateLimitBudget,
   type TestAppContext,
 } from './test-app';
+import { mailedToken } from './security/security-helpers';
 
 // Better Auth mounts its own routes under /api/auth/*. They live OUTSIDE the
 // /api/v1 prefix and are not wrapped by ResponseInterceptor — bodies are the
@@ -243,13 +245,7 @@ describe('Auth E2E (Better Auth)', () => {
         .send({ email })
         .expect(200);
 
-      const verification = await ctx.prisma.db.verification.findFirst({
-        where: { identifier: { startsWith: 'reset-password:' } },
-        orderBy: { createdAt: 'desc' },
-      });
-      expect(verification).not.toBeNull();
-      if (!verification) throw new Error('expected a reset verification row');
-      const token = verification.identifier.slice('reset-password:'.length);
+      const token = await mailedToken(ctx, email, EMAIL_TEMPLATES.PASSWORD_RESET);
 
       await request(ctx.app.getHttpServer())
         .post('/api/auth/reset-password')
@@ -385,7 +381,7 @@ describe('Auth E2E (Better Auth)', () => {
         .expect(200);
       return {
         cookie: cookieHeaderFromSetCookies(res.headers['set-cookie']),
-        token: res.body.token as string,
+        token: decodeURIComponent(res.headers['set-auth-token'] ?? ''),
       };
     }
 

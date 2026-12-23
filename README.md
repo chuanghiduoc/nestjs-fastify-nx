@@ -313,11 +313,9 @@ pnpm nx run-many -t test --parallel=3
 
 ## Release & Deployment
 
-```bash
-git tag v1.2.3 && git push origin v1.2.3
-```
-
-Triggers `release.yml`, which per app:
+Run the **Version and Tag** workflow. Then open and merge the release pull request that it prepares.
+`tag-release.yml` tags the merged commit and calls `release.yml`. A tag that you push by hand
+publishes nothing. For each app, `release.yml`:
 
 1. Builds the image into the runner's local daemon — nothing published yet.
 2. Gates on Trivy (HIGH/CRITICAL, fixable only). A failing scan publishes nothing, so a
@@ -332,8 +330,7 @@ deployment-specific (your environment owns its DB credentials and rollout mechan
 deliberately not wired into CI: pull the published tag, run the migration image against your
 database, then restart the services. See [docs/deployment.md](./docs/deployment.md).
 
-Verify a published tag locally. The image tag has no leading `v`. Use `@refs/tags/v1.2.3` in place of
-`@refs/heads/main` if a person pushed the Git tag, as in the command above:
+Verify a published tag locally. The image tag has no leading `v`:
 
 ```bash
 COSIGN_IDENTITY="https://github.com/chuanghiduoc/nestjs-fastify-nx/.github/workflows/release.yml@refs/heads/main" \

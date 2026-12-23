@@ -7,6 +7,7 @@ import {
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { StoredFileProps } from '../../domain/entities/stored-file.entity';
+import { readUploadLimits } from '../../application/upload-limits';
 import { PrismaStoredFileRepository } from './prisma-stored-file.repository';
 import { STORED_FILE_STATUS } from '../../domain/stored-file-status';
 
@@ -42,7 +43,7 @@ describe('PrismaStoredFileRepository lifecycle (integration)', () => {
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    repository = systemScoped(prisma, new PrismaStoredFileRepository(prisma));
+    repository = systemScoped(prisma, new PrismaStoredFileRepository(prisma, readUploadLimits()));
     cleaner = new DatabaseCleaner(prisma.db);
   }, 90_000);
 

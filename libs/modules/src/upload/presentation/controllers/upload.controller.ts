@@ -98,7 +98,7 @@ export class UploadController {
     },
   })
   @ApiCreatedResponse({ type: StoredFileDto })
-  @ApiCommonErrors({ payloadTooLarge: true })
+  @ApiCommonErrors({ payloadTooLarge: true, conflict: true })
   @ApiOperation({
     summary: 'Upload one file through the backend.',
     description:
@@ -130,7 +130,7 @@ export class UploadController {
   @ApiUnpaginatedListResponse(StoredFileDto, {
     description: 'Batch result. Not paginated.',
   })
-  @ApiCommonErrors({ payloadTooLarge: true })
+  @ApiCommonErrors({ payloadTooLarge: true, conflict: true })
   @ApiOperation({
     summary: 'Upload multiple files through the backend as one batch.',
     description:

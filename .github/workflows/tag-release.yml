@@ -8,9 +8,8 @@ name: Tag release
 # a tag created before the merge would point at a commit that never reaches `main`.
 #
 # `release.yml` is invoked through `workflow_call`, not by pushing a tag: a tag pushed with the
-# default GITHUB_TOKEN does not start another workflow (GitHub blocks that to avoid recursion), so
-# a `push: tags` trigger alone would leave the release silently unbuilt. Calling it directly keeps
-# the whole chain working without a long-lived PAT.
+# default GITHUB_TOKEN does not start another workflow (GitHub blocks that to avoid recursion).
+# `release.yml` has no other trigger, so an image comes only from a commit of `main` that passed CI.
 
 on:
   push:

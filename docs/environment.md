@@ -16,7 +16,7 @@ Copy `.env.example` to `.env` and fill in the values.
 | `DATABASE_CONNECTION_TIMEOUT_MS`  | `5000`                                                    | No          | Connection acquire timeout                                                                                                                                            |
 | `DATABASE_STATEMENT_TIMEOUT_MS`   | `30000`                                                   | No          | Per-statement timeout. The client stops 5 seconds later if the server does not answer                                                                                 |
 | `DATABASE_TX_MAX_WAIT_MS`         | `10000`                                                   | No          | Wait for a pool connection before a transaction starts                                                                                                                |
-| `DATABASE_TX_TIMEOUT_MS`          | `30000`                                                   | No          | Maximum duration of one interactive transaction                                                                                                                       |
+| `DATABASE_TX_TIMEOUT_MS`          | `30000`                                                   | No          | Maximum duration of one interactive transaction. Keep it below `idle_in_transaction_session_timeout` (40 s) in `provision-runtime-roles.sh`                           |
 | `DATABASE_APPLICATION_NAME`       | `nestjs-fastify-api`                                      | No          | Surfaced in `pg_stat_activity`. The worker and the scheduler default to `nestjs-fastify-worker` and `nestjs-fastify-scheduler`                                        |
 | `DB_PASSWORD_FILE`                | —                                                         | No          | Docker/Kubernetes secret file injected into password-less DB URLs                                                                                                     |
 | `DATABASE_SLOW_QUERY_MS`          | `200`                                                     | No          | Logs a `warn` (query template + duration, never params) above this threshold                                                                                          |
@@ -28,12 +28,14 @@ Copy `.env.example` to `.env` and fill in the values.
 | `POSTGRES_PORT`                   | `5432`                                                    | Docker only | Host port for Compose                                                                                                                                                 |
 | `API_DB_USER`                     | `api_user`                                                | Docker only | Role the api connects as. `NOBYPASSRLS` — the request path is RLS-enforced                                                                                            |
 | `API_DB_PASSWORD`                 | `api_dev_password`                                        | Docker only | Password for the above; `gen-env.sh` generates a real one                                                                                                             |
-| `WORKER_DB_USER`                  | `worker_user`                                             | Docker only | Role the worker connects as. `NOBYPASSRLS`, DML on `stored_files` only                                                                                                |
+| `WORKER_DB_USER`                  | `worker_user`                                             | Docker only | Role the worker connects as. `NOBYPASSRLS`, `SELECT` and `UPDATE` on `stored_files` only                                                                              |
 | `WORKER_DB_PASSWORD`              | `worker_dev_password`                                     | Docker only | Password for the above; `gen-env.sh` generates a real one                                                                                                             |
-| `SCHEDULER_DB_USER`               | `scheduler_user`                                          | Docker only | Role the scheduler connects as. `BYPASSRLS`, `MAINTAIN` plus DML on the tables its jobs touch                                                                         |
+| `SCHEDULER_DB_USER`               | `scheduler_user`                                          | Docker only | Role the scheduler connects as. A policy lets it reach every organization; `MAINTAIN` plus DML on the tables its jobs touch                                           |
 | `SCHEDULER_DB_PASSWORD`           | `scheduler_dev_password`                                  | Docker only | Password for the above; `gen-env.sh` generates a real one                                                                                                             |
 | `POSTGRES_ADMIN_USER`             | _(unset)_                                                 | Prod only   | Schema owner used by `db-grants` and the migration one-shot. Dev reuses `POSTGRES_USER`                                                                               |
 | `POSTGRES_ADMIN_PASSWORD`         | _(unset)_                                                 | Prod only   | Password for the above                                                                                                                                                |
+| `POSTGRES_ADMIN_HOST`             | `postgres`                                                | No          | Server that `db-grants` connects to. Set it for a managed PostgreSQL                                                                                                  |
+| `POSTGRES_ADMIN_PORT`             | `5432`                                                    | No          | Port of that server                                                                                                                                                   |
 
 ## Redis
 
@@ -199,7 +201,7 @@ Optional. Each provider activates only when **both** its `*_CLIENT_ID` and `*_CL
 | `TRUST_PROXY_CIDRS`   | _(empty)_               | No       | Comma-separated IPs/CIDRs/presets whose `X-Forwarded-For` is trusted; empty trusts no proxy. List only addresses a client cannot connect from         |
 | `TZ`                  | `UTC`                   | No       | IANA timezone resolved by Node (requires `tzdata` in the image). Postgres is pinned to UTC in compose regardless — the schema stores naive timestamps |
 | `THROTTLER_ENABLED`   | `true`                  | No       | Toggle the global rate limiter                                                                                                                        |
-| `THROTTLER_LIMIT`     | `100`                   | No       | Requests per window                                                                                                                                   |
+| `THROTTLER_LIMIT`     | `100`                   | No       | Requests per window. WebSocket handshakes have a separate counter with this limit, or `WS_CONNECTION_LIMIT_PER_IP` if it is larger                    |
 | `THROTTLER_TTL`       | `60`                    | No       | Window length in seconds                                                                                                                              |
 | `THROTTLER_FAIL_OPEN` | `true`                  | No       | Permit general API traffic during throttler Redis outages                                                                                             |
 
@@ -212,24 +214,25 @@ keyed by IP + email. `change-password`, `change-email`, `verify-password` and
 `revoke-session`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
 because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
 
-| Variable                                  | Default      | Required | Description                                                                                                       |
-| ----------------------------------------- | ------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `AUTH_RATE_LIMIT_MAX`                     | `5`          | No       | STRICT: max requests per window, per route, for one normalized email account; successful sign-in resets the count |
-| `AUTH_IP_RATE_LIMIT_MAX`                  | `50`         | No       | STRICT: max requests per window, per credential route, for one client network (IPv4 address or IPv6 /64)          |
-| `AUTH_RATE_LIMIT_WINDOW_MS`               | `900000`     | No       | STRICT window in milliseconds (15 min default)                                                                    |
-| `AUTH_SESSION_RATE_LIMIT_MAX`             | `60`         | No       | LOOSE: max requests per window on other `/api/auth/*` paths (per client network)                                  |
-| `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`       | `60000`      | No       | LOOSE window in milliseconds (60 sec default)                                                                     |
-| `AUTH_RATE_LIMIT_FAIL_OPEN`               | `false`      | No       | Allow credential requests when account-limit Redis is unavailable; default fails closed                           |
-| `HTTP_BODY_LIMIT_BYTES`                   | `1048576`    | No       | Max raw JSON request body size (1 MB default)                                                                     |
-| `UPLOAD_MAX_FILE_BYTES`                   | `10485760`   | No       | Max multipart file size (10 MB default); pinned in S3 presigned-POST policy                                       |
-| `UPLOAD_MAX_FILES`                        | `10`         | No       | Max files in one multipart request                                                                                |
-| `UPLOAD_MAX_TOTAL_BYTES`                  | `1073741824` | No       | Max size of all files in one multipart request (1 GiB)                                                            |
-| `UPLOAD_MAX_CONCURRENT_REQUESTS`          | `4`          | No       | Multipart requests that one api process handles at the same time                                                  |
-| `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER` | `2`          | No       | The same limit for one user                                                                                       |
-| `UPLOAD_REQUEST_TIMEOUT_MS`               | `900000`     | No       | Maximum duration of one multipart request (15 min)                                                                |
-| `UPLOAD_SPOOL_DIR`                        | _(unset)_    | No       | Absolute directory multipart uploads are spooled to; unset uses the OS temp directory (see below)                 |
-| `UPLOAD_STALL_WINDOW_MS`                  | `30000`      | No       | Aborts a multipart upload that sends less than 64 KiB in one window (1000 to 900000)                              |
-| `HTTP_MAX_EVENT_LOOP_DELAY_MS`            | `1000`       | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503                                      |
+| Variable                                  | Default       | Required | Description                                                                                                       |
+| ----------------------------------------- | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `AUTH_RATE_LIMIT_MAX`                     | `5`           | No       | STRICT: max requests per window, per route, for one normalized email account; successful sign-in resets the count |
+| `AUTH_IP_RATE_LIMIT_MAX`                  | `50`          | No       | STRICT: max requests per window, per credential route, for one client network (IPv4 address or IPv6 /64)          |
+| `AUTH_RATE_LIMIT_WINDOW_MS`               | `900000`      | No       | STRICT window in milliseconds (15 min default)                                                                    |
+| `AUTH_SESSION_RATE_LIMIT_MAX`             | `60`          | No       | LOOSE: max requests per window on other `/api/auth/*` paths (per client network)                                  |
+| `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`       | `60000`       | No       | LOOSE window in milliseconds (60 sec default)                                                                     |
+| `AUTH_RATE_LIMIT_FAIL_OPEN`               | `false`       | No       | Allow credential requests when account-limit Redis is unavailable; default fails closed                           |
+| `HTTP_BODY_LIMIT_BYTES`                   | `1048576`     | No       | Max raw JSON request body size (1 MB default)                                                                     |
+| `UPLOAD_MAX_FILE_BYTES`                   | `10485760`    | No       | Max multipart file size (10 MB default); pinned in S3 presigned-POST policy                                       |
+| `UPLOAD_MAX_FILES`                        | `10`          | No       | Max files in one multipart request                                                                                |
+| `UPLOAD_MAX_TOTAL_BYTES`                  | `1073741824`  | No       | Max size of all files in one multipart request (1 GiB)                                                            |
+| `UPLOAD_MAX_ORGANIZATION_BYTES`           | `10737418240` | No       | Max size of all files of one organization (10 GiB). A deleted file counts until the purge removes it              |
+| `UPLOAD_MAX_CONCURRENT_REQUESTS`          | `4`           | No       | Multipart requests that one api process handles at the same time                                                  |
+| `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER` | `2`           | No       | The same limit for one user                                                                                       |
+| `UPLOAD_REQUEST_TIMEOUT_MS`               | `900000`      | No       | Maximum duration of one multipart request (15 min)                                                                |
+| `UPLOAD_SPOOL_DIR`                        | _(unset)_     | No       | Absolute directory multipart uploads are spooled to; unset uses the OS temp directory (see below)                 |
+| `UPLOAD_STALL_WINDOW_MS`                  | `30000`       | No       | Aborts a multipart upload that sends less than 64 KiB in one window (1000 to 900000)                              |
+| `HTTP_MAX_EVENT_LOOP_DELAY_MS`            | `1000`        | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503                                      |
 
 A JSON or form body can hold at most 1,000 fields, nested fields and list items included. A larger body
 gets a `413` before validation starts.
@@ -325,7 +328,7 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 | Variable                       | Default  | Required | Description                                                                                                                                                                                  |
 | ------------------------------ | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EVENT_PUBLISHER_DRIVER`       | `outbox` | No       | `outbox` (Postgres outbox + scheduler relay) or `inprocess` (EventEmitter2). With `outbox`, the scheduler must run or no listener receives an event                                          |
-| `OUTBOX_TX_TIMEOUT_MS`         | `30000`  | No       | Outbox interactive tx timeout (30 sec); increase if events hang in publish                                                                                                                   |
+| `OUTBOX_TX_TIMEOUT_MS`         | `30000`  | No       | Outbox interactive tx timeout (30 sec). Keep it below the 40 s limit that `provision-runtime-roles.sh` sets                                                                                  |
 | `OUTBOX_POLL_INTERVAL_MS`      | `1000`   | No       | Relay polling cadence                                                                                                                                                                        |
 | `OUTBOX_BATCH_SIZE`            | `50`     | No       | Max events claimed per batch. A full batch makes the relay claim the next batch in the same poll                                                                                             |
 | `OUTBOX_MAX_BATCHES_PER_TICK`  | `20`     | No       | Max batches claimed in one poll. Bounds one drain so shutdown and leadership checks run. The next poll continues the backlog                                                                 |

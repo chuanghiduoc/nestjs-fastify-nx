@@ -36,4 +36,15 @@ export class PrismaOrganizationRepository implements OrganizationRepositoryPort 
       pendingInvitationCount: row._count.invitations,
     };
   }
+
+  deleteMemberless(minAgeDays: number, limit: number): Promise<number> {
+    return this.prisma.writeTarget().$executeRaw`
+      DELETE FROM "organizations"
+       WHERE id IN (
+         SELECT o.id FROM "organizations" o
+          WHERE o."createdAt" < NOW() - (${String(minAgeDays)} || ' days')::interval
+            AND NOT EXISTS (SELECT 1 FROM "members" m WHERE m."organizationId" = o.id)
+          LIMIT ${limit}
+       )`;
+  }
 }

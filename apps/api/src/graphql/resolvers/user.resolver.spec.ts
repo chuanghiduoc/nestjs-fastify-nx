@@ -7,6 +7,7 @@ import type { AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
 const mockSession: AuthenticatedSession = {
   userId: 'u1',
   email: 'test@example.com',
+  emailVerified: true,
   name: 'Test User',
   role: 'USER',
   status: 'ACTIVE',

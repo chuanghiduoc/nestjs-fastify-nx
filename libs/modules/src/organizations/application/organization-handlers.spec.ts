@@ -39,6 +39,7 @@ import { CancelInvitationHandler } from './commands/cancel-invitation';
 import { CancelInvitationCommand } from './commands/cancel-invitation';
 import { GetCurrentOrganizationHandler } from './queries/get-current-organization';
 import { GetCurrentOrganizationQuery } from './queries/get-current-organization';
+import { PurgeMemberlessOrganizationsHandler } from './commands/purge-memberless-organizations';
 
 const ORG_ID = '019dd1a5-9235-70db-8d57-54ef90700001';
 const OTHER_ORG_ID = '019dd1a5-9235-70db-8d57-54ef90700002';
@@ -488,6 +489,27 @@ describe('invitation handlers', () => {
     );
     expect(page2.data.map((invitation) => invitation.email)).toEqual(['a@test.com']);
     expect(page2.hasMore).toBe(false);
+  });
+});
+
+describe('PurgeMemberlessOrganizationsHandler', () => {
+  it('deletes the organizations without members that are older than one day', async () => {
+    const organizations = new InMemoryOrganizationRepository();
+    const seed = (memberCount: number, ageDays: number) => {
+      const id = generateId();
+      const createdAt = new Date(Date.now() - ageDays * ONE_DAY_MS);
+      const counts = { memberCount, teamCount: 0, pendingInvitationCount: 0 };
+      organizations.seed({ id, name: 'Acme', slug: id, logo: null, createdAt, ...counts });
+      return id;
+    };
+    const abandoned = seed(0, 2);
+    const kept = [seed(0, 0.5), seed(1, 2)];
+
+    await expect(new PurgeMemberlessOrganizationsHandler(organizations).execute()).resolves.toBe(1);
+
+    await expect(organizations.findSummary(abandoned)).resolves.toBeNull();
+    const remaining = await Promise.all(kept.map((id) => organizations.findSummary(id)));
+    expect(remaining.map((summary) => summary?.id)).toEqual(kept);
   });
 });
 

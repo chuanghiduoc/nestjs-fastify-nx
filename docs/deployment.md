@@ -24,7 +24,7 @@ CORS_ORIGINS=https://your-frontend.com
 
 ## Building Images
 
-Images are built automatically by the [release workflow](../.github/workflows/release.yml) on `v*.*.*` tags.
+The [release workflow](../.github/workflows/release.yml) builds the images when a release pull request merges. A tag that you push by hand publishes nothing.
 
 To build manually:
 
@@ -349,6 +349,13 @@ and the `${VAR:+...}` form. Use the stack name as the value of `-p`, because it 
 the network and the volumes. The output of `config` contains every secret, so do not save it. The
 header of `compose.swarm.yml` describes the cluster setup and the node labels.
 
+The script also writes `tmpfs` as a mount, because `docker stack deploy` ignores the short key and
+gives no warning. Without the mount, the worker and the scheduler cannot write their liveness files.
+
+Swarm ignores `security_opt`. On each node, set `"no-new-privileges": true` in
+`/etc/docker/daemon.json` and restart Docker. Without this setting, the containers run without that
+protection.
+
 > **Swarm note**: `compose.swarm.yml` publishes the api through the routing mesh
 > (`ports: !override` with `mode: ingress`) and strips the data-tier ports the
 > same way, so the swarm path is unaffected by `API_BIND_HOST`.
@@ -447,9 +454,8 @@ hand-edit `CHANGELOG.md` or bump `package.json` manually.
    squashed commit that actually landed (a tag made before the squash would point at a commit
    `main` never sees), then calls the release workflow at that exact commit. A retry accepts an
    existing tag only if it still resolves to the same commit. A failed lookup is not treated as
-   an absent tag. The call is a `workflow_call` rather than a tag push because a tag
-   pushed with the default `GITHUB_TOKEN` does not start another workflow, which would leave the
-   release silently unbuilt.
+   an absent tag. The call is a `workflow_call`, and the release workflow has no other
+   trigger. Thus an image comes only from a commit of `main` that passed CI.
 
 4. The [release workflow](../.github/workflows/release.yml) then does, per app:
    - Builds the image into the runner's local daemon — nothing is published yet.
@@ -478,7 +484,8 @@ to verify a signed tag locally with `cosign verify`.
 
 - **First release in a fork** — Nx resolves the current version from the last `v*` tag. If your
   fork has no `v*` tag, seed one once: `git tag v0.1.0 && git push origin v0.1.0`. Use the version
-  that you want as your baseline. Every later release comes from the commits.
+  that you want as your baseline. The tag publishes no image. Every later release comes from the
+  commits.
 - **No release PAT is needed.** The release path goes through a pull request, so the default
   `GITHUB_TOKEN` is sufficient: `version.yml` needs `contents: write` to push the release
   branch, and `tag-release.yml` needs `contents: write` to tag and publish the GitHub Release.
@@ -681,10 +688,18 @@ when set — no code changes required.
 
 ### Managed Postgres providers
 
-Providers like AWS RDS, Cloud SQL, AlloyDB, Supabase, and Neon typically pre-enable
-`pg_stat_statements`. The `CREATE EXTENSION` for it lives in `prisma/migrations/20260501000000_init/migration.sql`, which
-runs `CREATE EXTENSION IF NOT EXISTS` and handles registration automatically — no extra
-ops step is required.
+The administrator of a managed server is usually not a superuser. The migration and
+`provision-runtime-roles.sh` need only an account that owns the database and has `CREATEROLE`.
+
+1. Set `POSTGRES_ADMIN_HOST` and `POSTGRES_ADMIN_PORT` to the address of the server. `db-grants` uses
+   them. Their defaults are `postgres` and `5432`, the container of the stack.
+2. Run the migration, then `db-grants`. Run both again after each release that changes the schema.
+   A new table with row-level security shows no rows to the scheduler until `db-grants` runs.
+3. If the migration shows the notice `pg_stat_statements is not registered`, ask the administrator of
+   the server to run `CREATE EXTENSION pg_stat_statements`. The application does not need it.
+
+`libs/infra/src/database/lib/managed-postgres.integration.spec.ts` runs the migration and the script
+with such an account on PostgreSQL 19. The providers themselves are not part of that test.
 
 For self-hosted Postgres, see [`examples/postgres-with-stats/`](../examples/postgres-with-stats/)
 for the opt-in compose overlay that enables `shared_preload_libraries` + slow query log.

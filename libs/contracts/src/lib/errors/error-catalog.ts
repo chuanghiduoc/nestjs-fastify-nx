@@ -182,6 +182,15 @@ const DOCS: readonly ErrorTypeDoc[] = [
       'Select an organization for the session (POST /api/auth/organization/set-active) and retry.',
   },
   {
+    code: ERROR_CODES.EMAIL_NOT_VERIFIED,
+    status: 403,
+    title: 'Email address not verified',
+    meaning:
+      'The email address of the account is not verified. Such an account cannot send an invitation, issue an API key or change its address.',
+    resolution:
+      'Open the link in the verification email. To get a new email, use POST /api/auth/send-verification-email.',
+  },
+  {
     code: ERROR_CODES.INVALID_AUDIT_LOG_ID,
     status: 400,
     title: 'Invalid audit log id',
@@ -238,6 +247,15 @@ const DOCS: readonly ErrorTypeDoc[] = [
     meaning:
       'The staged object was replaced after its confirmation began, so it no longer matches the reserved version.',
     resolution: 'Do not retry this key. Request a new presigned upload and send the file again.',
+  },
+  {
+    code: ERROR_CODES.ORGANIZATION_STORAGE_FULL,
+    status: 409,
+    title: 'Organization storage full',
+    meaning:
+      'The files of the organization would exceed UPLOAD_MAX_ORGANIZATION_BYTES. A deleted file counts until the scheduled purge removes its object.',
+    resolution:
+      'Delete files that you no longer use and wait for the purge, or ask for more storage.',
   },
   {
     code: ERROR_CODES.STORAGE_UPLOAD_FAILED,
@@ -378,6 +396,14 @@ const DOCS: readonly ErrorTypeDoc[] = [
     meaning: 'An invitation can add the new member to one team only.',
     resolution:
       'Send one team. Add the member to the other teams after the invitation is accepted.',
+  },
+  {
+    code: ERROR_CODES.INVITATION_NOT_GRANTABLE,
+    status: 403,
+    title: 'Invitation no longer valid',
+    meaning:
+      'The person who sent the invitation left the organization, is not active, or no longer holds the permissions of the role in the invitation.',
+    resolution: 'Ask a member who can give the role to send a new invitation.',
   },
   {
     code: ERROR_CODES.API_KEY_NOT_FOUND,

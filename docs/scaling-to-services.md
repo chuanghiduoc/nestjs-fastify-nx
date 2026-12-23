@@ -51,7 +51,7 @@ The scheduler has no grant. It keeps the cron schedule and dispatches to the own
 | ----------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `users`                                   | `modules/users`         | `PurgeInactiveUsersCommand`                                                                                                      |
 | `sessions`                                | `modules/sessions`      | `PurgeExpiredSessionsCommand`                                                                                                    |
-| `invitations`                             | `modules/organizations` | `PurgeExpiredInvitationsCommand`                                                                                                 |
+| `invitations`, `organizations`            | `modules/organizations` | `PurgeExpiredInvitationsCommand`, `PurgeMemberlessOrganizationsCommand`                                                          |
 | `notifications`                           | `modules/notifications` | `PurgeReadNotificationsCommand`                                                                                                  |
 | `audit_logs` partitions                   | `modules/audit-log`     | `EnsureAuditLogPartitionsCommand`, `PurgeAuditLogPartitionsCommand`                                                              |
 | `stored_files` and the objects in storage | `modules/upload`        | `ReclaimStaleUploadsCommand`, `ReclaimOrphanedUploadsCommand`, `PurgeDeletedUploadsCommand`, `RecoverUploadVerificationsCommand` |

@@ -27,6 +27,11 @@ const CONVENTIONS = [
   },
   {
     selector:
+      'ClassDeclaration:has(> Decorator[expression.callee.name="Public"]) > ClassBody > MethodDefinition:has(> Decorator[expression.callee.name=/^(Roles|RequirePermission|AnySignedInCaller)$/])',
+    message: '@Public() on the class turns this check off. Put @Public() on each public route.',
+  },
+  {
+    selector:
       'NewExpression[callee.name="ParseUUIDPipe"]:not(:has(Property[key.name="version"] > Literal[value="7"]))',
     message: "Ids are UUID v7. Use new ParseUUIDPipe({ version: '7' }).",
   },
@@ -107,7 +112,7 @@ const CONVENTIONS = [
   },
   {
     selector:
-      ':matches(Decorator > CallExpression[callee.name=/^(InjectQueue|Processor|OnEvent)$/] > Literal, Property[key.name="eventType"] > Literal)',
+      ':matches(Decorator > CallExpression[callee.name=/^(InjectQueue|Processor|OnEvent)$/] > Literal, Property[key.name="eventType"] > Literal[value=type(string)])',
     message: 'Use the name from QUEUE_NAMES or DOMAIN_EVENTS. Nothing checks a name in a string.',
   },
   {

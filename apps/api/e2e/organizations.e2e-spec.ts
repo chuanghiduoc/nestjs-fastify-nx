@@ -180,6 +180,10 @@ describe('Organizations E2E', () => {
   });
 
   describe('invitation flow', () => {
+    beforeEach(async () => {
+      await ctx.prisma.db.user.updateMany({ data: { emailVerified: true } });
+    });
+
     it('creates a pending invitation scoped to the inviting organization', async () => {
       const inviteeEmail = `invitee-${Date.now()}@example.com`;
 

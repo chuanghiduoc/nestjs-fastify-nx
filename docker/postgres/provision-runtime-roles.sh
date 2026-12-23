@@ -13,7 +13,8 @@ set -eu
 
 export PGPASSWORD="$POSTGRES_ADMIN_PASSWORD"
 run_psql() {
-  psql --host=postgres --username="$POSTGRES_ADMIN_USER" --dbname="$POSTGRES_DB" \
+  psql --host="${POSTGRES_ADMIN_HOST:-postgres}" --port="${POSTGRES_ADMIN_PORT:-5432}" \
+    --username="$POSTGRES_ADMIN_USER" --dbname="$POSTGRES_DB" \
     --set=ON_ERROR_STOP=1 --single-transaction \
     --set=admin_user="$POSTGRES_ADMIN_USER" \
     --set=db_name="$POSTGRES_DB" \
@@ -32,10 +33,15 @@ SELECT format('CREATE ROLE %I LOGIN', :'scheduler_user')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'scheduler_user') \gexec
 
 -- api_user and worker_user must NOT hold BYPASSRLS: each request and each job carries its organization.
--- scheduler_user is the cross-tenant system path (retention sweeps, outbox relay), so it bypasses.
-ALTER ROLE :"api_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_password';
-ALTER ROLE :"worker_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'worker_password';
-ALTER ROLE :"scheduler_user" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS PASSWORD :'scheduler_password';
+-- scheduler_user is the cross-tenant system path (retention sweeps, outbox relay): the system_access
+-- policy at the end of this script lets it reach every organization. PostgreSQL lets only a superuser
+-- name SUPERUSER, REPLICATION or BYPASSRLS, so the script names one only to take it away.
+ALTER ROLE :"api_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
+ALTER ROLE :"worker_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'worker_password';
+ALTER ROLE :"scheduler_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'scheduler_password';
+SELECT format('ALTER ROLE %I WITH NOSUPERUSER NOREPLICATION NOBYPASSRLS', rolname) FROM pg_roles
+WHERE rolname IN (:'api_user', :'worker_user', :'scheduler_user')
+  AND (rolsuper OR rolreplication OR rolbypassrls) \gexec
 
 -- The Prisma pg adapter sends and reads UTC wall-clock time without an offset, so PostgreSQL
 -- interprets it in the session timezone. Pin every role that writes them, and the database
@@ -46,6 +52,13 @@ ALTER ROLE :"admin_user" SET timezone TO 'UTC';
 ALTER ROLE :"api_user" SET timezone TO 'UTC';
 ALTER ROLE :"worker_user" SET timezone TO 'UTC';
 ALTER ROLE :"scheduler_user" SET timezone TO 'UTC';
+
+ALTER ROLE :"api_user" SET idle_in_transaction_session_timeout TO '40s';
+ALTER ROLE :"worker_user" SET idle_in_transaction_session_timeout TO '40s';
+ALTER ROLE :"scheduler_user" SET idle_in_transaction_session_timeout TO '40s';
+ALTER DATABASE :"db_name" SET tcp_keepalives_idle TO 30;
+ALTER DATABASE :"db_name" SET tcp_keepalives_interval TO 10;
+ALTER DATABASE :"db_name" SET tcp_keepalives_count TO 3;
 
 REVOKE ALL ON DATABASE :"db_name" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db_name" TO :"api_user", :"worker_user", :"scheduler_user";
@@ -60,7 +73,7 @@ REVOKE UPDATE, DELETE ON TABLE "outbox_events" FROM :"api_user";
 REVOKE UPDATE, DELETE ON TABLE "audit_logs" FROM :"api_user";
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"worker_user";
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "stored_files" TO :"worker_user";
+GRANT SELECT, UPDATE ON TABLE "stored_files" TO :"worker_user";
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"scheduler_user";
 -- PostgreSQL treats sequences as a separate object class: the REVOKE above does not touch them, so
@@ -68,9 +81,12 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"scheduler_user";
 -- grant it handed these two roles. Neither writes a table that owns one.
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"worker_user", :"scheduler_user";
 GRANT MAINTAIN ON ALL TABLES IN SCHEMA public TO :"scheduler_user";
-GRANT SELECT, DELETE ON TABLE "users", "sessions", "verifications" TO :"scheduler_user";
+GRANT DELETE ON TABLE "users", "sessions", "verifications" TO :"scheduler_user";
+GRANT SELECT ("id", "status", "statusChangedAt") ON TABLE "users" TO :"scheduler_user";
+GRANT SELECT ("id", "expiresAt") ON TABLE "sessions", "verifications" TO :"scheduler_user";
+GRANT SELECT ("organizationId") ON TABLE "members" TO :"scheduler_user";
 GRANT SELECT, UPDATE, DELETE ON TABLE "stored_files" TO :"scheduler_user";
-GRANT SELECT ON TABLE "organizations" TO :"scheduler_user";
+GRANT SELECT, DELETE ON TABLE "organizations" TO :"scheduler_user";
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "outbox_events" TO :"scheduler_user";
 GRANT SELECT, INSERT ON TABLE "audit_logs" TO :"scheduler_user";
 GRANT SELECT, INSERT, DELETE ON TABLE "notifications" TO :"scheduler_user";
@@ -89,7 +105,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
 -- by an earlier revision of this script still carries the blanket DML entry. Re-running the tightened
 -- GRANT alone would leave it in place and this whole restriction would silently not apply.
 ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
-  REVOKE INSERT, UPDATE, DELETE ON TABLES FROM :"scheduler_user";
+  REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM :"scheduler_user";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
   REVOKE USAGE, SELECT ON SEQUENCES FROM :"scheduler_user";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
@@ -101,7 +117,18 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
 -- lets the weekly VACUUM ANALYZE also cover the monthly audit_logs partitions created afterwards by
 -- ensure_audit_log_partition (owned by the admin role); without it VACUUM skips them with a warning.
 ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
-  GRANT SELECT, MAINTAIN ON TABLES TO :"scheduler_user";
+  GRANT MAINTAIN ON TABLES TO :"scheduler_user";
+
+SELECT format('DROP POLICY system_access ON %I.%I', schemaname, tablename) FROM pg_policies
+WHERE schemaname = 'public' AND policyname = 'system_access'
+  AND roles <> ARRAY[:'scheduler_user']::name[] \gexec
+SELECT format('CREATE POLICY system_access ON %s TO %I USING (true) WITH CHECK (true)',
+  tenant_table.oid::regclass, :'scheduler_user')
+FROM pg_class AS tenant_table
+WHERE relrowsecurity AND NOT relispartition AND relnamespace = 'public'::regnamespace
+  AND NOT EXISTS (
+    SELECT FROM pg_policy WHERE polrelid = tenant_table.oid AND polname = 'system_access'
+  ) \gexec
 SQL
 do
   if [ "$attempt" -ge 20 ]; then

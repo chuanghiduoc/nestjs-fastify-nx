@@ -25,7 +25,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "  COSIGN_VERSION    Override Cosign version (default: v3.1.5, pinned by digest)"
   echo "  IMAGE_NAMESPACE   Required — e.g. your-org/your-repo"
   echo "  IMAGE_TAG         Tag to sign/verify, without a leading v, e.g. 1.2.3 (default: latest)"
-  echo "  COSIGN_IDENTITY   Required for verify — release.yml URL + @refs/heads/main, or @refs/tags/v1.2.3 for a tag pushed by hand"
+  echo "  COSIGN_IDENTITY   Required for verify — release.yml URL + @refs/heads/main"
   echo "  SBOM_DIR          Required for attest-sbom — dir with .sbom.json files"
   exit 0
 fi

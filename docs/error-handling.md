@@ -152,10 +152,10 @@ if a code exists without a doc entry or the other way round.
 
 | Area             | Codes                                                                                                                                                                                                                        |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Users            | `user_not_found`, `organization_context_required`                                                                                                                                                                            |
+| Users            | `user_not_found`, `organization_context_required`, `email_not_verified`                                                                                                                                                      |
 | Organizations    | `organization_not_found`, `organization_role_not_found`, `organization_role_already_exists`, `organization_role_limit_reached`, `organization_role_in_use`, `organization_role_exceeds_grant`, `organization_owner_required` |
 | Teams            | `team_not_found`, `team_name_taken`                                                                                                                                                                                          |
-| Invitations      | `invitation_not_found`, `invitation_not_pending`, `invitation_single_team_only`                                                                                                                                              |
+| Invitations      | `invitation_not_found`, `invitation_not_pending`, `invitation_single_team_only`, `invitation_not_grantable`                                                                                                                  |
 | API keys         | `api_key_not_found`, `api_key_invalid_credential`, `api_key_scope_exceeds_grant`, `api_key_scope_not_available`                                                                                                              |
 | Notifications    | `notification_not_found`                                                                                                                                                                                                     |
 | Feature flags    | `feature_flag_not_found`, `feature_flag_key_taken`, `feature_flag_limit_reached`                                                                                                                                             |
@@ -163,7 +163,7 @@ if a code exists without a doc entry or the other way round.
 | Sessions         | `session_not_found`                                                                                                                                                                                                          |
 | Audit log        | `invalid_audit_log_id`                                                                                                                                                                                                       |
 | Pagination       | `invalid_cursor`                                                                                                                                                                                                             |
-| Upload / storage | `upload_*`, `storage_*`                                                                                                                                                                                                      |
+| Upload / storage | `upload_*`, `organization_storage_full`, `storage_*`                                                                                                                                                                         |
 | Idempotency      | `idempotency_key_invalid`, `idempotency_key_conflict`, `idempotency_key_mismatch`, `idempotency_key_consumed`                                                                                                                |
 
 These codes carry a decision worth knowing:
@@ -178,6 +178,11 @@ These codes carry a decision worth knowing:
   hold 100 custom roles and 500 feature flags, because one request reads all of them. The limits are
   `MAX_ROLES_PER_ORGANIZATION` and `MAX_FLAGS_PER_ORGANIZATION` in the entity files. The Better Auth
   route `create-role` applies the same role limit.
+- **`organization_storage_full` (409)** — the files of an organization cannot exceed
+  `UPLOAD_MAX_ORGANIZATION_BYTES`. The transaction that reserves a file checks the total under a lock.
+  A deleted file counts until the purge removes its object. If it did not, a loop of uploads and
+  deletes could fill the disk. A staged object that nobody confirmed does not count: the lifecycle
+  rule of the bucket deletes it.
 - **`organization_role_in_use` (409)** — deleting a role that members still hold would strip their
   permissions with no audit trail, so it is refused until they are reassigned.
 

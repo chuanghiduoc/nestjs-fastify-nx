@@ -24,6 +24,7 @@ import { isSessionTokenCookie } from './session-cookie';
 interface SessionUser {
   readonly id: string;
   readonly email: string;
+  readonly emailVerified: boolean;
   readonly name: string;
   readonly role: string;
   readonly status: string;
@@ -64,6 +65,7 @@ export class BetterAuthGuard implements CanActivate {
     const caller: AuthenticatedSession = {
       userId: user.id,
       email: user.email,
+      emailVerified: user.emailVerified,
       name: user.name ?? '',
       role: user.role,
       status: user.status,

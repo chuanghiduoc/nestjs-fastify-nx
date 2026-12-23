@@ -10,6 +10,7 @@ const LIMITS: UploadLimits = {
   bucket: 'uploads',
   malwareScanEnabled: true,
   maxFileBytes: 10 * 1024 * 1024,
+  maxOrganizationBytes: 1024 ** 3,
   presignExpiresSeconds: 300,
   magicByteCount: 16,
 };

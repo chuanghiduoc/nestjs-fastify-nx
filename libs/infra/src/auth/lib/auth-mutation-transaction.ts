@@ -27,6 +27,7 @@ const ORGANIZATION_MUTATIONS = [
   '/organization/leave',
   '/organization/remove-member',
   '/organization/remove-team',
+  '/organization/update-member-role',
   '/organization/update-role',
 ] as const;
 

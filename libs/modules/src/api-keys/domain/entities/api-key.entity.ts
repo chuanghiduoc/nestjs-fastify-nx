@@ -4,6 +4,8 @@ import { ALL_PERMISSIONS, generateId, type Permission } from '@nestjs-fastify-nx
 import { API_KEY_SCOPES } from '../api-key-scopes';
 import { generateApiKey, type GeneratedApiKey } from '../api-key-secret';
 
+export const LAST_USE_RESOLUTION_MS = 60_000;
+
 export interface ApiKeyProps {
   id: string;
   organizationId: string;
@@ -148,6 +150,11 @@ export class ApiKey {
     const { expiresAt, revokedAt } = this.props;
     if (revokedAt !== null) return false;
     return expiresAt === null || expiresAt.getTime() > now.getTime();
+  }
+
+  recordsUseAt(usedAt: Date): boolean {
+    const { lastUsedAt } = this.props;
+    return lastUsedAt === null || usedAt.getTime() - lastUsedAt.getTime() >= LAST_USE_RESOLUTION_MS;
   }
 
   get id(): string {

@@ -33,7 +33,7 @@ export class AuthenticateApiKeyHandler implements ICommandHandler<
     const now = new Date();
     if (!apiKey?.isUsableAt(now)) return null;
 
-    this.recordUse(apiKey.id, now);
+    if (apiKey.recordsUseAt(now)) this.recordUse(apiKey.id, now);
     return {
       apiKeyId: apiKey.id,
       organizationId: apiKey.organizationId,

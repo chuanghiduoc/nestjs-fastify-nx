@@ -6,6 +6,7 @@ import { createMigratedTestDatabase, apiRoleUrl } from '@nestjs-fastify-nx/testi
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
+import { readUploadLimits } from '../../application/upload-limits';
 import { PrismaStoredFileRepository } from './prisma-stored-file.repository';
 
 const ORG_A = '01900000-0000-7000-8000-00000000a001';
@@ -156,7 +157,7 @@ describe('stored_files tenant isolation (integration)', () => {
       cls = new ClsService<RequestContextStore>(new AsyncLocalStorage());
       prisma = new PrismaService(cls);
       await prisma.onModuleInit();
-      repository = new PrismaStoredFileRepository(prisma);
+      repository = new PrismaStoredFileRepository(prisma, readUploadLimits());
     }, 60_000);
 
     afterAll(async () => {

@@ -8,9 +8,12 @@ import { USER_STATUS } from '@nestjs-fastify-nx/shared';
 import type Redis from 'ioredis';
 import { clientNetworkKey } from '../common/auth-http/client-network';
 import { extractBearerToken } from '../common/http/bearer-token';
+import { RedisThrottlerStorage } from '../common/throttler/redis-throttler.storage';
 
 const WS_CONN_KEY_PREFIX = 'ws:conn:';
 const WS_CONN_TTL_MS = 600_000;
+const HANDSHAKE_LIMITER = 'ws-handshake';
+const UNTIL_THE_WINDOW_ENDS = 0;
 
 const ACQUIRE_CONNECTION_SCRIPT = `
 redis.call('zremrangebyscore', KEYS[1], '-inf', ARGV[1])
@@ -45,11 +48,12 @@ export interface WsSocketData {
   messageBudget?: WsMessageBudget;
   sessionReadAt?: number;
   failedSessionReads?: number;
+  nextSessionCheckAt?: number;
 }
 
 const WS_EXCEPTION_EVENT = 'exception';
 
-export interface WsMessageRateLimitOptions {
+export interface WsRateLimitOptions {
   readonly max: number;
   readonly windowMs: number;
 }
@@ -65,7 +69,7 @@ export interface WsMessageRateLimitOptions {
  * Over-budget frames are rejected with an error to the client rather than a disconnect — a burst is
  * usually a buggy client retry loop, and dropping the session would turn it into a reconnect storm.
  */
-export function applyWsMessageRateLimit(socket: Socket, options: WsMessageRateLimitOptions): void {
+export function applyWsMessageRateLimit(socket: Socket, options: WsRateLimitOptions): void {
   socket.use((_packet, next) => {
     const data = wsData(socket);
     const now = Date.now();
@@ -103,7 +107,9 @@ export interface WsAuthOptions {
   redis?: Redis;
   maxConcurrentPerIp?: number;
   trustedProxies?: readonly string[];
+  handshakeLimit?: WsRateLimitOptions;
   onSessionError?: (error: unknown) => void;
+  onHandshakeLimitReached?: (network: string) => void;
 }
 
 class WsPublicError extends Error {}
@@ -221,16 +227,45 @@ async function holdConnectionLease(
   return true;
 }
 
+function createHandshakeCounter({ redis, handshakeLimit, onHandshakeLimitReached }: WsAuthOptions) {
+  if (!redis || !handshakeLimit) return () => Promise.resolve(true);
+  const { max, windowMs } = handshakeLimit;
+  const storage = new RedisThrottlerStorage(redis);
+
+  return async (ip: string | undefined): Promise<boolean> => {
+    if (!ip) return true;
+    const network = clientNetworkKey(ip);
+    try {
+      const { totalHits, isBlocked } = await storage.increment(
+        network,
+        windowMs,
+        max,
+        UNTIL_THE_WINDOW_ENDS,
+        HANDSHAKE_LIMITER,
+      );
+      if (totalHits === max + 1) onHandshakeLimitReached?.(network);
+      return !isBlocked;
+    } catch {
+      return true;
+    }
+  };
+}
+
 export function createWsAuthMiddleware(auth: BetterAuthInstance, options: WsAuthOptions = {}) {
   const { redis, maxConcurrentPerIp = 50, trustedProxies = [], onSessionError } = options;
+  const mayAttemptHandshake = createHandshakeCounter(options);
   const isTrustedProxy =
     trustedProxies.length > 0 ? proxyaddr.compile([...trustedProxies]) : undefined;
 
   return async (socket: Socket, next: (err?: Error) => void): Promise<void> => {
     try {
+      const ip = resolveClientIp(socket, isTrustedProxy);
+      if (!(await mayAttemptHandshake(ip))) {
+        return next(new Error('TOO_MANY_HANDSHAKES: Per-IP handshake limit exceeded'));
+      }
+
       await revalidateWsSession(auth, socket);
 
-      const ip = resolveClientIp(socket, isTrustedProxy);
       if (redis && ip && !(await holdConnectionLease(redis, socket, ip, maxConcurrentPerIp))) {
         return next(new Error('TOO_MANY_CONNECTIONS: Per-IP limit exceeded'));
       }

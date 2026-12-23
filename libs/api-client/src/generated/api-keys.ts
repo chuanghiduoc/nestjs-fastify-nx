@@ -37,7 +37,7 @@ export const getApiKeys = () => {
     return customAxiosInstance<ApiKeysList200>({ url: `/api/v1/api-keys`, method: 'GET', params });
   };
   /**
-   * Returns the raw key once, in this response. Only its SHA-256 digest is stored, so a lost key cannot be recovered — issue a new one and revoke the old. Requested scopes are rejected with 422 when they exceed the permissions the calling member holds.
+   * Returns the raw key once, in this response. Only its SHA-256 digest is stored, so a lost key cannot be recovered — issue a new one and revoke the old. Requested scopes are rejected with 422 when they exceed the permissions the calling member holds. The email address of the caller must be verified.
    * @summary Issue an API key for machine-to-machine access
    */
   const apiKeysCreate = (createApiKeyDto: CreateApiKeyDto) => {

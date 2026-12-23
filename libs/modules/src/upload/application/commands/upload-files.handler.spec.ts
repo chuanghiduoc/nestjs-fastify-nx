@@ -31,6 +31,7 @@ function build(options: { scan?: boolean } = {}) {
       bucket: 'uploads',
       malwareScanEnabled: options.scan ?? false,
       maxFileBytes: 100,
+      maxOrganizationBytes: 1024 ** 3,
       magicByteCount: 16,
       presignExpiresSeconds: 300,
     },

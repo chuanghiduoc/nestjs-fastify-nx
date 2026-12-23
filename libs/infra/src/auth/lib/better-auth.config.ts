@@ -29,6 +29,7 @@ import {
   commitDeletionProtocolOutcome,
 } from './auth-mutation-transaction';
 import { toApiError, toRefusalResponse, withApiErrors } from './policy-refusal';
+import { requireVerifiedEmail } from './require-verified-email';
 import { PLATFORM_ROLES, USER_STATUS } from '@nestjs-fastify-nx/shared';
 
 const logger = new Logger('BetterAuth');
@@ -64,13 +65,25 @@ const ACCOUNT_OPTIONS = {
   },
 };
 
-const DISABLED_AUTH_PATHS = ['/list-sessions'];
+const withoutIdToken = <Account extends object>(account: Account) =>
+  Promise.resolve({ data: { ...account, idToken: null } });
+
+const DISABLED_AUTH_PATHS = [
+  '/list-sessions',
+  '/reference',
+  '/open-api/generate-schema',
+  '/organization/cancel-invitation',
+];
+const VERIFIED_EMAIL_PATHS: ReadonlySet<string> = new Set([
+  '/change-email',
+  '/organization/invite-member',
+]);
 const DELETE_USER_PATH = '/delete-user';
 
 type SessionResolutionContext = Parameters<typeof getAuthoritativeSessionFromCtx>[0];
 
 interface RequestSession {
-  user: { id: string };
+  user: { id: string; emailVerified: boolean };
   session: { activeOrganizationId?: string | null };
 }
 
@@ -185,11 +198,13 @@ function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
     if (!session) return;
     await assertActiveUser(mutation.client, session.user.id);
     await withApiErrors(async () => {
+      if (VERIFIED_EMAIL_PATHS.has(ctx.path)) requireVerifiedEmail(session.user);
       if (ctx.path === DELETE_USER_PATH)
         await organizationPolicy.assertCanDeleteAccount(session.user.id);
       await guardOrganizationRequest(organizationPolicy, {
         path: ctx.path,
         body: ctx.body,
+        query: ctx.query,
         userId: session.user.id,
         activeOrganizationId: session.session.activeOrganizationId,
       });
@@ -232,7 +247,10 @@ function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntim
     organizationHooks: {
       beforeAcceptInvitation: ({ invitation }) =>
         withApiErrors(() =>
-          organizationPolicy.assertRolesDefined(invitation.organizationId, invitation.role),
+          organizationPolicy.assertCanAcceptInvitation(
+            { organizationId: invitation.organizationId, userId: invitation.inviterId },
+            invitation.role,
+          ),
         ),
     },
     sendInvitationEmail: (data, request) =>
@@ -262,7 +280,9 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
       sendVerificationEmail: (data, request) => emails.sendEmailVerification(data, request),
     },
     session: SESSION_OPTIONS,
+    verification: { storeIdentifier: 'hashed' },
     databaseHooks: {
+      account: { create: { before: withoutIdToken }, update: { before: withoutIdToken } },
       session: {
         create: {
           before: async (session) => {
@@ -291,7 +311,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     // `Authorization: Bearer <session-token>`. Better Auth verifies the token signature and maps it
     // to the correctly-named session cookie (incl. the __Secure- prefix under useSecureCookies),
     // which a hand-rolled synthetic cookie can't do reliably.
-    plugins: [openAPI(), bearer(), organizationPlugin(runtime)],
+    plugins: [openAPI(), bearer({ requireSignature: true }), organizationPlugin(runtime)],
   });
 }
 
@@ -335,6 +355,7 @@ function runMutationsInTransactions(auth: AuthInstance, runtime: AuthRuntime): A
       leaveOrganization: wrap(auth.api.leaveOrganization, () => true),
       removeMember: wrap(auth.api.removeMember, () => true),
       removeTeam: wrap(auth.api.removeTeam, () => true),
+      updateMemberRole: wrap(auth.api.updateMemberRole, () => true),
       updateOrgRole: wrap(auth.api.updateOrgRole, () => true),
       deleteUser: wrap(
         auth.api.deleteUser,

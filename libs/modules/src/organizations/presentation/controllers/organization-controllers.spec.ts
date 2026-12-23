@@ -6,6 +6,7 @@ import { OrganizationsController } from './organizations.controller';
 const SESSION: AuthenticatedSession = {
   userId: '019dd1a5-9235-70db-8d57-54ef91500002',
   email: 'owner@example.com',
+  emailVerified: true,
   name: 'Owner',
   role: 'USER',
   status: 'ACTIVE',

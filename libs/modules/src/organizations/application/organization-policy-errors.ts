@@ -17,6 +17,24 @@ export const roleExceedsGrant = () =>
     message: 'The role includes a permission that you do not hold',
   });
 
+export const readNotPermitted = () =>
+  refuse({
+    kind: 'forbidden',
+    code: ERROR_CODES.FORBIDDEN,
+    messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
+    path: 'permission',
+    message: 'Your role does not include the permission to read this resource',
+  });
+
+export const invitationNotGrantable = () =>
+  refuse({
+    kind: 'forbidden',
+    code: ERROR_CODES.INVITATION_NOT_GRANTABLE,
+    messageKey: I18N_KEYS.errors.organizations.invitation_not_grantable,
+    path: 'invitationId',
+    message: 'The person who invited you can no longer give this role. Ask for a new invitation.',
+  });
+
 export const singleTeamOnly = () =>
   refuse({
     kind: 'validation',

@@ -1,17 +1,23 @@
-import { parseMemberRoles } from '@nestjs-fastify-nx/shared';
-import type { OrganizationPolicy } from './auth-policies';
+import { PERMISSIONS, parseMemberRoles, type Permission } from '@nestjs-fastify-nx/shared';
+import type { OrganizationPolicy, OrganizationReader } from './auth-policies';
 
 interface OrganizationRequest {
   readonly path: string;
   readonly body: unknown;
+  readonly query: unknown;
   readonly userId: string;
   readonly activeOrganizationId?: string | null;
 }
 
-type Body = Readonly<Record<string, unknown>>;
+type Fields = Readonly<Record<string, unknown>>;
 
-function asBody(value: unknown): Body {
-  return typeof value === 'object' && value !== null ? (value as Body) : {};
+interface ReadRule {
+  readonly permissions: readonly Permission[];
+  readonly acceptsSlug: boolean;
+}
+
+function asFields(value: unknown): Fields {
+  return typeof value === 'object' && value !== null ? (value as Fields) : {};
 }
 
 function asText(value: unknown): string | undefined {
@@ -33,11 +39,54 @@ function requestedRoles(value: unknown): string[] {
   return [...new Set(names)];
 }
 
+const ACTIVE_MEMBER_ROLE_PATH = '/organization/get-active-member-role';
+
+export const ORGANIZATION_READS: Readonly<Record<string, ReadRule>> = {
+  '/organization/get-organization': {
+    permissions: [PERMISSIONS.ORGANIZATION_READ],
+    acceptsSlug: true,
+  },
+  '/organization/get-full-organization': {
+    permissions: [PERMISSIONS.ORGANIZATION_READ, PERMISSIONS.MEMBER_READ, PERMISSIONS.TEAM_READ],
+    acceptsSlug: true,
+  },
+  '/organization/list-members': { permissions: [PERMISSIONS.MEMBER_READ], acceptsSlug: true },
+  '/organization/list-teams': { permissions: [PERMISSIONS.TEAM_READ], acceptsSlug: false },
+  [ACTIVE_MEMBER_ROLE_PATH]: { permissions: [PERMISSIONS.MEMBER_READ], acceptsSlug: true },
+};
+
+function readsOwnRole(path: string, query: Fields): boolean {
+  return path === ACTIVE_MEMBER_ROLE_PATH && query['userId'] === undefined;
+}
+
+function readerOf(request: OrganizationRequest, query: Fields, rule: ReadRule): OrganizationReader {
+  const { userId, activeOrganizationId } = request;
+  const organizationSlug = rule.acceptsSlug ? asText(query['organizationSlug']) : undefined;
+  if (organizationSlug) return { userId, organizationSlug };
+  return {
+    userId,
+    organizationId: asId(query['organizationId']) ?? activeOrganizationId ?? undefined,
+  };
+}
+
+async function guardOrganizationRead(
+  policy: OrganizationPolicy,
+  request: OrganizationRequest,
+  rule: ReadRule,
+): Promise<void> {
+  const query = asFields(request.query);
+  if (readsOwnRole(request.path, query)) return;
+  await policy.assertCanRead(readerOf(request, query, rule), rule.permissions);
+}
+
 export async function guardOrganizationRequest(
   policy: OrganizationPolicy,
   request: OrganizationRequest,
 ): Promise<void> {
-  const body = asBody(request.body);
+  const readRule = ORGANIZATION_READS[request.path];
+  if (readRule) return guardOrganizationRead(policy, request, readRule);
+
+  const body = asFields(request.body);
   const organizationId = asId(body['organizationId']) ?? request.activeOrganizationId;
   if (!organizationId) return;
 
@@ -66,7 +115,7 @@ export async function guardOrganizationRequest(
       await policy.assertCanRetireRole(actor, role);
       return;
     case '/organization/update-role':
-      if (asText(asBody(body['data'])['roleName']) === undefined) return;
+      if (asText(asFields(body['data'])['roleName']) === undefined) return;
       await policy.assertCanRetireRole(actor, role);
       return;
   }

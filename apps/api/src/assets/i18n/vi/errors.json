@@ -12,7 +12,8 @@
     "magic_bytes_mismatch": "Magic bytes không khớp với Content-Type khai báo",
     "magic_bytes_unknown": "Đối tượng không có chữ ký nhị phân được nhận diện",
     "in_progress": "Tệp vẫn đang được xác nhận. Hãy thử lại sau giây lát.",
-    "source_changed": "Tệp đã tải lên bị thay đổi trong lúc xác nhận. Hãy yêu cầu một lượt tải lên mới."
+    "source_changed": "Tệp đã tải lên bị thay đổi trong lúc xác nhận. Hãy yêu cầu một lượt tải lên mới.",
+    "organization_storage_full": "Tổ chức đã dùng hết dung lượng lưu trữ ({max} byte)"
   },
   "users": {
     "not_found": "Không tìm thấy người dùng"
@@ -22,7 +23,8 @@
     "session_expired": "Phiên làm việc đã hết hạn",
     "account_inactive": "Tài khoản chưa được kích hoạt",
     "insufficient_permissions": "Không đủ quyền",
-    "organization_context_required": "Phiên đăng nhập chưa chọn tổ chức nào"
+    "organization_context_required": "Phiên đăng nhập chưa chọn tổ chức nào",
+    "email_not_verified": "Hãy xác minh địa chỉ email của tài khoản trước"
   },
   "storage": {
     "upload_failed": "Upload thất bại",
@@ -56,7 +58,8 @@
     "member_role_not_defined": "Thành viên này có vai trò không còn được định nghĩa trong tổ chức",
     "owner_required": "Hãy chuyển quyền sở hữu mọi tổ chức còn thành viên khác trước khi xoá tài khoản này",
     "invalid_team_name": "Tên nhóm phải có từ 1 đến 100 ký tự",
-    "invitation_single_team_only": "Mỗi lời mời chỉ nhận một nhóm"
+    "invitation_single_team_only": "Mỗi lời mời chỉ nhận một nhóm",
+    "invitation_not_grantable": "Người gửi lời mời không còn quyền trao vai trò này. Hãy xin một lời mời mới."
   },
   "api_keys": {
     "not_found": "Không tìm thấy API key",

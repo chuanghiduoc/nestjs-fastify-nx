@@ -1,5 +1,6 @@
 import type { DomainException } from '@nestjs-fastify-nx/core';
 import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import type { Permission } from '@nestjs-fastify-nx/shared';
 import type { AuthenticatedApiKey } from './api-key.types';
 
 export const AUTH_POLICIES = Symbol('AUTH_POLICIES');
@@ -11,6 +12,12 @@ export interface AuthSessionPolicy {
 export interface OrganizationActor {
   readonly organizationId: string;
   readonly userId: string;
+}
+
+export interface OrganizationReader {
+  readonly userId: string;
+  readonly organizationId?: string;
+  readonly organizationSlug?: string;
 }
 
 export interface InvitationRequest {
@@ -25,11 +32,12 @@ export interface OrganizationRoleReference {
 }
 
 export interface OrganizationPolicy {
+  assertCanRead(reader: OrganizationReader, permissions: readonly Permission[]): Promise<void>;
   assertCanInvite(actor: OrganizationActor, invitation: InvitationRequest): Promise<void>;
   assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void>;
   assertCanCreateRole(actor: OrganizationActor): Promise<void>;
   assertCanRetireRole(actor: OrganizationActor, role: OrganizationRoleReference): Promise<void>;
-  assertRolesDefined(organizationId: string, rawRole: string): Promise<void>;
+  assertCanAcceptInvitation(inviter: OrganizationActor, rawRole: string): Promise<void>;
   serializeMemberRemoval(actor: OrganizationActor): Promise<void>;
   assertCanDeleteAccount(userId: string): Promise<void>;
   releaseMemberships(userId: string): Promise<void>;
