@@ -4,6 +4,8 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ClsModule, ClsService } from 'nestjs-cls';
 import { REQUEST_CONTEXT_KEYS } from '@nestjs-fastify-nx/core';
 import { DatabaseCleaner, type CleanerDatabase } from './database-cleaner';
+import { startBehindLock, untilLockWaits } from './lock-race';
+import { readReportedEvents, type ReportedEvent } from './reported-events';
 import { apiRoleUrl, schedulerRoleUrl, workerRoleUrl } from './runtime-roles';
 import { createMigratedTestDatabase } from './test-database';
 
@@ -14,6 +16,7 @@ export interface HarnessPrisma {
   onModuleInit(): Promise<void>;
   onApplicationShutdown(): Promise<void>;
   runAsSystem<R>(run: () => Promise<R>): Promise<R>;
+  transaction<R>(run: () => Promise<R>): Promise<R>;
 }
 
 export interface ProviderOverride {
@@ -36,6 +39,9 @@ export interface ModuleHarness<TPrisma extends HarnessPrisma> {
   query<R>(query: Query<R>): Promise<R>;
   inOrganization<R>(organizationId: string, run: () => Promise<R>): Promise<R>;
   asSystem<R>(run: () => Promise<R>): Promise<R>;
+  loseRaceTo<R>(winner: () => Promise<unknown>, run: () => Promise<R>): Promise<R>;
+  untilLockWaits(count: number): Promise<void>;
+  reportedEvents(stream: string): Promise<ReportedEvent[]>;
   reset(): Promise<void>;
   close(): Promise<void>;
 }
@@ -123,6 +129,15 @@ export async function createModuleHarness<TPrisma extends HarnessPrisma>(
           return run();
         }),
       asSystem: (run) => module.get(options.prisma, { strict: false }).runAsSystem(run),
+      loseRaceTo: async (winner, run) => {
+        const { outcome } = await owner.transaction(async () => {
+          await winner();
+          return startBehindLock(owner.db, run);
+        });
+        return outcome;
+      },
+      untilLockWaits: (count) => untilLockWaits(owner.db, count),
+      reportedEvents: (stream) => readReportedEvents(owner.db, stream),
       reset: () => cleaner.truncateAll(),
       close: () => closeAll(release),
     };

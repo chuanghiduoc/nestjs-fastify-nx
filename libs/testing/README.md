@@ -11,12 +11,54 @@ these files.
 
 ```ts
 import {
+  createModuleHarness,
+  type ModuleHarness,
   createTestContainers,
   type TestContainers,
   DatabaseCleaner,
   deployTestMigrations,
 } from '@nestjs-fastify-nx/testing';
 ```
+
+### `createModuleHarness()`
+
+Starts the NestJS module of one context with its own migrated database. Use it for each behaviour
+suite in `libs/modules`. The context connects as `api_user`. Its reads use a connection that refuses
+writes, as a replica does.
+
+```ts
+let harness: ModuleHarness<PrismaService>;
+
+beforeAll(async () => {
+  harness = await createModuleHarness({
+    imports: [NotificationsModule],
+    prisma: PrismaService,
+  });
+});
+beforeEach(() => harness.reset());
+afterAll(() => harness?.close());
+```
+
+| Option      | Use                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `imports`   | The modules of the context, and the modules that give the ports that it calls             |
+| `prisma`    | The `PrismaService` class                                                                 |
+| `role`      | `'worker'` or `'scheduler'` for a module that runs in that app. The default is `'api'`    |
+| `replica`   | `'stale'` gives a replica that never receives the writes. Use it to test read-your-writes |
+| `overrides` | Replaces a provider that is outside the process, for example the storage or a queue       |
+
+| Member                    | Use                                                                                     |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `execute()`, `query()`    | Sends a command or a query through the bus                                              |
+| `inOrganization(id, run)` | Runs `run` with the active organization, as a request does                              |
+| `asSystem(run)`           | Runs `run` as a job that reads all organizations                                        |
+| `owner`                   | The admin connection. Use it only to add rows and to read the result                    |
+| `loseRaceTo(winner, run)` | Makes `run` wait for a row lock, then commits `winner`. It fails if `run` does not wait |
+| `untilLockWaits(count)`   | Waits until `count` statements wait for a lock                                          |
+| `reportedEvents(stream)`  | Reads the events in the outbox, for example of the stream `'organizations'`             |
+| `reset()`, `close()`      | Deletes all the rows. Stops the module and deletes the database                         |
+
+The `winner` of `loseRaceTo()` must write through `harness.owner.writeTarget()`.
 
 ### `createTestContainers()`
 
