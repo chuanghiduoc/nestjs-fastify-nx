@@ -42,10 +42,10 @@ libs/modules/src/products/
 ├── list-products.ts                          # colocated: ListProductsQuery + @QueryHandler
 ├── products-repository.port.ts               # repository port + record type
 ├── prisma-products.repository.ts             # Prisma adapter against the `products` delegate
-└── prisma-products.repository.integration.spec.ts   # Testcontainers spec, colocated with the adapter
+└── products.integration.spec.ts             # behaviour suite: commands and queries with real PostgreSQL
 ```
 
-The scaffold references the `products` Prisma delegate, so **add the Prisma model and generate the client before the first typecheck** (`pnpm db:generate`). The integration spec is a real Testcontainers test of create / tenant-scoped find / keyset pagination — adapt its seed once the model's columns are final.
+The scaffold references the `products` Prisma delegate, so **add the Prisma model and generate the client before the first typecheck** (`pnpm db:generate`). The behaviour suite creates records, lists them for one organization and reads the pages. Change its rows when the columns of the model are final.
 
 The import path `@nestjs-fastify-nx/modules/products` resolves through the group package's exports map — there is no `tsconfig` path alias and no per-context package. Typecheck, lint and test run on the **group project**: `pnpm nx run modules:typecheck`, `pnpm nx test modules` (the colocated unit specs) and `pnpm nx test modules -- integration` for the integration lane (`integration` is a vitest filename filter that matches only `*.integration.spec.ts`).
 
@@ -58,6 +58,7 @@ libs/modules/src/products/
 ├── products.module.ts               # stays at the context root
 ├── products-listeners.module.ts     # required with a listener; import it in apps/scheduler
 ├── index.ts                         # stays at the context root; exports point into subfolders
+├── products.integration.spec.ts     # stays at the context root; add one suite for each large feature
 ├── domain/
 │   ├── entities/products.entity.ts (+ spec)
 │   ├── value-objects/
@@ -69,12 +70,12 @@ libs/modules/src/products/
 │   ├── ports/                                 # outbound capabilities (queue dispatchers, …)
 │   └── dto/                                   # shared pure-TS result types
 ├── infrastructure/
-│   ├── repositories/prisma-products.repository.ts (+ colocated .integration.spec.ts)
+│   ├── repositories/prisma-products.repository.ts
 │   └── dispatchers/
 ├── presentation/
 │   ├── controllers/products.controller.ts
 │   └── dto/products.dto.ts
-└── testing/                         # in-memory repositories, factories
+└── testing/                         # row builders, fakes of external services
 ```
 
 The generator does not scaffold the engine tier — promotion is a deliberate manual move (or `pnpm gen:module` a fresh leaf and port the code). Live examples: `libs/modules/src/users`, `libs/modules/src/organizations`, `libs/modules/src/upload` — each one keeps a different subset of the optional folders.
@@ -169,9 +170,9 @@ not need to export them. The `CqrsModule.forRoot()` explorer in each runnable ap
 
 ## Testing Pattern
 
-- **Unit tests**: colocated `*.spec.ts` next to the unit under test — handler specs use the context's in-memory repository (add one when a handler needs it). Do not write a spec for a controller that only forwards to a bus
-- **Integration tests**: the colocated `prisma-<ctx>.repository.integration.spec.ts` uses Testcontainers via `@nestjs-fastify-nx/testing` (real Postgres) — database tests never mock Prisma
-- **E2E tests**: add spec at `apps/api/e2e/products.e2e-spec.ts` — assert on the resource directly
+- **Unit tests**: `*.spec.ts` next to a pure rule, such as an entity or a value object. Do not write a unit spec for a handler, a repository or a controller that only forwards to a bus
+- **Behaviour suite**: `<ctx>.integration.spec.ts` at the context root. It sends commands and queries through `createModuleHarness()` of `@nestjs-fastify-nx/testing`, with real PostgreSQL. Lint refuses a fake repository. Refer to [Testing](code-standards.md#testing)
+- **E2E tests**: add a spec at `apps/api/e2e/products.e2e-spec.ts` only if the context is part of a flow across contexts. Assert on the resource directly
   (`res.body.id`), and on `application/problem+json` for error paths (`res.body.code`, `res.body.errors[]`)
 
 ```bash

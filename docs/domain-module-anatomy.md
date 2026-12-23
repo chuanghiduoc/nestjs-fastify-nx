@@ -22,7 +22,7 @@ Contexts grow along a **tier ladder**: the leaf tier stays flat; promoting to en
 - **Leaf** (the default, and what `pnpm gen:module` scaffolds): a flat folder
   of ~10-20 files. One colocated operation file per command/query,
   `<ctx>.dto.ts`, `<ctx>.controller.ts`, `<ctx>-repository.port.ts`,
-  `prisma-<ctx>.repository.ts` + colocated `.integration.spec.ts`.
+  `prisma-<ctx>.repository.ts`, and the behaviour suite `<ctx>.integration.spec.ts`.
 - **Engine** (promoted when invariants or listener count force it): the same
   context folder **may** grow the DDD subfolders —
   `domain/{entities,value-objects,ports}/` (optional),
@@ -483,11 +483,9 @@ and `'stale'` if the row exists. The handler maps the result with an exhaustive
 `code: ERROR_CODES.CONFLICT` and `permanent: false`, because a retry on fresh
 data can succeed.
 
-**Testing**: the adapter's test is the colocated
-`prisma-<ctx>.repository.integration.spec.ts` — real Postgres via
-Testcontainers, never a mocked `PrismaService`. The group's unit coverage
-denominator excludes `prisma-*.repository.ts` files precisely because this
-lane, not the unit lane, is the adapter's gate.
+**Testing**: an adapter has no spec of its own. The behaviour suite of the
+context runs it through the commands and queries, with real PostgreSQL. Read
+[Testing](./code-standards.md#testing).
 
 ### `<ctx>.controller.ts` — HTTP handlers
 
@@ -726,20 +724,20 @@ A new model without an owner fails the map spec. See
 [`scaling-to-services.md`](./scaling-to-services.md#table-ownership) for the
 declared reads.
 
-### `testing/` (engine) or flat `in-memory-*.ts` / `mock-*.ts` (leaf) — fakes and factories
+### `testing/` — row builders and fakes of external services
 
-An in-memory repository implementing the same port as the Prisma adapter
-(`sessions`' flat `in-memory-session-repository.ts`, `users`'
-`testing/mock-user-repository.ts` + `testing/user.factory.ts`). Keeps handler
-unit tests fast and DB-free, while the colocated `*.integration.spec.ts`
-exercises the real adapter against Testcontainers Postgres.
+Use this folder for code that more than one suite of the context needs:
 
-**Rules**: the boundary lint rules apply to production code, and to a fake outside `testing/`.
-They do not apply to `*.spec.ts`. In `testing/**`, the Nx tags, the edges between contexts and the
-table owners still apply. Keep a fake behaviorally faithful — an in-memory
-`findAllCursor` replicates the same sort/cursor semantics as Postgres so
-handler tests catch real pagination bugs. A fake that always returns
-everything turns a tenant-scoping bug into a passing test.
+- Builders of rows, for example `organizations/testing/organization-rows.ts`. A builder
+  returns data, and the suite writes it with `harness.owner.db`.
+- A fake of a service that is outside the process, for example
+  `upload/testing/in-memory-object-storage.ts`. A suite gives it to
+  `createModuleHarness()` in `overrides`.
+
+**Rules**: do not write a fake repository. Lint refuses it, because a fake accepts
+a query that PostgreSQL refuses. A fake of a service must obey the contract of its
+port. The boundary lint rules do not apply to `*.spec.ts`. In `testing/**`, the Nx
+tags, the edges between contexts and the table owners still apply.
 
 Two mechanical points that cost a CI round trip each when missed:
 
@@ -752,11 +750,10 @@ Two mechanical points that cost a CI round trip each when missed:
   problem. Use `generateId()` from `@nestjs-fastify-nx/shared`, or the
   `generateApiKey()` of the `api-keys` context.
 
-**Coverage**: the group's threshold is aggregate over the whole of
-`libs/modules/src/**`; repository adapters are excluded from the unit
-denominator (the integration lane gates them). Cover handlers with the
-in-memory port. The e2e suite covers a controller that only forwards to a bus. Run `pnpm nx test modules -- --coverage` before
-pushing — the local target omits the flag.
+**Coverage**: the unit specs and the behaviour suites count together, because one of
+them alone does not show what is tested. The threshold applies to the full group and
+to each context folder. The nightly check measures it. To measure it on your computer,
+run `VITEST_LANE=all pnpm nx test modules -- --coverage`.
 
 ## 5. Putting it together — adding a feature
 
@@ -782,11 +779,9 @@ Say you're adding "update display name" to `users`. Touch files in order
 7. **`users.module.ts`** — register the new handler in `providers`.
 8. **`index.ts`** — export the command/result/DTOs only if a composition lib
    or another app needs to dispatch it directly.
-9. **`testing/mock-user-repository.ts` / `testing/user.factory.ts`** — extend
-   the fake for the new field.
-10. **Tests** — unit-test the domain method + handler (in-memory port),
-    integration-test the adapter against real Postgres, add/update an e2e
-    spec (`apps/api/e2e/`).
+9. **Tests** — add a unit test for the rule in `user.entity.spec.ts`. Add the behaviour
+   of the command to `users.integration.spec.ts`. Add an e2e spec (`apps/api/e2e/`)
+   only if the feature is part of a flow across contexts.
 
 Cross-reference [`architecture.md`](./architecture.md) for boundary rules,
 the eventing contract, and API conventions, and

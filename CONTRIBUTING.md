@@ -68,7 +68,8 @@ pnpm gen:module payments   # → libs/modules/src/payments (folder in the group;
 
 ### 4. Implement repositories
 
-- Prisma adapter in `prisma-<context>.repository.ts` + colocated `.integration.spec.ts`
+- Prisma adapter in `prisma-<context>.repository.ts`
+- Behaviour suite of the context in `<context>.integration.spec.ts`. Read [Testing](docs/code-standards.md#testing)
 
 ### 5. Wire controllers
 
