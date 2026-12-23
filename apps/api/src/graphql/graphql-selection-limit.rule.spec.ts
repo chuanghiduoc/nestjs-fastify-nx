@@ -140,15 +140,13 @@ describe('GraphQL selection limits', () => {
     expect(resolverCalls).toBe(0);
   });
 
-  it('applies the alias limit to a query sent as a JSON-encoded document', async () => {
-    const document = parse(`{ ${aliasedRootFields(GRAPHQL_MAX_QUERY_ALIASES + 1)} }`, {
-      noLocation: true,
-    });
+  it('refuses a query sent as a JSON-encoded document', async () => {
+    const document = parse('{ me { id } }', { noLocation: true });
 
     const response = await post(JSON.stringify(document));
 
     expect(response.statusCode).toBe(400);
-    expect(messagesOf(response.json())).toEqual([ALIAS_LIMIT_MESSAGE]);
+    expect(messagesOf(response.json()).join(' ')).toMatch(/^Syntax Error/);
     expect(resolverCalls).toBe(0);
   });
 

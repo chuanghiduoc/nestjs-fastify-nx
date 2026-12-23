@@ -71,6 +71,7 @@ overrides:
   # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr (high) and four moderate. css-select 6 declares
   # domutils 3, which has no fix.
   domutils: '>=4.1.2 <5'
+  fastify: '>=5.12.10 <6'
   protobufjs: '>=8.0.2 <9'
   effect: '>=3.22.1 <4'
   js-yaml: '>=4.3.2 <5'
