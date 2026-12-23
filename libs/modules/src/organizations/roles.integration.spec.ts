@@ -1,0 +1,465 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AuthorizationModule } from '@nestjs-fastify-nx/infra/authorization';
+import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  DOMAIN_EVENTS,
+  generateId,
+  groupPermissionsByResource,
+  PERMISSIONS,
+  SYSTEM_ROLE_PERMISSIONS,
+  SYSTEM_ROLES,
+  type Permission,
+} from '@nestjs-fastify-nx/shared';
+import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/testing';
+import { UsersModule } from '../users/users.module';
+import { CreateOrganizationRoleCommand } from './application/commands/create-organization-role';
+import { DeleteOrganizationRoleCommand } from './application/commands/delete-organization-role';
+import { UpdateOrganizationRoleCommand } from './application/commands/update-organization-role';
+import { ListOrganizationRolesQuery } from './application/queries/list-organization-roles';
+import { organizationRoleChangedPayloadSchema } from './contract';
+import { MAX_ROLES_PER_ORGANIZATION } from './domain/entities/organization-role.entity';
+import { OrganizationsModule } from './organizations.module';
+import {
+  memberRow,
+  ORG,
+  ORGANIZATIONS,
+  OTHER_ORG,
+  OWNER,
+  OWNER_ROW,
+  WITHOUT_EMAIL_QUEUE,
+  type MemberValues,
+} from './testing/organization-rows';
+
+const READ_LOGS = [PERMISSIONS.AUDIT_LOG_READ];
+const READ_FILES = [PERMISSIONS.FILE_READ];
+const MINUTE_MS = 60_000;
+
+const statementsOf = (permissions: readonly Permission[]) =>
+  JSON.stringify(groupPermissionsByResource(permissions));
+
+describe('organization roles', () => {
+  let harness: ModuleHarness<PrismaService>;
+
+  beforeAll(async () => {
+    harness = await createModuleHarness({
+      imports: [AuthorizationModule, UsersModule, OrganizationsModule],
+      prisma: PrismaService,
+      overrides: [WITHOUT_EMAIL_QUEUE],
+    });
+  });
+
+  afterAll(() => harness?.close());
+
+  beforeEach(async () => {
+    await harness.reset();
+    await harness.owner.db.organization.createMany({ data: ORGANIZATIONS });
+    await harness.owner.db.member.create({ data: OWNER_ROW });
+  });
+
+  const seedMember = async (values: MemberValues = {}) =>
+    (await harness.owner.db.member.create({ data: memberRow(values) })).userId;
+  interface RoleRequest {
+    readonly permissions?: readonly string[];
+    readonly actorUserId?: string;
+    readonly organizationId?: string;
+  }
+  const requestOf = (role: string, request: RoleRequest) => ({
+    organizationId: ORG,
+    actorUserId: OWNER,
+    role,
+    permissions: READ_LOGS,
+    ...request,
+  });
+  const create = (role: string, request: RoleRequest = {}) =>
+    harness.execute(new CreateOrganizationRoleCommand(requestOf(role, request)));
+  const update = (role: string, request: RoleRequest = {}) =>
+    harness.execute(new UpdateOrganizationRoleCommand(requestOf(role, request)));
+  const remove = (role: string) => harness.execute(new DeleteOrganizationRoleCommand(ORG, role));
+  const listCustom = async (organizationId = ORG) => {
+    const { data } = await harness.query(new ListOrganizationRolesQuery(organizationId));
+    return data.filter(({ system }) => !system);
+  };
+  const seedRole = (role: string, organizationId = ORG) =>
+    harness.owner.db.organizationRole.create({
+      data: { organizationId, role, permission: statementsOf(READ_LOGS) },
+    });
+  const fillRoles = (count: number) =>
+    harness.owner.db.organizationRole.createMany({
+      data: Array.from({ length: count }, (_, index) => ({
+        organizationId: ORG,
+        role: `filler-${index}`,
+        permission: '{}',
+      })),
+    });
+  const holdRoles = (role: string) =>
+    harness.owner
+      .writeTarget()
+      .member.updateMany({ where: { organizationId: ORG, userId: OWNER }, data: { role } });
+  const heldRoles = async () => {
+    const where = { organizationId_userId: { organizationId: ORG, userId: OWNER } };
+    return (await harness.owner.db.member.findUniqueOrThrow({ where })).role;
+  };
+  const whereRole = (role: string) => ({
+    organizationId_role: { organizationId: ORG, role },
+  });
+
+  it('are listed with the system roles first, in the order of their names', async () => {
+    await seedRole('sales');
+    await seedRole('auditor');
+    await seedRole('other', OTHER_ORG);
+
+    const { data } = await harness.query(new ListOrganizationRolesQuery(ORG));
+
+    expect(data.map(({ role, system }) => ({ role, system }))).toEqual([
+      ...Object.values(SYSTEM_ROLES).map((role) => ({ role, system: true })),
+      { role: 'auditor', system: false },
+      { role: 'sales', system: false },
+    ]);
+    expect(data[0]).toEqual({
+      id: null,
+      role: SYSTEM_ROLES.OWNER,
+      system: true,
+      permissions: SYSTEM_ROLE_PERMISSIONS[SYSTEM_ROLES.OWNER],
+      createdAt: null,
+      updatedAt: null,
+    });
+  });
+
+  it('report each change', async () => {
+    await create('sales');
+    await update('sales', { permissions: READ_FILES });
+    await remove('sales');
+
+    const changes = (await harness.reportedEvents('organizations'))
+      .filter(({ eventType }) => eventType === DOMAIN_EVENTS.ORGANIZATIONS_ROLE_CHANGED)
+      .map(({ payload }) => organizationRoleChangedPayloadSchema.parse(payload));
+
+    expect(changes).toHaveLength(3);
+    expect(changes).toEqual(
+      expect.arrayContaining(
+        (['INSERT', 'UPDATE', 'DELETE'] as const).map((action) => ({ role: 'sales', action })),
+      ),
+    );
+  });
+
+  describe('create', () => {
+    it('stores the role for the organization', async () => {
+      const created = await create('sales');
+
+      expect(created).toEqual({
+        id: expect.any(String),
+        role: 'sales',
+        system: false,
+        permissions: READ_LOGS,
+        createdAt: expect.any(Date),
+        updatedAt: null,
+      });
+      expect(await listCustom()).toEqual([{ ...created, updatedAt: expect.any(Date) }]);
+      expect(await listCustom(OTHER_ORG)).toEqual([]);
+    });
+
+    it('refuses a name that the organization uses', async () => {
+      await seedRole('sales');
+      await seedRole('support', OTHER_ORG);
+
+      await expect(create('sales')).rejects.toMatchObject({
+        kind: 'conflict',
+        code: 'organization_role_already_exists',
+      });
+      await expect(create('support')).resolves.toBeDefined();
+    });
+
+    it('refuses a name that another request takes first', async () => {
+      const outcome = harness.loseRaceTo(
+        () =>
+          harness.owner.writeTarget().organizationRole.create({
+            data: { organizationId: ORG, role: 'sales', permission: '{}' },
+          }),
+        () => create('sales'),
+      );
+
+      await expect(outcome).rejects.toMatchObject({ code: 'organization_role_already_exists' });
+    });
+
+    it('refuses permissions that the actor does not have in the organization', async () => {
+      const admin = await seedMember({ role: SYSTEM_ROLES.ADMIN });
+      await seedMember({
+        userId: admin,
+        organizationId: OTHER_ORG,
+        role: SYSTEM_ROLES.OWNER,
+      });
+      const permissions = [PERMISSIONS.AUDIT_LOG_READ, PERMISSIONS.ORGANIZATION_DELETE];
+
+      await expect(create('sales', { actorUserId: admin, permissions })).rejects.toMatchObject({
+        kind: 'forbidden',
+        code: 'organization_role_exceeds_grant',
+      });
+      expect(await listCustom()).toEqual([]);
+      await expect(create('sales', { permissions })).resolves.toMatchObject({ permissions });
+    });
+
+    it('refuses a role above the limit and leaves other organizations alone', async () => {
+      await fillRoles(MAX_ROLES_PER_ORGANIZATION);
+      await seedMember({
+        userId: OWNER,
+        organizationId: OTHER_ORG,
+        role: SYSTEM_ROLES.OWNER,
+      });
+
+      await expect(create('sales')).rejects.toMatchObject({
+        kind: 'conflict',
+        code: 'organization_role_limit_reached',
+      });
+      await expect(create('filler-0')).rejects.toMatchObject({
+        code: 'organization_role_already_exists',
+      });
+      await expect(create('sales', { organizationId: OTHER_ORG })).resolves.toBeDefined();
+    });
+
+    it('lets one of two concurrent requests take the last place', async () => {
+      await fillRoles(MAX_ROLES_PER_ORGANIZATION - 1);
+
+      const results = await Promise.allSettled([create('sales'), create('support')]);
+
+      expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(await listCustom()).toHaveLength(MAX_ROLES_PER_ORGANIZATION);
+    });
+  });
+
+  describe('update', () => {
+    it('replaces the permissions only in the organization', async () => {
+      const { id } = await seedRole('sales');
+      await seedRole('sales', OTHER_ORG);
+
+      const updated = await update('sales', { permissions: READ_FILES });
+
+      expect(updated).toMatchObject({ id, role: 'sales', permissions: READ_FILES });
+      expect(updated.updatedAt).toBeInstanceOf(Date);
+      expect(await listCustom()).toMatchObject([{ id, permissions: READ_FILES }]);
+      expect(await listCustom(OTHER_ORG)).toMatchObject([{ permissions: READ_LOGS }]);
+    });
+
+    it('answers not_found for a role that the organization does not define', async () => {
+      await seedRole('sales', OTHER_ORG);
+
+      await expect(update('sales')).rejects.toMatchObject({
+        kind: 'not_found',
+        code: 'organization_role_not_found',
+      });
+    });
+
+    it('refuses permissions that the actor does not have', async () => {
+      await seedRole('sales');
+      const viewer = await seedMember({ role: SYSTEM_ROLES.VIEWER });
+
+      await expect(
+        update('sales', { actorUserId: viewer, permissions: [PERMISSIONS.MEMBER_REMOVE] }),
+      ).rejects.toMatchObject({ kind: 'forbidden' });
+      expect(await listCustom()).toMatchObject([{ permissions: READ_LOGS }]);
+    });
+
+    describe('when another request', () => {
+      const deleteFirst = () =>
+        harness.owner.writeTarget().organizationRole.delete({ where: whereRole('sales') });
+      const retryable = { kind: 'conflict', code: 'conflict', permanent: false };
+
+      beforeEach(() => seedRole('sales'));
+
+      it('changes the role first, answers a conflict that can be retried', async () => {
+        const outcome = harness.loseRaceTo(
+          () =>
+            harness.owner.writeTarget().organizationRole.update({
+              where: whereRole('sales'),
+              data: { permission: statementsOf([PERMISSIONS.MEMBER_READ]) },
+            }),
+          () => update('sales', { permissions: READ_FILES }),
+        );
+
+        await expect(outcome).rejects.toMatchObject(retryable);
+        expect(await listCustom()).toMatchObject([{ permissions: [PERMISSIONS.MEMBER_READ] }]);
+      });
+
+      it('replaces the role first, answers a conflict that can be retried', async () => {
+        const id = generateId();
+        const outcome = harness.loseRaceTo(
+          async () => {
+            await deleteFirst();
+            await harness.owner.writeTarget().organizationRole.create({
+              data: { id, organizationId: ORG, role: 'sales', permission: statementsOf(READ_LOGS) },
+            });
+          },
+          () => update('sales', { permissions: READ_FILES }),
+        );
+
+        await expect(outcome).rejects.toMatchObject(retryable);
+        expect(await listCustom()).toMatchObject([{ id, permissions: READ_LOGS }]);
+      });
+
+      it('deletes the role first, answers not_found', async () => {
+        const outcome = harness.loseRaceTo(deleteFirst, () => update('sales'));
+
+        await expect(outcome).rejects.toMatchObject({ kind: 'not_found' });
+      });
+    });
+  });
+
+  describe('delete', () => {
+    const inUse = { kind: 'conflict', code: 'organization_role_in_use' };
+    const invite = (expiresInMs: number, status = 'pending') =>
+      harness.owner.db.invitation.create({
+        data: {
+          organizationId: ORG,
+          inviterId: OWNER,
+          email: 'invitee@test.local',
+          role: 'member,sales',
+          status,
+          expiresAt: new Date(Date.now() + expiresInMs),
+        },
+      });
+
+    it('removes a role one time and only in the organization', async () => {
+      await seedRole('sales');
+      await seedRole('sales', OTHER_ORG);
+      await seedMember({ organizationId: OTHER_ORG, role: 'sales' });
+
+      await remove('sales');
+
+      expect(await listCustom()).toEqual([]);
+      expect(await listCustom(OTHER_ORG)).toHaveLength(1);
+      await expect(remove('sales')).rejects.toMatchObject({
+        kind: 'not_found',
+        code: 'organization_role_not_found',
+      });
+    });
+
+    it.each(['sales', 'sales lead'])('refuses "%s" while a member has it', async (role) => {
+      await seedRole(role);
+      await holdRoles(`owner, ${role}`);
+
+      await expect(remove(role)).rejects.toMatchObject(inUse);
+      expect(await listCustom()).toHaveLength(1);
+    });
+
+    it('ignores a member who has a role with a similar name', async () => {
+      for (const role of ['sales', 'salesperson', 'sales lead', 'saleslead']) await seedRole(role);
+      await holdRoles('owner,salesperson,sales lead');
+
+      await remove('sales');
+      await remove('saleslead');
+
+      expect((await listCustom()).map(({ role }) => role)).toEqual(['sales lead', 'salesperson']);
+    });
+
+    it('refuses a role that an open invitation names', async () => {
+      await seedRole('sales');
+      await invite(MINUTE_MS);
+
+      await expect(remove('sales')).rejects.toMatchObject(inUse);
+    });
+
+    it.each([
+      { invitation: 'expired', expiresInMs: -MINUTE_MS, status: 'pending' },
+      { invitation: 'accepted', expiresInMs: MINUTE_MS, status: 'accepted' },
+    ])('ignores an $invitation invitation', async ({ expiresInMs, status }) => {
+      await seedRole('sales');
+      await invite(expiresInMs, status);
+
+      await expect(remove('sales')).resolves.toBeUndefined();
+    });
+
+    it('refuses a role that another request gives to a member first', async () => {
+      await seedRole('sales');
+
+      const outcome = harness.loseRaceTo(
+        () => holdRoles('owner,sales'),
+        () => remove('sales'),
+      );
+
+      await expect(outcome).rejects.toMatchObject(inUse);
+      expect(await listCustom()).toHaveLength(1);
+    });
+
+    it('answers not_found when another request deletes the role first', async () => {
+      await seedRole('sales');
+
+      const outcome = harness.loseRaceTo(
+        () => harness.owner.writeTarget().organizationRole.delete({ where: whereRole('sales') }),
+        () => remove('sales'),
+      );
+
+      await expect(outcome).rejects.toMatchObject({ kind: 'not_found' });
+    });
+  });
+
+  describe('of a member, by the rules of the database,', () => {
+    const refusedBy = (constraint: string) => ({
+      code: 'P2003',
+      meta: { driverAdapterError: { cause: { constraint: { index: constraint } } } },
+    });
+
+    it('can be each system role and each role of the organization', async () => {
+      await seedRole('sales lead');
+      const roles = ` ${Object.values(SYSTEM_ROLES).join(', ')},  sales lead `;
+
+      await holdRoles(roles);
+
+      expect(await heldRoles()).toBe(roles);
+    });
+
+    it.each(['ghost', 'saleslead', 'other'])('cannot be "%s"', async (role) => {
+      await seedRole('sales lead');
+      await seedRole('other', OTHER_ORG);
+
+      await expect(holdRoles(`owner, ${role}`)).rejects.toMatchObject(
+        refusedBy('members_role_defined'),
+      );
+      expect(await heldRoles()).toBe(SYSTEM_ROLES.OWNER);
+    });
+
+    it('cannot be a role that another request deletes first', async () => {
+      await seedRole('sales');
+
+      const outcome = harness.loseRaceTo(
+        () => harness.owner.writeTarget().organizationRole.delete({ where: whereRole('sales') }),
+        async () =>
+          harness.owner.db.member.updateMany({
+            where: { userId: OWNER },
+            data: { role: 'owner,sales' },
+          }),
+      );
+
+      await expect(outcome).rejects.toMatchObject(refusedBy('members_role_defined'));
+      expect(await heldRoles()).toBe(SYSTEM_ROLES.OWNER);
+    });
+
+    it('stay when the member gets one more role, also if one is not defined now', async () => {
+      const { db } = harness.owner;
+      await seedRole('sales');
+      await seedRole('support');
+      await holdRoles('owner, sales');
+      await db.$executeRaw`ALTER TABLE organization_roles DISABLE TRIGGER organization_roles_unheld`;
+      try {
+        await db.organizationRole.delete({ where: whereRole('sales') });
+      } finally {
+        await db.$executeRaw`ALTER TABLE organization_roles ENABLE TRIGGER organization_roles_unheld`;
+      }
+
+      await holdRoles('owner, sales, support');
+
+      expect(await heldRoles()).toBe('owner, sales, support');
+    });
+
+    it('cannot be renamed, but go with the organization', async () => {
+      const { db } = harness.owner;
+      await seedRole('sales');
+      await holdRoles('owner, sales');
+
+      await expect(
+        db.organizationRole.update({ where: whereRole('sales'), data: { role: 'closers' } }),
+      ).rejects.toMatchObject(refusedBy('organization_roles_unheld'));
+      await db.organization.delete({ where: { id: ORG } });
+
+      expect(await db.organizationRole.count()).toBe(0);
+    });
+  });
+});

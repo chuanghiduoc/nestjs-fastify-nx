@@ -44,7 +44,7 @@ export const TABLE_GRANTS = [
     model: 'User',
     reason:
       'ListMembers joins the account to return it and to search by name, email or status. The acceptance of an invitation reads the status of the inviter.',
-    test: 'libs/modules/src/organizations/infrastructure/repositories/prisma-member.repository.integration.spec.ts',
+    test: 'libs/modules/src/organizations/members.integration.spec.ts',
   },
   {
     accessor: 'modules/upload',
