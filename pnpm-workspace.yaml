@@ -48,7 +48,7 @@ allowBuilds:
 overrides:
   # GHSA-rgw5-rvv9-x895 (high, ReDoS). Capped below the next major per the repo's override policy:
   # an open-ended `>=` let pnpm cross a major boundary and break a peer (see the
-  # @babel/plugin-transform-modules-systemjs incident documented in CLAUDE.md).
+  # @babel/plugin-transform-modules-systemjs incident documented in docs/contributor-gotchas.md).
   brace-expansion: '>=5.0.9 <6'
   yaml: '>=2.8.3 <3'
   picomatch: '>=4.0.4 <5'
@@ -81,7 +81,7 @@ overrides:
   # what powers app.inject()) still declares ^1.0.1 and calls serialize(), so v2 breaks e2e outright.
   # Holding every consumer on 1.1.1 also keeps ONE cookie major in the tree: express@5 and engine.io
   # natively want 0.7.x, and three coexisting majors is what triggers the Nx lockfile-pruning bug
-  # documented in CLAUDE.md. @fastify/cookie@11 declares ^2.0.0 but only calls parseCookie() and
+  # documented in docs/contributor-gotchas.md. @fastify/cookie@11 declares ^2.0.0 but only calls parseCookie() and
   # stringifySetCookie(), which 1.1.1 already exports as forward-compat aliases — verified against
   # its source. Re-verify that when bumping @fastify/cookie; lift this pin once light-my-request
   # moves to cookie v2.

@@ -1,8 +1,10 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
+    "composite": false,
+    "incremental": false,
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["prisma.config.ts", "orval.config.ts", "vitest.workspace.ts", "vitest.setup.ts"]
+  "include": ["*.ts", "**/vitest.config.mts"]
 }

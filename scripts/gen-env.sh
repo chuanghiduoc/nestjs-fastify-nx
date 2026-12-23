@@ -333,6 +333,14 @@ if [[ $CHECK_ONLY -eq 1 ]]; then
   check_app_env .env.scheduler DATABASE_URL REDIS_QUEUE_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY
   check_app_env .env.migration DATABASE_URL
 
+  UNPINNED_IMAGES=()
+  for key in APP_IMAGE MIGRATION_IMAGE; do
+    [[ "$(env_value "$key")" =~ @sha256:[0-9a-f]{64}$ ]] || UNPINNED_IMAGES+=("$key")
+  done
+  if [[ ${#UNPINNED_IMAGES[@]} -gt 0 ]]; then
+    sec::err "Not pinned to a digest (<image>@sha256:<64 hex>): ${UNPINNED_IMAGES[*]}"
+  fi
+
   UNUSABLE_VALUES=()
   for file in .env.api .env.worker; do
     if grep -qxF "MAIL_DEFAULT_EMAIL=${PLACEHOLDER_SENDER}" "$file" 2>/dev/null; then
@@ -360,7 +368,7 @@ if [[ $CHECK_ONLY -eq 1 ]]; then
 
   # A preflight that always exits 0 cannot gate anything — CI and build-prod.sh rely on the status.
   if [[ ${#MISSING[@]} -gt 0 || ${#MISSING_FILES[@]} -gt 0 || ${#STALE_FILES[@]} -gt 0 ||
-    ${#OVERBROAD_FILES[@]} -gt 0 || ${#UNUSABLE_VALUES[@]} -gt 0 || $INVALID_STORAGE_KEY -eq 1 ]]; then
+    ${#OVERBROAD_FILES[@]} -gt 0 || ${#UNPINNED_IMAGES[@]} -gt 0 || ${#UNUSABLE_VALUES[@]} -gt 0 || $INVALID_STORAGE_KEY -eq 1 ]]; then
     sec::err "Environment is incomplete for a production boot."
     [[ ${#STALE_FILES[@]} -gt 0 ]] && sec::log "Run ./scripts/gen-env.sh --prod --force to add the missing keys: ${STALE_FILES[*]}"
     [[ ${#OVERBROAD_FILES[@]} -gt 0 ]] && sec::log "Run ./scripts/gen-env.sh --prod --force to remove these credentials: ${OVERBROAD_FILES[*]}"

@@ -142,7 +142,7 @@ export class VerifyUploadHandler implements ICommandHandler<
     }
   }
 
-  // Streamed, not read into a Buffer: an object here can be tens of gigabytes, and one job
+  // Streamed, not read into a Buffer: an object here can be 2 GiB, and one job
   // materialising all of it would take the worker down with it. The size goes along so a scanner
   // that cannot handle the object says so before the transfer starts.
   private async scan({ key, bucket }: VerifyUploadCommand): Promise<MalwareScanResult> {

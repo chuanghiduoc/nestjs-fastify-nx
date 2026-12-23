@@ -6,18 +6,12 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
-import { GqlContextType } from '@nestjs/graphql';
+import { GqlArgumentsHost, GqlContextType } from '@nestjs/graphql';
 import * as Sentry from '@sentry/nestjs';
 import type { IncomingMessage } from 'node:http';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { I18nService } from 'nestjs-i18n';
-import { ClsService } from 'nestjs-cls';
-import {
-  DomainException,
-  REQUEST_CONTEXT_KEYS,
-  type DomainErrorKind,
-  type RequestContextStore,
-} from '@nestjs-fastify-nx/core';
+import { DomainException, type DomainErrorKind } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS, type ValidationErrorItemDto } from '@nestjs-fastify-nx/contracts';
 import { resolveRequestLocale, translateOrFallback } from '@nestjs-fastify-nx/infra/i18n';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
@@ -29,6 +23,7 @@ import {
   type HealthChecks,
 } from './problem-details.helper';
 import { resolveFastifyCode, resolveFastifyStatus } from './fastify-error-handler';
+import { ClientGraphqlError } from '../../graphql/client-graphql-error';
 
 type RawWithIds = IncomingMessage & { requestId?: string; correlationId?: string };
 
@@ -72,6 +67,39 @@ const PRISMA_ERROR_MAP: Record<string, { status: number; code: string }> = {
   P2024: { status: HttpStatus.SERVICE_UNAVAILABLE, code: ERROR_CODES.SERVICE_UNAVAILABLE }, // connection-pool timeout
 };
 
+const UNAVAILABLE_FAILURE_KINDS = new Set([
+  'DatabaseNotReachable',
+  'ConnectionClosed',
+  'SocketTimeout',
+  'TooManyConnections',
+]);
+const UNAVAILABLE_SQL_STATE = /^(?:08|53|57P)/;
+const CONNECTION_FAILURE_MESSAGE =
+  /^(?:timeout exceeded when trying to connect|Connection terminated|Client has encountered a connection error)/;
+const MAX_CAUSE_DEPTH = 4;
+
+interface DatabaseFailure {
+  readonly message?: unknown;
+  readonly cause?: unknown;
+  readonly meta?: {
+    readonly driverAdapterError?: {
+      readonly cause?: { readonly kind?: unknown; readonly originalCode?: unknown };
+    };
+  };
+}
+
+export function isDatabaseUnavailable(exception: unknown, depth = 0): boolean {
+  if (typeof exception !== 'object' || exception === null || depth > MAX_CAUSE_DEPTH) return false;
+  const { message, cause, meta } = exception as DatabaseFailure;
+  const failure = meta?.driverAdapterError?.cause;
+  return (
+    UNAVAILABLE_FAILURE_KINDS.has(String(failure?.kind)) ||
+    UNAVAILABLE_SQL_STATE.test(String(failure?.originalCode)) ||
+    CONNECTION_FAILURE_MESSAGE.test(String(message)) ||
+    isDatabaseUnavailable(cause, depth + 1)
+  );
+}
+
 // Structural detection (not `instanceof`) so the filter needs no compile-time dependency on
 // @prisma/client internals. Matches Prisma's known-request errors, which always carry a `Pxxxx` code.
 export function isPrismaKnownError(
@@ -103,16 +131,13 @@ export function isPrismaError(exception: unknown): exception is { name: string }
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
 
-  constructor(
-    private readonly i18n: I18nService,
-    private readonly cls: ClsService<RequestContextStore>,
-  ) {}
+  constructor(private readonly i18n: I18nService) {}
 
   async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
     // Mercurius owns GraphQL error formatting — re-throw into the GraphQL envelope.
     if (host.getType<GqlContextType>() === 'graphql') {
-      this.reportGraphqlFailure(exception);
-      throw exception;
+      const { req } = GqlArgumentsHost.create(host).getContext<{ req: FastifyRequest }>();
+      throw await this.toGraphqlFailure(exception, req);
     }
 
     const ctx = host.switchToHttp();
@@ -146,22 +171,26 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       );
   }
 
-  private reportGraphqlFailure(exception: unknown): void {
-    // Classified the same way as the REST path. Testing `instanceof HttpException` here instead
-    // would treat every DomainException as a 500 — it deliberately is not one — and page on
-    // ordinary 4xx domain failures such as a malformed cursor.
-    if (normalizeException(exception).status < 500) return;
-    this.logger.error({ err: exception }, 'Unhandled GraphQL exception');
-    const requestId = this.cls.get(REQUEST_CONTEXT_KEYS.requestId);
-    const correlationId = this.cls.get(REQUEST_CONTEXT_KEYS.correlationId);
-    Sentry.captureException(exception, { tags: { requestId, correlationId } });
+  private async toGraphqlFailure(exception: unknown, request: FastifyRequest): Promise<unknown> {
+    const normalized = normalizeException(exception);
+    if (normalized.status >= HttpStatus.INTERNAL_SERVER_ERROR) return exception;
+    await this.translateNormalized(normalized, resolveRequestLocale(request));
+    this.reportHttpFailure(exception, normalized, {
+      url: sanitizeUrlForLogging(request.url),
+      raw: request.raw,
+    });
+    return new ClientGraphqlError(normalized.detail ?? normalized.title, normalized);
   }
 
   private reportHttpFailure(
     exception: unknown,
-    { status, code }: NormalizedError,
+    { status, code, checks }: NormalizedError,
     { url, raw }: { url: string | undefined; raw: RawWithIds },
   ): void {
+    if (checks) {
+      this.logger.warn({ url, checks }, 'Health check reported a failing dependency');
+      return;
+    }
     if (status >= 500) {
       this.logger.error({ err: exception, url }, 'Unhandled exception');
       Sentry.captureException(exception, {
@@ -200,7 +229,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         if (item.messageKey) {
           const translated = await translateOrFallback(this.i18n, item.messageKey, {
             lang,
-            args: { path: item.path, ...(item.constraint ?? {}) },
+            args: { path: item.path, ...normalized.args, ...(item.constraint ?? {}) },
           });
           item.message = translated;
         }
@@ -243,6 +272,13 @@ const DOMAIN_KIND_STATUS: Record<DomainErrorKind, HttpStatus> = {
 
 export function normalizeException(exception: unknown): NormalizedError {
   if (exception instanceof DomainException) return fromDomainException(exception);
+  if (isDatabaseUnavailable(exception)) {
+    return {
+      status: HttpStatus.SERVICE_UNAVAILABLE,
+      title: statusTitle(HttpStatus.SERVICE_UNAVAILABLE),
+      code: ERROR_CODES.SERVICE_UNAVAILABLE,
+    };
+  }
   if (isFastifyLevelError(exception)) return fromFastifyError(exception);
   if (isPrismaError(exception)) return fromPrismaError(exception);
   if (exception instanceof HttpException) return fromHttpException(exception);

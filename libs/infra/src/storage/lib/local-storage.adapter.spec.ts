@@ -300,6 +300,21 @@ describe('LocalStorageAdapter', () => {
     expect(await adapter.deleteObjectsOlderThan('uploads', new Date())).toBe(0);
   });
 
+  it('expires staged objects although a foreign file lies in the staging folder', async () => {
+    const past = new Date('2020-01-01T00:00:00.000Z');
+    const staging = join(root, 'objects/uploads/uploads');
+    await adapter.uploadStream('uploads/u1/o1/a.png', Readable.from([PNG]), {
+      contentType: 'image/png',
+      size: PNG.length,
+    });
+    await writeFile(join(staging, '.nfs0001'), 'x');
+    for (const name of ['u1/o1/a.png', '.nfs0001']) await utimes(join(staging, name), past, past);
+
+    await adapter.deleteObjectsOlderThan('uploads', new Date('2021-01-01T00:00:00.000Z'));
+
+    expect(await adapter.head('uploads/u1/o1/a.png')).toBeNull();
+  });
+
   it('narrows a storage port to the local adapter and refuses any other driver', () => {
     expect(requireLocalStorage(adapter)).toBe(adapter);
     expect(() => requireLocalStorage({} as StoragePort)).toThrow(/STORAGE_DRIVER=local/);

@@ -92,7 +92,7 @@ describe('buildPinoLoggerConfig', () => {
       serializers.err(
         Object.assign(new Error('postgresql://admin:secret@db/app'), { code: 'P2024' }),
       ),
-    ).toEqual({ type: 'Error', code: 'P2024' });
+    ).toEqual({ type: 'Error', code: 'P2024', frames: expect.any(Array) });
   });
 
   it('applies the sensitive redaction list', () => {

@@ -399,7 +399,8 @@ CREATE POLICY "audit_logs_tenant_write" ON "audit_logs" FOR INSERT
   WITH CHECK ("organizationId" IS NULL OR "organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 
 -- Idempotent partition factory called from the scheduler's daily cron and below to seed the
--- initial window. `IF NOT EXISTS` covers concurrent ticks. Runtime scheduler roles must not own
+-- initial window. `IF NOT EXISTS` covers a repeated tick. Two concurrent calls for a new month can
+-- fail with 42P07, and the partition still exists. Runtime scheduler roles must not own
 -- application tables, so this runs SECURITY DEFINER with a fixed search_path, scoped to the
 -- migration role and revoked from PUBLIC.
 -- Schema-qualified: `CREATE SCHEMA IF NOT EXISTS "public"` above does not change the migration

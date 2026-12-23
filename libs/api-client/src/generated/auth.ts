@@ -10,7 +10,8 @@
  * ### Response shapes
  *
  * - **Success** — endpoints return the resource directly (Stripe-style: no envelope). List endpoints return a `ListResponseDto` with `object: "list"`, `data[]`, and `hasMore`.
- * - **Errors** — every error response uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with `Content-Type: application/problem+json`. Branch on the `code` field (snake_case, stable) — never the human-readable `title`/`detail`.
+ * - **Errors** — every error response under `/api/v1` uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with `Content-Type: application/problem+json`. Branch on the `code` field (snake_case, stable) — never the human-readable `title`/`detail`. A refusal from Better Auth itself is `{ code, message }`.
+ * - **Every write** can also answer `413` (the body is too large) and `415` (the `Content-Type` is not supported).
  * - **Validation errors** carry an additional `errors[]` array with one entry per offending field; entries include `path`, `code`, `message`, `rule`, and `constraint`.
  *
  * ### Correlation
@@ -40,9 +41,11 @@ import type {
   GetOrganizationParams,
   GetSession200,
   GetSessionParams,
+  Invitation,
   LinkSocialAccount200,
   LinkSocialAccountBody,
   ListUserAccounts200Item,
+  Member,
   Ok200,
   Organization,
   OrganizationAcceptInvitation200,
@@ -50,23 +53,30 @@ import type {
   OrganizationAddTeamMember200,
   OrganizationAddTeamMemberBody,
   OrganizationCancelInvitationBody,
+  OrganizationCheckSlug200,
   OrganizationCheckSlugBody,
   OrganizationCreateBody,
+  OrganizationCreateRole200,
   OrganizationCreateRoleBody,
   OrganizationCreateTeam200,
   OrganizationCreateTeamBody,
   OrganizationDeleteBody,
+  OrganizationDeleteRole200,
   OrganizationDeleteRoleBody,
   OrganizationGetActiveMember200,
+  OrganizationGetActiveMemberRole200,
   OrganizationGetActiveMemberRoleParams,
   OrganizationGetInvitation200,
   OrganizationGetInvitationParams,
+  OrganizationGetRole200,
   OrganizationGetRoleParams,
   OrganizationHasPermission200,
   OrganizationHasPermissionBody,
   OrganizationLeaveBody,
   OrganizationListInvitationsParams,
+  OrganizationListMembers200,
   OrganizationListMembersParams,
+  OrganizationListRoles200Item,
   OrganizationListRolesParams,
   OrganizationListTeamMembers200Item,
   OrganizationListTeamMembersParams,
@@ -85,6 +95,7 @@ import type {
   OrganizationRemoveTeamMemberBody,
   OrganizationSetActiveTeamBody,
   OrganizationUpdateBody,
+  OrganizationUpdateRole200,
   OrganizationUpdateRoleBody,
   OrganizationUpdateTeam200,
   OrganizationUpdateTeamBody,
@@ -528,7 +539,7 @@ export const getAuth = () => {
   const organizationCancelInvitation = (
     organizationCancelInvitationBody: OrganizationCancelInvitationBody,
   ) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<Invitation>({
       url: `/api/auth/organization/cancel-invitation`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -572,7 +583,7 @@ export const getAuth = () => {
     });
   };
   const organizationListInvitations = (params?: OrganizationListInvitationsParams) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<Invitation[]>({
       url: `/api/auth/organization/list-invitations`,
       method: 'GET',
       params,
@@ -588,7 +599,7 @@ export const getAuth = () => {
     });
   };
   const organizationCheckSlug = (organizationCheckSlugBody: OrganizationCheckSlugBody) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationCheckSlug200>({
       url: `/api/auth/organization/check-slug`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -620,7 +631,7 @@ export const getAuth = () => {
     });
   };
   const organizationLeave = (organizationLeaveBody: OrganizationLeaveBody) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<Member>({
       url: `/api/auth/organization/leave`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -638,14 +649,14 @@ export const getAuth = () => {
     });
   };
   const organizationListMembers = (params?: OrganizationListMembersParams) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationListMembers200>({
       url: `/api/auth/organization/list-members`,
       method: 'GET',
       params,
     });
   };
   const organizationGetActiveMemberRole = (params?: OrganizationGetActiveMemberRoleParams) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationGetActiveMemberRole200>({
       url: `/api/auth/organization/get-active-member-role`,
       method: 'GET',
       params,
@@ -754,7 +765,7 @@ export const getAuth = () => {
     });
   };
   const organizationCreateRole = (organizationCreateRoleBody: OrganizationCreateRoleBody) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationCreateRole200>({
       url: `/api/auth/organization/create-role`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -762,7 +773,7 @@ export const getAuth = () => {
     });
   };
   const organizationDeleteRole = (organizationDeleteRoleBody: OrganizationDeleteRoleBody) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationDeleteRole200>({
       url: `/api/auth/organization/delete-role`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -770,21 +781,21 @@ export const getAuth = () => {
     });
   };
   const organizationListRoles = (params?: OrganizationListRolesParams) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationListRoles200Item[]>({
       url: `/api/auth/organization/list-roles`,
       method: 'GET',
       params,
     });
   };
   const organizationGetRole = (params?: OrganizationGetRoleParams) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationGetRole200>({
       url: `/api/auth/organization/get-role`,
       method: 'GET',
       params,
     });
   };
   const organizationUpdateRole = (organizationUpdateRoleBody: OrganizationUpdateRoleBody) => {
-    return customAxiosInstance<unknown>({
+    return customAxiosInstance<OrganizationUpdateRole200>({
       url: `/api/auth/organization/update-role`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

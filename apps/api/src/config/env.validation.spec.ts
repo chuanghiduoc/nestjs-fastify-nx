@@ -220,6 +220,12 @@ describe('validateConfig', () => {
     );
   });
 
+  it('rejects the cache password that .env.example publishes', () => {
+    expect(() =>
+      validateConfig({ ...baseProdEnv, REDIS_CACHE_PASSWORD: 'cache_dev_password' }),
+    ).toThrow(/REDIS_CACHE_PASSWORD/);
+  });
+
   it('defaults EVENT_PUBLISHER_DRIVER to outbox', () => {
     const { EVENT_PUBLISHER_DRIVER: _omit, ...withoutDriver } = baseProdEnv;
     expect(validateConfig(withoutDriver).EVENT_PUBLISHER_DRIVER).toBe('outbox');

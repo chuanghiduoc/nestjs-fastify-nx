@@ -6,7 +6,7 @@
     "invalid_range": "occurredFrom must not be later than occurredUntil"
   },
   "upload": {
-    "mime_not_allowed": "Mime type \"{contentType}\" is not allowed",
+    "mime_not_allowed": "This file type is not allowed",
     "object_not_found": "No object stored at that key",
     "size_out_of_range": "Object size is outside the allowed range (1..{max} bytes)",
     "magic_bytes_mismatch": "Magic bytes do not match the declared Content-Type",

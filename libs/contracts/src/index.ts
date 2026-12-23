@@ -2,6 +2,7 @@
 // Integration event types will be added here as modules need to communicate
 // across boundaries. Domain event base lives in @nestjs-fastify-nx/core.
 export { QueryBoolean } from './lib/dto/query-boolean';
+export { IsoInstant } from './lib/dto/iso-instant';
 export { IsStorableTime } from './lib/dto/is-storable-time';
 export {
   ListResponseDto,

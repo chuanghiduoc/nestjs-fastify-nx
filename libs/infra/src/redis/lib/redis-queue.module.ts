@@ -9,7 +9,7 @@ import { QUEUE_COMMAND_OPTIONS, queueRedisBackend } from './queue-connection';
 /**
  * DI token for the shared ioredis client connected to the BullMQ Redis
  * instance. Injecting this avoids opening a second connection for
- * idempotency guards (e.g. SETNX email dedup key) that live in processors.
+ * idempotency guards (e.g. the sent marker of an email) that live in processors.
  *
  * Consumers inject `Redis` directly — the wrapper class is an implementation
  * detail; the token still resolves to the underlying ioredis instance.

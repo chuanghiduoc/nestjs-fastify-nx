@@ -128,9 +128,15 @@ reaches all three app env files.
 # Then replace the placeholders it cannot know: BETTER_AUTH_URL, FRONTEND_BASE_URL,
 # CORS_ORIGINS and MAIL_* must point at your real hosts before this is exposed.
 
-# Start infrastructure + apps
+# Start infrastructure + apps. Use the same three commands to upgrade to a new release: the first
+# two run while the previous release serves requests. Stop when one of them fails.
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
 ```
+
+Do not upgrade with `up -d` alone. It removes the containers of the previous release before the
+migration starts. If that migration fails, the api, worker and scheduler stay stopped.
 
 `--force` does not change a secret that `.env` already has. It takes the credentials from `.env`,
 keeps your other values in each per-app file (hosts, extra keys, and the host and database of
@@ -254,6 +260,9 @@ docker compose --env-file .env \
   -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.lite.yml up -d
 ```
 
+To upgrade, first run the two one-shot commands above (`migration`, then `db-grants`) with the same
+three `-f` options.
+
 Compose still interpolates the Garage service definitions, so keep the `GARAGE_*` values that
 `gen-env.sh` generates even though the containers never start. Back up the `local_storage` volume
 together with Postgres — `stored_files` rows point at its contents.
@@ -268,6 +277,9 @@ worker (the api decides whether a confirmed upload waits in `VERIFYING`, the wor
 docker compose --env-file .env \
   -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.malware-scan.yml up -d
 ```
+
+To upgrade, first run the two one-shot commands above (`migration`, then `db-grants`) with the same
+three `-f` options.
 
 The overlay also stacks on `compose.lite.yml` (the worker scans straight from the local volume),
 but budget for it: the scanner alone measured 977 MiB idle, so lite plus scanning needs roughly
@@ -509,7 +521,7 @@ Place any L7 reverse proxy in front of the api service that appends the connecti
 >
 > **Connection pool budget**: `(API_REPLICAS + WORKER_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX` must stay below your Postgres `max_connections` (100 on a default installation). If replicas × pool would exceed the budget, add PgBouncer in transaction mode in front of Postgres — see [Connection Pooling](#connection-pooling) below.
 
-- **Scheduler**: Multiple replicas are supported through the Redis owner-token lease at `bull:scheduler:leader`; followers keep their cron and outbox loops idle. The production compose file remains at one replica by default to minimize idle resources. During failover, the 30-second lease TTL bounds takeover time.
+- **Scheduler**: Multiple replicas are supported through the Redis owner-token lease at `bull:scheduler:leader`; followers keep their cron and outbox loops idle. The production compose file remains at one replica by default to minimize idle resources. A follower tries to take the lease every 10 seconds, so a takeover needs at most the 30-second lease TTL plus 10 seconds.
 
 ## Capacity limits
 
@@ -521,6 +533,7 @@ you commit to a throughput value.
 | Outbox relay                        | One leader claims at most `OUTBOX_BATCH_SIZE` × `OUTBOX_MAX_BATCHES_PER_TICK` (50 × 20 = 1000) events per poll and dispatches 8 at a time (`OUTBOX_DISPATCH_CONCURRENCY`) | `outbox_lag_seconds` increases. More scheduler replicas give failover, not throughput   |
 | Email queue                         | 5 jobs at a time per worker replica, and 100 jobs per minute for all replicas together (`WORKER_EMAIL_LIMITER_MAX`)                                                       | Jobs wait. More worker replicas do not increase the rate limit                          |
 | Upload verification queue           | 5 jobs at a time per worker replica (`WORKER_UPLOAD_CONCURRENCY`)                                                                                                         | Files stay in `VERIFYING`                                                               |
+| Multipart uploads                   | 4 requests at a time per api process and 2 per user (`UPLOAD_MAX_CONCURRENT_REQUESTS`, `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER`)                                         | The api answers `429`                                                                   |
 | `postgres` in `compose.prod.yml`    | 1 CPU, 1 GB, `max_connections=100`                                                                                                                                        | Queries become slow, or connections are refused                                         |
 | `redis-queue` in `compose.prod.yml` | 256 MB, no `maxmemory`                                                                                                                                                    | The kernel stops the container. The append-only file can lose the last second of writes |
 
@@ -588,7 +601,7 @@ end of the transaction. Do not use session-scoped state through the pooler:
 
 Transaction-scoped state is safe. The tenant binding uses `set_config(..., true)`, which has the
 same scope as `SET LOCAL`. Personal-workspace provisioning uses `pg_advisory_xact_lock`. Both end
-with the transaction. The `max_prepared_statements` setting in the example `pgbouncer.ini` enables the Prisma prepared-statement cache in transaction mode (pgbouncer 1.21 or later).
+with the transaction. The `MAX_PREPARED_STATEMENTS` variable in `examples/pgbouncer/compose.pgbouncer.yml` enables the Prisma prepared-statement cache in transaction mode (pgbouncer 1.21 or later).
 
 ### Option A — Direct connection (boilerplate default)
 
@@ -655,9 +668,13 @@ Point `DATABASE_URL` at the managed pooler endpoint and `DATABASE_DIRECT_URL`
 at the direct instance endpoint. No extra compose service needed.
 
 ```bash
-DATABASE_URL=postgresql://user:pass@proxy.rds.amazonaws.com:5432/nestjs_db
-DATABASE_DIRECT_URL=postgresql://user:pass@db.rds.amazonaws.com:5432/nestjs_db
+DATABASE_URL=postgresql://api_user:pass@proxy.rds.amazonaws.com:5432/nestjs_db
+DATABASE_DIRECT_URL=postgresql://owner:pass@db.rds.amazonaws.com:5432/nestjs_db
 ```
+
+Use two different accounts. The owner of the tables runs the migrations. Each app connects with its
+own role from `docker/postgres/provision-runtime-roles.sh`. Row-level security does not bind the
+owner, so the api and the worker do not start in production with that account.
 
 The migration container and Prisma CLI automatically use `DATABASE_DIRECT_URL`
 when set — no code changes required.

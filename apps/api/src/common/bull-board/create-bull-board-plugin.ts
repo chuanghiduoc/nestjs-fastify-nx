@@ -14,7 +14,11 @@ import {
   QUEUE_PRODUCER_OPTIONS,
 } from '@nestjs-fastify-nx/infra/redis';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { QUEUE_NAMES, sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
+import {
+  QUEUE_NAMES,
+  redactSecretEmailBody,
+  sanitizeUrlForLogging,
+} from '@nestjs-fastify-nx/shared';
 import { clientNetworkKey } from '../auth-http/client-network';
 import {
   redisFixedWindowCharge,
@@ -218,13 +222,19 @@ function createQueues(opts: BullBoardOptions): Queue[] {
   );
 }
 
+function createQueueView(queue: Queue): BullMQAdapter {
+  const view = new BullMQAdapter(queue);
+  view.setFormatter('data', redactSecretEmailBody);
+  return view;
+}
+
 export function createBullBoardPlugin(opts: BullBoardOptions) {
   return async function bullBoardPlugin(fastify: FastifyInstance) {
     const serverAdapter = new FastifyAdapter();
     serverAdapter.setBasePath(opts.basePath);
 
     const rawQueues = createQueues(opts);
-    const queues = rawQueues.map((q) => new BullMQAdapter(q));
+    const queues = rawQueues.map((queue) => createQueueView(queue));
 
     createBullBoard({ queues, serverAdapter });
     // Must run after createBullBoard — it installs the library default handler unconditionally.

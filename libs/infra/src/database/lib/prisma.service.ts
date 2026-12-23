@@ -48,6 +48,7 @@ type TenantScope =
 interface BoundTransaction {
   readonly client: TransactionClient;
   organizationId: string | null;
+  binding?: Promise<void>;
 }
 
 function tenantContextRequired(): DomainException {
@@ -67,6 +68,9 @@ function tenantContextRequired(): DomainException {
   });
 }
 
+const UNANSWERED_QUERY_GRACE_MS = 5_000;
+const TCP_KEEPALIVE_DELAY_MS = 10_000;
+
 function buildPgAdapter(
   connectionString: string,
   options: {
@@ -75,13 +79,17 @@ function buildPgAdapter(
     applicationName: string;
   },
 ): PrismaPg {
+  const statementTimeoutMs = intEnv('DATABASE_STATEMENT_TIMEOUT_MS', 30_000);
   return new PrismaPg({
     connectionString,
     max: options.poolMax,
     min: options.poolMin,
     idleTimeoutMillis: intEnv('DATABASE_IDLE_TIMEOUT_MS', 10_000),
     connectionTimeoutMillis: intEnv('DATABASE_CONNECTION_TIMEOUT_MS', 5_000),
-    statement_timeout: intEnv('DATABASE_STATEMENT_TIMEOUT_MS', 30_000),
+    statement_timeout: statementTimeoutMs,
+    query_timeout: statementTimeoutMs && statementTimeoutMs + UNANSWERED_QUERY_GRACE_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: TCP_KEEPALIVE_DELAY_MS,
     application_name: options.applicationName,
   });
 }
@@ -220,7 +228,11 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   }
 
   get hasTenantContext(): boolean {
-    return this.resolveOrganizationId() !== undefined;
+    return this.organizationId !== undefined;
+  }
+
+  get organizationId(): string | undefined {
+    return this.resolveOrganizationId();
   }
 
   async runInOrganization<R>(organizationId: string, fn: () => Promise<R>): Promise<R> {
@@ -248,12 +260,14 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   }
 
   private async joinTransaction(active: BoundTransaction, organizationId: string): Promise<void> {
-    if (active.organizationId === organizationId) return;
-    if (active.organizationId !== null) {
+    if (active.organizationId === null) {
+      active.organizationId = organizationId;
+      active.binding = this.bindTenant(active.client, organizationId);
+    }
+    if (active.organizationId !== organizationId) {
       throw new Error('The active transaction is bound to another organization');
     }
-    await this.bindTenant(active.client, organizationId);
-    active.organizationId = organizationId;
+    await active.binding;
   }
 
   private async bindTenant(client: TransactionClient, organizationId: string): Promise<void> {

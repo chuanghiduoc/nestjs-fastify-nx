@@ -1,7 +1,7 @@
 export { generateId, generateCorrelationId, isPostgresUuid } from './lib/id';
 export { ACCESS_FILTER_TRUNCATED_CODE } from './lib/access-filter-code';
 export { QUEUE_NAMES, BULL_JOB_NAMES, type QueueName } from './lib/queue-names';
-export { RETRIED_JOB_OPTIONS } from './lib/job-options';
+export { EMAIL_JOB_ATTEMPTS, RETRIED_JOB_OPTIONS } from './lib/job-options';
 export {
   EMAIL_TEMPLATES,
   GENERIC_EMAIL_TEMPLATE,
@@ -23,6 +23,7 @@ export {
 export { intEnv, positiveIntEnv, boolEnv, stringEnv } from './lib/env-readers';
 export {
   envFlag,
+  isPublishedExampleCredential,
   databaseEnvShape,
   redisQueueEnvShape,
   storageEnvShape,

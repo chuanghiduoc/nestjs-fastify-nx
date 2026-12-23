@@ -1,7 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-import { CursorPaginationDto, IsStorableTime } from '@nestjs-fastify-nx/contracts';
+import { CursorPaginationDto, IsoInstant } from '@nestjs-fastify-nx/contracts';
 
 export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
   @ApiPropertyOptional({
@@ -37,8 +36,7 @@ export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
     example: '2026-08-01T00:00:00.000Z',
   })
   @IsOptional()
-  @Type(() => Date)
-  @IsStorableTime()
+  @IsoInstant()
   occurredFrom?: Date;
 
   @ApiPropertyOptional({
@@ -48,7 +46,6 @@ export class ListAuditLogsCursorFilterDto extends CursorPaginationDto {
     example: '2026-08-31T23:59:59.999Z',
   })
   @IsOptional()
-  @Type(() => Date)
-  @IsStorableTime()
+  @IsoInstant()
   occurredUntil?: Date;
 }

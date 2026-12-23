@@ -42,6 +42,16 @@ services:
           cpus: '0.25'
 
   redis-cache:
+    command:
+      [
+        'redis-server',
+        '--requirepass',
+        '${REDIS_CACHE_PASSWORD:?REDIS_CACHE_PASSWORD is required}',
+        '--maxmemory',
+        '32mb',
+        '--maxmemory-policy',
+        'allkeys-lru',
+      ]
     mem_limit: 64m
     cpus: 0.25
     deploy:

@@ -6,3 +6,5 @@ export const RETRIED_JOB_OPTIONS: JobsOptions = {
   removeOnComplete: { age: 30 * 24 * 60 * 60, count: 10_000 },
   removeOnFail: { age: 30 * 24 * 60 * 60, count: 1_000 },
 };
+
+export const EMAIL_JOB_ATTEMPTS = 10;

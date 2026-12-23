@@ -13,6 +13,7 @@ import { buildProblemDetails, sendProblem } from '../filters/problem-details.hel
 import { maskBetterAuthServerResponse } from '../filters/better-auth-response';
 import { RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS } from './auth-rate-limits';
 import type { AuthAttemptSettler } from './auth-rate-limits';
+import { findTextLengthErrors } from './auth-text-lengths';
 import { findMemberListErrors } from './member-list-query';
 import { findMalformedIdErrors } from './organization-request-ids';
 
@@ -103,6 +104,8 @@ export function createBetterAuthRouteHandler(
 function findInputErrors({ url, query, body }: FastifyRequest): ValidationErrorItemDto[] {
   const nulCharacterError = findNulCharacterError(query) ?? findNulCharacterError(body);
   if (nulCharacterError) return [nulCharacterError];
+  const lengthErrors = findTextLengthErrors(body);
+  if (lengthErrors.length > 0) return lengthErrors;
   if (!url.startsWith(ORGANIZATION_ROUTES)) return [];
   const idErrors = [query, body].flatMap(findMalformedIdErrors);
   return url.startsWith(MEMBER_LIST_ROUTE)

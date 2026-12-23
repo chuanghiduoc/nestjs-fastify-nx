@@ -22,10 +22,8 @@ updates:
       prefix-development: chore(deps-dev)
       include: scope
     ignore:
-      # @opentelemetry/core 3.0 only pairs with the experimental 0.300.x line, where
-      # sdk-trace-base is gone (replaced by sdk-trace). This repo still imports
-      # sdk-trace-base, so the whole OpenTelemetry set has to move in one change.
-      # pnpm-workspace.yaml caps core below 3 for the same reason.
+      # Each major of @opentelemetry/core pairs with one experimental 0.x line, so the whole
+      # OpenTelemetry set has to move in one change.
       - dependency-name: '@opentelemetry/core'
         update-types: [version-update:semver-major]
       # graphql 17 breaks the mercurius stack — mercurius@16 peers `graphql ^16`
@@ -34,7 +32,7 @@ updates:
       - dependency-name: graphql
         update-types: [version-update:semver-major]
       # cookie v2 breaks light-my-request's cookie.serialize() call and triggers an Nx 23 lockfile
-      # pruning defect for worker/scheduler images; see CLAUDE.md's dependency hold-back record.
+      # pruning defect for worker/scheduler images; see docs/contributor-gotchas.md.
       - dependency-name: cookie
         update-types: [version-update:semver-major]
       # TypeScript 7 (the native/Go `@typescript/native` compiler) is not yet

@@ -147,7 +147,7 @@ function networkLimiterOptions(
       // x-request-id header (rate-limit throws this body into setErrorHandler).
       const { requestId } = ensureRequestIds(req.raw, req.headers);
       return {
-        // Shared helper so a rate-limit 429 matches a ThrottlerGuard 429 byte for byte.
+        // Shared helper so a rate-limit 429 has the same shape as a ThrottlerGuard 429.
         ...buildProblemDetails({
           status: HttpStatus.TOO_MANY_REQUESTS,
           title: 'Too Many Requests',

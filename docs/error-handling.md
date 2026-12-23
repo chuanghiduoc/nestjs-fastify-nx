@@ -223,7 +223,7 @@ Verified by `global-exception-filter-redaction.spec.ts` and `graphql-error-forma
 ## Other transports
 
 - **GraphQL** — `graphql-error-formatter.ts` masks internal failures but passes a `DomainException`
-  through, because it is raised for the client to read. Match on `err.kind`, never on a status.
+  through, because it is raised for the client to read. Match on `extensions.code`, never on a status.
 - **Worker / scheduler** — no HTTP layer exists. A `DomainException` is caught by the outbox relay
   or the BullMQ processor, which log `code` and honour `permanent`.
 - **Fastify-level** — errors raised before the Nest pipeline are normalised into the same

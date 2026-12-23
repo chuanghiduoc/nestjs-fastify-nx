@@ -86,7 +86,7 @@ code. Stats from old query shapes do not carry over.
 
 Skip this overlay entirely. Managed providers typically have
 `pg_stat_statements` pre-enabled via their platform configuration. The
-migration in this repo (`prisma/migrations/20260601100000_pg_stat_statements/`)
+migration in this repo (`prisma/migrations/20260501000000_init/`)
 runs `CREATE EXTENSION IF NOT EXISTS pg_stat_statements` which registers the
 extension in your database automatically when the library is already loaded.
 

@@ -30,6 +30,7 @@ import { LocalDownloadQueryDto } from './local-download-query.dto';
 
 const FILE_FIELD = 'file';
 const MAX_FORM_FIELDS = 16;
+const MAX_FORM_FIELD_BYTES = 8 * 1024;
 const UPLOAD_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 
 @ApiExcludeController()
@@ -37,11 +38,15 @@ const UPLOAD_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 @Controller(LOCAL_STORAGE_CONTROLLER_PATH)
 export class LocalStorageController {
   private readonly storage: LocalStorageAdapter;
-  private readonly partLimits: Record<'fileSize' | 'files' | 'fields' | 'parts', number>;
+  private readonly partLimits: Record<
+    'fieldSize' | 'fileSize' | 'files' | 'fields' | 'parts',
+    number
+  >;
 
   constructor(@Inject(STORAGE_PORT) storage: StoragePort, config: ConfigService<EnvConfig, true>) {
     this.storage = requireLocalStorage(storage);
     this.partLimits = {
+      fieldSize: MAX_FORM_FIELD_BYTES,
       fileSize: config.get('UPLOAD_MAX_FILE_BYTES', { infer: true }) + 1,
       files: Number.MAX_SAFE_INTEGER,
       fields: Number.MAX_SAFE_INTEGER,
@@ -52,15 +57,12 @@ export class LocalStorageController {
   @Post(LOCAL_STORAGE_UPLOAD_ROUTE)
   @Throttle(UPLOAD_LIMIT)
   @HttpCode(HttpStatus.NO_CONTENT)
-  async upload(
-    @Req() request: FastifyRequest,
-    @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<void> {
+  async upload(@Req() request: FastifyRequest): Promise<void> {
     try {
       await this.receive(request);
-    } catch (err) {
-      reply.header('connection', 'close');
-      throw err;
+    } finally {
+      request.raw.unpipe();
+      request.raw.resume();
     }
   }
 
@@ -87,7 +89,6 @@ export class LocalStorageController {
   }
 
   @Get(LOCAL_STORAGE_DOWNLOAD_ROUTE)
-  @Throttle(UPLOAD_LIMIT)
   async download(@Query() query: LocalDownloadQueryDto, @Res() reply: FastifyReply): Promise<void> {
     const download = await this.storage.openSignedDownload(query);
     if (!download) throw new NotFoundException();

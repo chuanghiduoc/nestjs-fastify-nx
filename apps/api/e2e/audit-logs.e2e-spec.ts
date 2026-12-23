@@ -170,16 +170,21 @@ describe('Audit logs E2E', () => {
     expect(res.body.code).toBe('validation_failed');
   });
 
-  it.each(['0000-01-01T00:00:00.000Z', '%2B010000-01-01T00:00:00.000Z'])(
-    'rejects occurredFrom %s, which the database cannot store, with 422',
-    async (time) => {
+  it.each([
+    ['0000-01-01T00:00:00.000Z', 'wrong_type'],
+    ['+010000-01-01T00:00:00.000Z', 'wrong_type'],
+    ['9999-12-31T23:59:59-07:00', 'out_of_range'],
+  ])(
+    'rejects occurredFrom %s, which the database cannot store, with 422 %s',
+    async (occurredFrom, code) => {
       const res = await request(ctx.app.getHttpServer())
-        .get(`/api/v1/audit-logs?occurredFrom=${time}`)
+        .get('/api/v1/audit-logs')
+        .query({ occurredFrom })
         .set('Cookie', cookie)
         .expect(422);
 
       expect(res.body.code).toBe('validation_failed');
-      expect(res.body.errors[0]).toMatchObject({ path: 'occurredFrom', code: 'out_of_range' });
+      expect(res.body.errors[0]).toMatchObject({ path: 'occurredFrom', code });
     },
   );
 

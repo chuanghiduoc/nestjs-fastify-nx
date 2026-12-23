@@ -11,7 +11,7 @@ export class ConfirmUploadDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(256)
-  @Matches(/^uploads\/[\w-]+\/[\w-]+\/[\w.-]+$/, {
+  @Matches(/^uploads\/[\w-]+\/[\w-]+\/[A-Za-z0-9][\w.-]*$/, {
     message:
       'key must be a previously issued uploads/<user-id>/<organization-id>/<file-id>.<ext> path',
   })

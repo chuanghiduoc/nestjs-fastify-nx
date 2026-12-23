@@ -11,8 +11,9 @@ variable "IMAGE_TAG" {
 }
 
 target "_production" {
-  context    = "."
-  dockerfile = "Dockerfile"
+  context         = "."
+  dockerfile      = "Dockerfile"
+  no-cache-filter = ["runtime"]
 }
 
 target "app" {

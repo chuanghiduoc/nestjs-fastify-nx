@@ -195,7 +195,7 @@ If the partition of the current month is missing, for example after a restore, r
 
 ## 4. Redis down
 
-**Symptom:** API returns 503 on health check (`/api/v1/health/ready`). BullMQ job processing halted. Session validation failing or slow (Better Auth cache miss).
+**Symptom:** API returns 503 on health check (`/api/v1/health/ready`). BullMQ job processing halted. Rate-limited sign-in routes answer 503.
 
 **Diagnostic:**
 
@@ -216,11 +216,11 @@ docker compose logs redis-queue --tail=100
 
 - **Session auth**: unaffected. Better Auth is not configured with `secondaryStorage`, so sessions
   always resolve against Postgres — there is no Redis path to lose.
-- **BullMQ**: Jobs queue in memory briefly; if the connection times out, new job enqueues fail with a 500.
+- **BullMQ**: A new job is refused immediately. Nothing waits in memory.
   The queue client retries reconnecting indefinitely with a 3 s cap, so it recovers on its own once
   Redis is back — no restart needed.
 - **Cache (redis-cache)**: Cache misses — all reads go to DB. Expect elevated DB CPU.
-- **Socket.io pub/sub**: Disconnects; WebSocket clients will need to reconnect.
+- **Socket.io pub/sub**: Open sockets stay connected. Only the delivery between api replicas stops until Redis is back.
 
 **Action:**
 
@@ -255,6 +255,14 @@ curl -s http://localhost:3000/api/v1/health/ready | jq .
 
 **Symptom:** Deployment pipeline fails at the migration step. The `migration` container exits non-zero. API/worker containers hang in "Created" state because `service_completed_successfully` is not satisfied.
 
+**Restore service first.** `docker compose up -d` already removed the containers of the previous release. Set `APP_IMAGE` to the digest of that release. Then start the apps without the migration:
+
+```bash
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d --no-deps api worker scheduler
+```
+
+Do not use a plain `up -d` with the older images. `prisma migrate deploy` stops with `P3009` until you resolve the failed record.
+
 **Diagnostic:**
 
 ```bash
@@ -276,7 +284,7 @@ docker compose exec postgres psql -U postgres -d nestjs_db \
 2. If the migration is idempotent and safe to re-run (e.g. a connectivity blip caused the failure):
 
 ```bash
-docker compose run --rm migration
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
 ```
 
 3. If the migration applied partial DDL and must be rolled back:
@@ -329,7 +337,7 @@ sha256sum prisma/migrations/<migration_name>/migration.sql | cut -d ' ' -f 1
 
 1. Restore the edited `migration.sql` to the content of the release that the database applied.
 2. Move the intended change into a new migration: `pnpm db:migrate --name <slug>`.
-3. Re-run deploy: `docker compose run --rm migration`.
+3. Re-run deploy: `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration`.
 
 **After an update from the boilerplate.** The boilerplate changes `init` in place. A project that deployed an older `init` shows drift on `20260501000000_init` although nobody in the project edited it. In that case only:
 
@@ -398,7 +406,7 @@ UPDATE _prisma_migrations
    SET checksum = '<the 64-character digest printed by sha256sum>'
  WHERE migration_name = '20260501000000_init';
 SQL
-docker compose run --rm migration
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
 ```
 
 **Escalation:** If `prisma migrate diff` shows real schema differences, do not update the checksum. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first. Never resolve drift on a database whose schema you did not verify.
@@ -420,7 +428,7 @@ docker compose run --rm migration
 ```bash
 docker compose exec postgres psql -U postgres -d nestjs_db \
   -c "DELETE FROM _prisma_migrations WHERE migration_name = '<missing_migration_name>';"
-docker compose run --rm migration
+docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
 ```
 
 **Escalation:** Do not delete a ledger row until you have verified the live schema.
@@ -442,11 +450,10 @@ docker compose exec api env | grep METRICS
 curl -v http://<api-host>:3000/metrics 2>&1 | grep "< HTTP"
 ```
 
-**IP allow-list gotcha:** The guard uses `socket.remoteAddress` (the TCP peer), **not** `X-Forwarded-For`. With `trustProxy: 1` set, `req.ip` would resolve from XFF and could be forged by a client that reaches a misconfigured ingress. Configure `METRICS_ALLOW_CIDRS` with the direct peer IPs reaching the API process:
+**IP allow-list gotcha:** The guard uses `socket.remoteAddress` (the TCP peer), **not** `X-Forwarded-For`. With `TRUST_PROXY_CIDRS` set, `req.ip` resolves from that header, so the guard does not use it. Configure `METRICS_ALLOW_CIDRS` with the direct peer IPs reaching the API process:
 
 - In Kubernetes: the Prometheus pod CIDR (e.g. `10.244.0.0/16`), not the node external IP.
-- Behind an internal load balancer: the LB's internal IP range.
-- If the metrics port is the same as the public API port, ensure the edge proxy strips or blocks `X-Forwarded-For` before forwarding to `/metrics`.
+- Do not add the address of a load balancer that also serves public traffic. The guard then accepts each of its clients, for `/metrics` and for `/api/v1/health/dependencies`. Block these two paths at the proxy.
 
 **Action:**
 
@@ -480,7 +487,7 @@ leader-gated; quantile queries across replicas are fine.
 
 **Root cause:** The upload flow is presign -> browser POST -> confirm. A client can abandon staging, or the API can crash between S3 finalization and its HTTP response. Final objects can also outlive a user unless ownership is tracked durably.
 
-**Mitigation in code:** presign writes staging under `uploads/`. Confirm creates a `stored_files` row before copying the exact ETag-checked version to a fresh `files/` key; with `MALWARE_SCANNER_ENABLED=true` the row advances to `VERIFYING` and a verification job is durably enqueued, while the default `false` verifies magic bytes inline and returns `READY`. Retrying after a lost response recovers the same database record and final object. The hourly file cleanup (`ReclaimStaleUploadsHandler` in `modules/upload`) claims stale/rejected rows with optimistic concurrency before deleting S3 data. The daily orphan sweep (`ReclaimOrphanedUploadsHandler`) removes the files of a deleted organization and all files of a deleted user, also the files that this user added to an organization that still exists. The sweep reads up to `STORED_FILE_PURGE_MAX_BATCHES` pages in each run. It steps over a file that still waits for its malware scan, and the next run continues at the last position. Abandoned staging remains bounded by the lifecycle rule below.
+**Mitigation in code:** presign writes staging under `uploads/`. Confirm creates a `stored_files` row before copying the exact ETag-checked version to a fresh `files/` key; with `MALWARE_SCANNER_ENABLED=true` the row advances to `VERIFYING` and then a verification job is added. If the queue refuses the job, a scheduled command adds it again within a minute. The default `false` verifies magic bytes inline and returns `READY`. Retrying after a lost response recovers the same database record and final object. The hourly file cleanup (`ReclaimStaleUploadsHandler` in `modules/upload`) claims stale/rejected rows with optimistic concurrency before deleting S3 data. The daily orphan sweep (`ReclaimOrphanedUploadsHandler`) removes the files of a deleted organization and all files of a deleted user, also the files that this user added to an organization that still exists. The sweep reads up to `STORED_FILE_PURGE_MAX_BATCHES` pages in each run. It steps over a file that still waits for its malware scan, and the next run continues at the last position. Abandoned staging remains bounded by the lifecycle rule below.
 
 A copy timeout does not prove that the write failed. Keep the reserved row even when the destination cannot be checked: the lifecycle rule does not cover `files/`. A retry checks the reserved object's size and content type (its ETag can change under encryption). If missing, it refreshes the reservation and repeats the conditional copy to the same key only for the original staging ETag. If the staged object was replaced, the retry returns a permanent 409 `upload_source_changed`, and the client must request a new presigned upload. Stale cleanup leaves soft-deleted pending files for the retention purge, while rejected files still follow quarantine cleanup.
 
@@ -526,7 +533,8 @@ FROM outbox_events
 WHERE "processedAt" IS NOT NULL
   AND "createdAt" < NOW() - INTERVAL '7 days';
 
--- How many unprocessed rows exist? (these are NEVER deleted by the purge cron)
+-- How many unprocessed rows exist? (the 03:15 cron never deletes them; the 03:50 UTC cron deletes a
+-- parked row after OUTBOX_PARKED_RETENTION_DAYS, 30 by default, and logs it)
 SELECT count(*)
 FROM outbox_events
 WHERE "processedAt" IS NULL;
@@ -620,7 +628,7 @@ Both paths catch `.exe` renamed to `.png`. Check `MALWARE_SCANNER_ENABLED` first
 2. False positive on a legitimate format — extend `SIGNATURES` in `libs/modules/src/upload/domain/file-signature.ts` to recognize the binary header, add a unit test, redeploy worker.
 3. Repeated false positives from a single user — review whether the allow-list in the `presign` DTO is too narrow for the use case.
 
-**Escalation:** Surge of deletions correlated with a single IP range may indicate an automated probe. Tighten `/upload/presign` rate-limit (currently 10/min per session — see `PRESIGN_LIMIT` in `upload.controller.ts`) or add a global ban list.
+**Escalation:** Surge of deletions correlated with a single IP range may indicate an automated probe. Tighten `/upload/presign` rate-limit (currently 10/min per client IP address — see `PRESIGN_LIMIT` in `upload.controller.ts`) or add a global ban list.
 
 ## 10. Compromised or leaked API key
 
@@ -713,11 +721,19 @@ still fails the dispatch and is retried.
 # then copy the artifact OFF-HOST (object storage that is NOT the app's own Garage/S3)
 ```
 
+Only the account that runs the script can read a new dump. Restrict the older ones once:
+`chmod 700 ./backups && chmod 600 ./backups/*.dump`.
+
 **Restore (destructive — overwrites the target DB):**
 
 ```bash
 ./scripts/pg-backup.sh restore ./backups/<db>-<timestamp>.dump
 ```
+
+The restore replaces the `public` schema in one transaction, so a damaged dump leaves the current data
+in place. It first writes the decompressed SQL to `/tmp` in the PostgreSQL container: leave room for it.
+On a new server, start the stack once before the restore. The migration and `db-grants` create the three
+runtime roles that the dump refers to.
 
 **In production**, the script needs the production compose files and the schema owner. Its defaults
 point at the dev stack. This cron entry makes one backup each day at 02:15 (host time). Replace the

@@ -115,13 +115,13 @@ required = (10 + 1) × 5 = 55   ← raise PGBOUNCER_POOL_SIZE=55 or lower DATABA
 
 ## Prepared statements
 
-`max_prepared_statements=200` in `pgbouncer.ini` enables Prisma's statement cache
+`MAX_PREPARED_STATEMENTS: 200` in `compose.pgbouncer.yml` enables Prisma's statement cache
 in transaction mode (requires PgBouncer ≥ 1.21, satisfied by `edoburu/pgbouncer:v1.26.1-p0`).
 
 If you see `ERROR: prepared statement "..." does not exist`, verify:
 
 1. You are running `edoburu/pgbouncer:v1.26.1-p0` or newer.
-2. `max_prepared_statements` is set in the pgbouncer config.
+2. `MAX_PREPARED_STATEMENTS` is set in the environment of the `pgbouncer` service.
 3. You are not connecting with `?prepared_statements=false` in the connection string.
 
 ## Incompatible Postgres features (transaction mode)
@@ -131,11 +131,14 @@ through a transaction-mode pooler**:
 
 - `pg_advisory_lock` / `pg_advisory_unlock`
 - `LISTEN` / `NOTIFY`
-- `SET LOCAL` / `SET` (session parameters)
+- `SET` (session parameters). `SET LOCAL` is safe, because it ends with the transaction
 - Temporary tables
 
 If any code path requires these, either connect via `DATABASE_DIRECT_URL` (bypassing
-pgbouncer) or switch the specific pool entry to `pool_mode = session` in `pgbouncer.ini`.
+pgbouncer) or set `POOL_MODE: session` in the environment of the `pgbouncer` service.
+
+The compose overlay configures PgBouncer through environment variables and does not mount
+`pgbouncer.ini`. That file is a reference for an installation without the overlay.
 
 ## Validating the compose config
 

@@ -31,9 +31,9 @@ const providers = [
 })
 export class NotificationsModule {}
 
-// Listener-only slice for hosts that must not load the HTTP surface (worker, scheduler): the
-// outbox relay republishes domain events in those processes, and the subscriber has to exist there
-// for the notification to be written at all.
+// Listener-only slice for the scheduler, which must not load the HTTP surface: the outbox relay
+// republishes domain events in that process, and the subscriber has to exist there for the
+// notification to be written at all.
 @Module({
   imports: [DatabaseModule, MessagingModule],
   providers,

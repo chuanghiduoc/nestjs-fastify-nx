@@ -460,4 +460,30 @@ describe('Upload E2E', () => {
       expect(res.body).not.toHaveProperty('totalCount');
     });
   });
+
+  it('tells the caller the size limit in the field error too', async () => {
+    const res = await request(ctx.app.getHttpServer())
+      .post('/api/v1/upload')
+      .set('Cookie', cookie)
+      .attach('file', Buffer.alloc(0), { filename: 'a.png', contentType: 'image/png' })
+      .expect(422);
+
+    expect(res.body.errors[0].message).toBe(res.body.detail);
+    expect(res.body.detail).toContain(String(process.env['UPLOAD_MAX_FILE_BYTES']));
+  });
+
+  it.each(['multipart/form-data', 'multipart/form-data; boundary=b'])(
+    'answers 400 for a body it cannot parse (%s)',
+    async (contentType) => {
+      const res = await request(ctx.app.getHttpServer())
+        .post('/api/v1/upload')
+        .set('Cookie', cookie)
+        .set('content-type', contentType)
+        .send(
+          Buffer.from('--b\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\n'),
+        );
+
+      expect(res.status).toBe(400);
+    },
+  );
 });

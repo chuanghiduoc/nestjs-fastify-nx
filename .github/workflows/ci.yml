@@ -45,9 +45,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/security/scan-secrets.sh
 
   dep-scan:
     if: github.event_name == 'pull_request'
@@ -81,6 +79,7 @@ jobs:
       NX_NO_CLOUD: true
       NX_CACHE_DIRECTORY: .nx/cache
       NX_WORKSPACE_DATA_DIRECTORY: .nx/workspace-data
+      NX_DB_NAME: ci
     steps:
       - name: Require the change detection to succeed
         if: github.event_name == 'pull_request' && needs.changes.result != 'success'
@@ -96,7 +95,7 @@ jobs:
         with:
           version: 11.14.0
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm

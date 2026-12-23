@@ -1,5 +1,5 @@
-import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { buildProblemDetails } from './problem-details.helper';
+import { HttpStatus } from '@nestjs/common';
+import { buildProblemDetails, statusCode, statusTitle } from './problem-details.helper';
 
 export interface BetterAuthErrorContext {
   instance?: string;
@@ -16,16 +16,14 @@ export function maskBetterAuthServerResponse(
   response: Response,
   context: BetterAuthErrorContext,
 ): Response {
-  if (response.status < 500) return response;
+  const isEmptyFailure = response.status >= HttpStatus.BAD_REQUEST && response.body === null;
+  if (response.status < HttpStatus.INTERNAL_SERVER_ERROR && !isEmptyFailure) return response;
 
   const body = JSON.stringify(
     buildProblemDetails({
       status: response.status,
-      title: response.status === 503 ? 'Service Unavailable' : 'Internal Server Error',
-      code:
-        response.status === 503
-          ? ERROR_CODES.SERVICE_UNAVAILABLE
-          : ERROR_CODES.INTERNAL_SERVER_ERROR,
+      title: statusTitle(response.status),
+      code: statusCode(response.status),
       instance: context.instance,
       requestId: context.requestId,
     }),

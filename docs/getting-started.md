@@ -179,6 +179,9 @@ production.
 Socket.IO uses the `/ws` path and authenticates with the session cookie or a
 handshake token, as implemented by the current adapter. Browser clients should
 send the cookie from the same origin; other clients should use `auth.token`.
+The server accepts the WebSocket transport only, so set `transports: ['websocket']`
+in every Socket.IO client. Long polling needs sticky sessions as soon as two API
+replicas run.
 
 ## Where to find the code
 

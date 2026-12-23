@@ -7,9 +7,11 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import {
   BULL_JOB_NAMES,
   DOMAIN_EVENTS,
+  EMAIL_JOB_ATTEMPTS,
   EMAIL_TEMPLATES,
   QUEUE_NAMES,
   RETRIED_JOB_OPTIONS,
+  type EmailNotificationPayload,
 } from '@nestjs-fastify-nx/shared';
 import { userRegisteredPayloadSchema } from '../../contract';
 
@@ -33,7 +35,10 @@ function undeliverableRegistration(): DomainException {
 export class UserRegisteredListener {
   private readonly logger = new Logger(UserRegisteredListener.name);
 
-  constructor(@InjectQueue(QUEUE_NAMES.EMAIL_NOTIFICATION) private readonly emailQueue: Queue) {}
+  constructor(
+    @InjectQueue(QUEUE_NAMES.EMAIL_NOTIFICATION)
+    private readonly emailQueue: Queue<EmailNotificationPayload>,
+  ) {}
 
   // The outbox relay must await this deferred listener and receive queue failures. Nest's
   // default `suppressErrors: true` would otherwise log the error and mark the row processed.
@@ -59,6 +64,7 @@ export class UserRegisteredListener {
       {
         jobId,
         ...RETRIED_JOB_OPTIONS,
+        attempts: EMAIL_JOB_ATTEMPTS,
       },
     );
 

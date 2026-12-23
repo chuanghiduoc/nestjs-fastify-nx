@@ -81,7 +81,7 @@ describe('verification recovery', () => {
       expect(job.updateData).toHaveBeenCalledWith(
         expect.objectContaining({ organizationId: ORGANIZATION_ID }),
       );
-      expect(job.retry).toHaveBeenCalledWith(state);
+      expect(job.retry).toHaveBeenCalledWith(state, { resetAttemptsMade: true });
       expect(job.updateData.mock.invocationCallOrder[0]).toBeLessThan(
         job.retry.mock.invocationCallOrder[0],
       );

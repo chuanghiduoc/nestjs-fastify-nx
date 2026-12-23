@@ -36,6 +36,7 @@ function buildPaths() {
     '/sign-out': { post: { requestBody: { required: false } } },
     '/organization/set-active-team': { post: { responses: ok(TEAM) } },
     '/organization/delete': { post: { responses: ok({ type: 'string' }) } },
+    '/organization/leave': { post: { responses: { '400': { description: 'Bad Request' } } } },
   };
 }
 
@@ -76,6 +77,19 @@ describe('correctAuthSpec', () => {
     expect(paths['/organization/delete'].post.responses).toEqual(
       ok({ $ref: '#/components/schemas/Organization' }),
     );
+  });
+
+  it('documents the result of an operation that the generator describes only by its errors', () => {
+    const paths = buildPaths();
+    correctAuthSpec(paths, ENDPOINTS, { deferSessionRefresh: false });
+
+    expect(paths['/organization/leave'].post.responses).toEqual({
+      '200': {
+        description: 'Success',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Member' } } },
+      },
+      '400': { description: 'Bad Request' },
+    });
   });
 
   it.each([true, false])(

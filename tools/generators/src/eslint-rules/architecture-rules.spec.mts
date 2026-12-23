@@ -28,7 +28,17 @@ async function reportedRules(filePath: string, code: string): Promise<(string | 
 const SYNTAX = 'no-restricted-syntax';
 const UNDEFINED_NAME = 'no-undef';
 
+const LISTENER_OPTIONS = 'async: true, promisify: true, suppressErrors: false';
+
 const REJECTED: [string, string, string, string][] = [
+  ...['', ', { async: true, suppressErrors: false }', ', { async: true, promisify: true }'].map(
+    (options): [string, string, string, string] => [
+      `a listener that hides its errors: @OnEvent(name${options})`,
+      `${CTX}/order-created.listener.ts`,
+      `class L { @OnEvent(DOMAIN_EVENTS.USERS_REGISTERED${options}) handle() {} }`,
+      SYNTAX,
+    ],
+  ),
   ...["fetch('https://carrier.example')", 'this.prisma.readTarget()'].map(
     (call): [string, string, string, string] => [
       `${call} in a module`,
@@ -481,6 +491,11 @@ REJECTED.push(
 );
 
 const ACCEPTED: [string, string, string][] = [
+  [
+    'a listener that reports its errors to the relay',
+    `${CTX}/order-created.listener.ts`,
+    `class L { @OnEvent(DOMAIN_EVENTS.USERS_REGISTERED, { ${LISTENER_OPTIONS} }) handle() {} }`,
+  ],
   [
     'a transaction in a handler, and the language globals',
     `${CTX}/application/commands/create-order.ts`,

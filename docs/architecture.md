@@ -289,8 +289,9 @@ load-bearing:
 
 `ApiKeyGuard` must precede `BetterAuthGuard`: it is what lets a machine caller through without a
 cookie. `PermissionGuard` must come last because it needs the principal either of the two produced.
-Every one of them returns early on `context.getType() === 'ws'` — WebSocket frames are authorized at
-the socket.io layer instead.
+On `context.getType() === 'ws'` the first three return early, because the socket.io layer authorizes
+WebSocket frames. `RolesGuard` applies `@Roles()` to the user of the socket. `PermissionGuard` refuses
+a handler that declares `@RequirePermission()`.
 
 Sign-up traces the full event chain — note the Postgres trigger writes the
 outbox row inside Better Auth's own transaction, so the event can never be lost:
@@ -575,9 +576,12 @@ Domain events are durable. The outbox is a transfer point, not a queue: read
    - A command handler calls `OutboxPublisher.publishAll()` inside `prisma.transaction()`.
 2. The relay claims pending rows and rebuilds each event as a plain `DomainEvent`.
 3. The relay publishes the event through `EventBusService` to the listeners in its process.
-4. A listener with a durable side effect (email, upload verification) enqueues a **BullMQ job**
+4. A listener with a durable side effect (email) enqueues a **BullMQ job**
    with a deterministic job id.
 5. The **worker** process consumes the job and runs the side effect.
+
+The upload context does not use the outbox to start a file scan. The confirm command and a scheduled
+command add the verification job through a dispatcher.
 
 Either the state change and the outbox row commit together, or both roll back.
 `EVENT_PUBLISHER_DRIVER=outbox` is mandatory in production for the api and the scheduler: env
@@ -595,6 +599,7 @@ flowchart LR
     L --> Q["BullMQ durable job"]
     Q --> W["worker process"]
     W --> S1["send email"]
+    UP["Upload commands"] --> Q
     W --> S2["verify upload"]
 
     classDef store fill:#7c2d12,stroke:#9a3412,color:#fff;
@@ -677,7 +682,10 @@ flowchart TD
 | `PrismaInvitationRepository.findAllCursor`  | A canceled invitation must not show as pending.                                                                                                                                                         |
 | `PrismaNotificationRepository.countUnread`  | The badge must not count a notification that the caller marked as read.                                                                                                                                 |
 
-### What uses `dbRead` (replica, falls back to primary)
+### What uses `dbRead` (replica, or the primary if no replica is configured)
+
+A configured replica that does not answer has no fallback: the lists in this table answer `503` until
+it is back. To restore them, remove `DATABASE_REPLICA_URL` and restart the api.
 
 | Consumer                                         | Notes                                                                                            |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |

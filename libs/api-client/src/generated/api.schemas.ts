@@ -10,7 +10,8 @@
  * ### Response shapes
  *
  * - **Success** — endpoints return the resource directly (Stripe-style: no envelope). List endpoints return a `ListResponseDto` with `object: "list"`, `data[]`, and `hasMore`.
- * - **Errors** — every error response uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with `Content-Type: application/problem+json`. Branch on the `code` field (snake_case, stable) — never the human-readable `title`/`detail`.
+ * - **Errors** — every error response under `/api/v1` uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with `Content-Type: application/problem+json`. Branch on the `code` field (snake_case, stable) — never the human-readable `title`/`detail`. A refusal from Better Auth itself is `{ code, message }`.
+ * - **Every write** can also answer `413` (the body is too large) and `415` (the `Content-Type` is not supported).
  * - **Validation errors** carry an additional `errors[]` array with one entry per offending field; entries include `path`, `code`, `message`, `rule`, and `constraint`.
  *
  * ### Correlation
@@ -2741,6 +2742,10 @@ export type OrganizationCheckSlugBody = {
   slug: string;
 };
 
+export type OrganizationCheckSlug200 = {
+  status: boolean;
+};
+
 export type OrganizationCheckSlug400 = {
   message: string;
 };
@@ -2930,6 +2935,23 @@ export const OrganizationListMembersFilterOperator = {
   ends_with: 'ends_with',
 } as const;
 
+export type OrganizationListMembers200MembersItemUser = {
+  id: string;
+  name: string;
+  email: string;
+  /** @nullable */
+  image?: string | null;
+};
+
+export type OrganizationListMembers200MembersItem = Member & {
+  user: OrganizationListMembers200MembersItemUser;
+};
+
+export type OrganizationListMembers200 = {
+  members: OrganizationListMembers200MembersItem[];
+  total: number;
+};
+
 export type OrganizationListMembers400 = {
   message: string;
 };
@@ -2953,6 +2975,10 @@ export type OrganizationGetActiveMemberRoleParams = {
   organizationId?: string;
   /** The organization slug to list members for. If not provided, will default to the user's active organization. Eg: "organization-slug" */
   organizationSlug?: string;
+};
+
+export type OrganizationGetActiveMemberRole200 = {
+  role: string;
 };
 
 export type OrganizationGetActiveMemberRole400 = {
@@ -3294,6 +3320,26 @@ export type OrganizationCreateRoleBody = {
   additionalFields?: OrganizationCreateRoleBodyAdditionalFields;
 };
 
+export type OrganizationCreateRole200RoleDataPermission = { [key: string]: string[] };
+
+export type OrganizationCreateRole200RoleData = {
+  id: string;
+  organizationId: string;
+  role: string;
+  permission: OrganizationCreateRole200RoleDataPermission;
+  createdAt: string;
+  /** @nullable */
+  updatedAt?: string | null;
+};
+
+export type OrganizationCreateRole200Statements = { [key: string]: string[] };
+
+export type OrganizationCreateRole200 = {
+  success: boolean;
+  roleData: OrganizationCreateRole200RoleData;
+  statements: OrganizationCreateRole200Statements;
+};
+
 export type OrganizationCreateRole400 = {
   message: string;
 };
@@ -3329,6 +3375,10 @@ export type OrganizationDeleteRoleBody = (
   organizationId?: string;
 };
 
+export type OrganizationDeleteRole200 = {
+  success: boolean;
+};
+
 export type OrganizationDeleteRole400 = {
   message: string;
 };
@@ -3347,6 +3397,18 @@ export type OrganizationDeleteRole404 = {
 
 export type OrganizationListRolesParams = {
   organizationId?: string;
+};
+
+export type OrganizationListRoles200ItemPermission = { [key: string]: string[] };
+
+export type OrganizationListRoles200Item = {
+  id: string;
+  organizationId: string;
+  role: string;
+  permission: OrganizationListRoles200ItemPermission;
+  createdAt: string;
+  /** @nullable */
+  updatedAt?: string | null;
 };
 
 export type OrganizationListRoles400 = {
@@ -3378,6 +3440,18 @@ export type OrganizationGetRoleParams = {
    * @minLength 1
    */
   roleId?: string;
+};
+
+export type OrganizationGetRole200Permission = { [key: string]: string[] };
+
+export type OrganizationGetRole200 = {
+  id: string;
+  organizationId: string;
+  role: string;
+  permission: OrganizationGetRole200Permission;
+  createdAt: string;
+  /** @nullable */
+  updatedAt?: string | null;
 };
 
 export type OrganizationGetRole400 = {
@@ -3421,6 +3495,23 @@ export type OrganizationUpdateRoleBody = (
 ) & {
   organizationId?: string;
   data: OrganizationUpdateRoleBodyData;
+};
+
+export type OrganizationUpdateRole200RoleDataPermission = { [key: string]: string[] };
+
+export type OrganizationUpdateRole200RoleData = {
+  id: string;
+  organizationId: string;
+  role: string;
+  permission: OrganizationUpdateRole200RoleDataPermission;
+  createdAt: string;
+  /** @nullable */
+  updatedAt?: string | null;
+};
+
+export type OrganizationUpdateRole200 = {
+  success: boolean;
+  roleData: OrganizationUpdateRole200RoleData;
 };
 
 export type OrganizationUpdateRole400 = {

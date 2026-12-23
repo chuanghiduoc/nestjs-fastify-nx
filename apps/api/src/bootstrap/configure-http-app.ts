@@ -1,4 +1,4 @@
-import { HttpStatus, VersioningType } from '@nestjs/common';
+import { VersioningType } from '@nestjs/common';
 import type { FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -9,7 +9,6 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import fastifyCompress from '@fastify/compress';
-import fastifyUnderPressure from '@fastify/under-pressure';
 import { BETTER_AUTH_INSTANCE, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
 import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import { ProblemDetailsValidationPipe } from '../common/pipes';
@@ -18,11 +17,15 @@ import { registerIdempotency } from '../common/idempotency/register-idempotency'
 import { REDIS_DB, createManagedApiRedis } from '../common/redis/api-redis.factory';
 import { resolveTrustedProxies } from '../common/http/trusted-proxies';
 import { DEV_ALLOWED_ORIGINS } from '../common/http/cors-origins';
+import { registerBodyFieldLimit } from '../common/http/register-body-field-limit';
+import { registerLoadShedding } from '../common/http/register-load-shedding';
 import { registerOriginCheck } from '../common/http/register-origin-check';
 import { requestReceiveTimeoutMs } from '../common/http/request-receive-timeout';
 import { GLOBAL_PREFIX, GLOBAL_PREFIX_EXCLUDES } from '../common/http/global-prefix';
-import { applyFastifyProblemDetailsHook } from '../common/filters/fastify-error-handler';
-import { sendProblem } from '../common/filters/problem-details.helper';
+import {
+  answerFrameworkError,
+  applyFastifyProblemDetailsHook,
+} from '../common/filters/fastify-error-handler';
 import {
   STRICT_RATE_LIMITED_AUTH_PATHS,
   registerAuthRateLimits,
@@ -55,7 +58,6 @@ const STRICT_CSP_DIRECTIVES = {
 
 const CORS_PREFLIGHT_MAX_AGE_SECONDS = 600;
 const HSTS_MAX_AGE_SECONDS = 2 * 365 * 24 * 60 * 60;
-const RETRY_AFTER_OVERLOAD_SECONDS = 10;
 const ORIGIN_CHECK_EXEMPT_PREFIXES = ['/api/auth/'];
 
 interface ApiRuntime {
@@ -78,6 +80,7 @@ export function createHttpAdapter(): FastifyAdapter {
     bodyLimit: bodyLimitBytes,
     ignoreTrailingSlash: true,
     requestTimeout: requestReceiveTimeoutMs(),
+    frameworkErrors: answerFrameworkError,
   });
 }
 
@@ -132,6 +135,10 @@ async function registerSecurityHeaders({ fastify, isProduction }: ApiRuntime): P
     crossOriginResourcePolicy: { policy: 'same-site' },
   });
 
+  fastify.addHook('onRequest', async (_req, reply) => {
+    reply.header('cache-control', 'no-store');
+  });
+
   // Bull Board's bundled admin UI requires inline script/style. Override the strict global CSP for
   // that path ONLY (prod, where the global policy is active); the JSON API keeps the strict policy.
   if (isProduction) {
@@ -168,22 +175,6 @@ function registerIdempotentReplay({ app, fastify, config }: ApiRuntime): void {
       onError: (message) => app.get(Logger).warn(message),
     }),
   );
-}
-
-async function registerLoadShedding({ fastify }: ApiRuntime): Promise<void> {
-  // Load shedding: on event-loop saturation, reply 503 (problem+json) so a load balancer / k8s
-  // drains this instance. Heap/RSS caps are env-specific and left off by default.
-  await fastify.register(fastifyUnderPressure, {
-    maxEventLoopDelay: positiveIntEnv('HTTP_MAX_EVENT_LOOP_DELAY_MS', 1000),
-    // Same problem+json shape as every other error so clients branch on `code` uniformly.
-    pressureHandler: (req, reply) => {
-      sendProblem(req, reply, {
-        status: HttpStatus.SERVICE_UNAVAILABLE,
-        detail: 'Server is under heavy load; please retry shortly.',
-        headers: { 'retry-after': String(RETRY_AFTER_OVERLOAD_SECONDS) },
-      });
-    },
-  });
 }
 
 async function registerCompression({ fastify }: ApiRuntime): Promise<void> {
@@ -262,6 +253,7 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
   registerOriginPolicy(runtime);
+  registerBodyFieldLimit(runtime.fastify);
   await registerSecurityHeaders(runtime);
   await fastify.register(fastifyCookie);
   await fastify.register(fastifyMultipart, {
@@ -277,7 +269,7 @@ export async function configureHttpApp(app: NestFastifyApplication): Promise<voi
   // under a stale Content-Encoding: gzip header.
   applyFastifyProblemDetailsHook(fastify);
 
-  await registerLoadShedding(runtime);
+  await registerLoadShedding(fastify, positiveIntEnv('HTTP_MAX_EVENT_LOOP_DELAY_MS', 1000));
   await registerCompression(runtime);
 
   const rateLimitRedis = createManagedApiRedis(fastify, app.get(Logger), {

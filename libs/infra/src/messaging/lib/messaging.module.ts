@@ -10,7 +10,6 @@ import { OutboxPublisher } from './outbox-publisher.service';
       wildcard: true,
       delimiter: '.',
       maxListeners: 50, // Default 10 triggers MaxListenersExceededWarning in a modular monolith.
-      ignoreErrors: false, // Surface listener errors rather than swallowing them.
     }),
   ],
   providers: [
@@ -24,8 +23,8 @@ import { OutboxPublisher } from './outbox-publisher.service';
       // from the DI-managed singleton — so a lifecycle hook or a new dependency added to it later
       // would silently never apply.
       useFactory: (inProcess: EventBusService, outbox: OutboxPublisher) => {
-        const driver = (process.env['EVENT_PUBLISHER_DRIVER'] ?? 'outbox').toLowerCase();
-        return driver === 'outbox' ? outbox : inProcess;
+        const driver = process.env['EVENT_PUBLISHER_DRIVER']?.trim().toLowerCase();
+        return driver === 'inprocess' ? inProcess : outbox;
       },
       inject: [EventBusService, OutboxPublisher],
     },

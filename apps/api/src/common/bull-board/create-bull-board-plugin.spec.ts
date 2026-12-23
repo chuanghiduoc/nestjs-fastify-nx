@@ -26,7 +26,7 @@ vi.mock('@bull-board/api', () => ({
 }));
 vi.mock('@bull-board/api/bullMQAdapter', () => {
   function BullMQAdapter(q: unknown) {
-    return { queue: q };
+    return { queue: q, setFormatter: () => undefined };
   }
   return { BullMQAdapter };
 });

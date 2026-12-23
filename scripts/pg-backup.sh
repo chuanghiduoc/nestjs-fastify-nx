@@ -41,6 +41,7 @@ cmd="${1:-}"
 case "$cmd" in
   backup)
     out_dir="${2:-./backups}"
+    umask 077
     mkdir -p "$out_dir"
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     out_file="${out_dir}/${PG_DB}-${stamp}.dump"
@@ -75,10 +76,16 @@ case "$cmd" in
     [ -n "$dump_file" ] && [ -f "$dump_file" ] || { echo "Usage: $0 restore <DUMP_FILE>" >&2; exit 1; }
     echo "WARNING: this OVERWRITES database '${PG_DB}'. Ctrl-C within 5s to abort."
     sleep 5
-    # --clean --if-exists drops existing objects first; single transaction so a
-    # failed restore rolls back instead of leaving a half-restored schema.
-    compose exec -T "$PG_SERVICE" pg_restore -U "$PG_USER" -d "$PG_DB" \
-      --clean --if-exists --single-transaction < "$dump_file"
+    compose exec -T "$PG_SERVICE" sh -euc '
+      umask 077
+      sql="$(mktemp)"
+      trap "rm -f $sql" EXIT
+      pg_restore --file="$sql"
+      psql --username="$1" --dbname="$2" --quiet --set=ON_ERROR_STOP=1 --single-transaction \
+        --command="DROP SCHEMA public CASCADE" \
+        --command="CREATE SCHEMA public AUTHORIZATION pg_database_owner" \
+        --command="GRANT USAGE ON SCHEMA public TO PUBLIC" --file="$sql"
+    ' restore "$PG_USER" "$PG_DB" < "$dump_file"
     echo "Restore complete."
     ;;
   *)

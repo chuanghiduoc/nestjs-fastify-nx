@@ -21,9 +21,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/security/scan-secrets.sh
 
   dep-scan:
     runs-on: ubuntu-latest
@@ -37,6 +35,50 @@ jobs:
             --recursive
             --lockfile=./pnpm-lock.yaml
 
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Semgrep static analysis
+        run: ./scripts/security/scan-sast.sh
+
+  released-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_NAMESPACE: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Find the last release
+        id: release
+        run: |
+          tag=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to the container registry
+        if: steps.release.outputs.version != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Trivy scan of the released images
+        if: steps.release.outputs.version != ''
+        run: |
+          docker pull --quiet "ghcr.io/${IMAGE_NAMESPACE}/app:${IMAGE_TAG}"
+          docker pull --quiet "ghcr.io/${IMAGE_NAMESPACE}/migration:${IMAGE_TAG}"
+          ./scripts/security/scan-images.sh
+        env:
+          IMAGE_TAG: ${{ steps.release.outputs.version }}
+
   full-check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -47,7 +89,7 @@ jobs:
         with:
           version: 11.14.0
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -84,7 +126,7 @@ jobs:
         with:
           version: 11.14.0
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm

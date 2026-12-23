@@ -76,6 +76,7 @@ const wsCorsOrigin: (
       callback(error?.message ?? null, !error && allowed === true),
     ),
   path: '/ws',
+  transports: ['websocket'],
 })
 export class NotificationGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnApplicationShutdown
@@ -106,7 +107,8 @@ export class NotificationGateway
     const db = this.config.get('REDIS_PUBSUB_DB', { infer: true });
     const password = this.config.get('REDIS_CACHE_PASSWORD', { infer: true });
 
-    this.pubClient = new Redis({ host, port, password, db, retryStrategy: redisReconnectStrategy });
+    const connection = { host, port, password, db, retryStrategy: redisReconnectStrategy };
+    this.pubClient = new Redis({ ...connection, maxRetriesPerRequest: null });
     this.subClient = this.pubClient.duplicate();
 
     this.rateLimitClient = createApiRedis({ host, port, password }, db);

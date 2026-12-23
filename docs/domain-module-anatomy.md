@@ -607,8 +607,10 @@ export. A module exports only the token of a port that its `contract/`
 publishes. Never export a handler, they're found by the CQRS bus explorer purely
 because they're in `providers`.
 
-**The `*-listeners.module.ts` split** (`users-listeners.module.ts`) is an
-optional host-slimming slice, not a tier marker. Each context with a listener has one:
+**The `*-listeners.module.ts` split** (`users-listeners.module.ts`) is not a tier marker. A context
+with a listener must have one, because only `apps/scheduler` runs the outbox relay. Import it in
+`apps/scheduler/src/app/app.module.ts`. `pnpm check:workspace` reports a listener that the scheduler
+does not provide.
 `users` and `audit-log` keep it in its own file, and `notifications` declares
 `NotificationsListenersModule` in `notifications.module.ts`:
 
@@ -628,9 +630,9 @@ optional host-slimming slice, not a tier marker. Each context with a listener ha
 export class UsersListenersModule {}
 ```
 
-A process like `worker` has no business mounting `UsersController` or its
-Swagger metadata, but still needs `UserRegisteredListener` alive to process
-`users.registered` events — import this slice instead of the full module.
+The scheduler does not need `UsersController` or its Swagger metadata, but it needs
+`UserRegisteredListener` to receive `users.registered` events. Thus it imports this slice and not
+the full module.
 
 **Rules**: one context folder can never import another (`libs-groups/no-cross-context-imports`).
 Cross-context data sharing goes through `scope:composition` or a domain
@@ -752,9 +754,8 @@ Two mechanical points that cost a CI round trip each when missed:
 
 **Coverage**: the group's threshold is aggregate over the whole of
 `libs/modules/src/**`; repository adapters are excluded from the unit
-denominator (the integration lane gates them). Cover controllers with
-`CommandBus`/`QueryBus` doubles asserting the dispatched message, and handlers
-with the in-memory port. Run `pnpm nx test modules -- --coverage` before
+denominator (the integration lane gates them). Cover handlers with the
+in-memory port. The e2e suite covers a controller that only forwards to a bus. Run `pnpm nx test modules -- --coverage` before
 pushing — the local target omits the flag.
 
 ## 5. Putting it together — adding a feature

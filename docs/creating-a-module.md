@@ -36,7 +36,7 @@ Omit `--name` on the raw generator to be prompted interactively. Use `--director
 libs/modules/src/products/
 ├── products.module.ts                        # wires repository + handlers + controller
 ├── index.ts                                  # public barrel — commands/queries + result types, never handlers
-├── products.controller.ts + .spec.ts          # HTTP surface, bus dispatch, bus-mock unit spec
+├── products.controller.ts                    # HTTP surface, bus dispatch
 ├── products.dto.ts                            # presentation DTOs — class-validator here, @ApiProperty on responses
 ├── create-products.ts                        # colocated: CreateProductsCommand + @CommandHandler
 ├── list-products.ts                          # colocated: ListProductsQuery + @QueryHandler
@@ -56,7 +56,7 @@ When a context grows real invariants or listeners, promote it to the **engine ti
 ```
 libs/modules/src/products/
 ├── products.module.ts               # stays at the context root
-├── products-listeners.module.ts     # optional listeners-only slice (worker/scheduler hosts)
+├── products-listeners.module.ts     # required with a listener; import it in apps/scheduler
 ├── index.ts                         # stays at the context root; exports point into subfolders
 ├── domain/
 │   ├── entities/products.entity.ts (+ spec)
@@ -72,7 +72,7 @@ libs/modules/src/products/
 │   ├── repositories/prisma-products.repository.ts (+ colocated .integration.spec.ts)
 │   └── dispatchers/
 ├── presentation/
-│   ├── controllers/products.controller.ts (+ spec)
+│   ├── controllers/products.controller.ts
 │   └── dto/products.dto.ts
 └── testing/                         # in-memory repositories, factories
 ```
@@ -122,8 +122,8 @@ A composition project's targets are inferred from its config files — `typechec
 ## Infrastructure & generic libraries
 
 There is **no `gen:infra`** command — the folders under `libs/infra/src/` (`auth`, `authorization`,
-`database`, `i18n`, `messaging`, `observability`, `redis`, `storage`) are technical adapters, not DDD
-bounded contexts, so the DDD module generator doesn't apply (it only accepts
+`database`, `i18n`, `mail`, `messaging`, `observability`, `redis`, `storage`) are technical adapters, not
+DDD bounded contexts, so the DDD module generator doesn't apply (it only accepts
 `--directory=modules|composition`). To add one:
 
 - **Preferred:** copy the closest existing infra folder (e.g. `libs/infra/src/redis`) into a new
@@ -138,7 +138,7 @@ bounded contexts, so the DDD module generator doesn't apply (it only accepts
   `@nx/enforce-module-boundaries` applies.
 
 Cross-folder imports inside `libs/infra/src/` are blocked by `libs-groups/no-cross-context-imports`
-unless the edge is added to the group's documented DAG in `eslint.config.mjs`. Targets run on the
+unless the edge is added to `INFRA_EDGES` in `tools/generators/src/eslint-rules/no-cross-context-imports.mjs`. Targets run on the
 group project: `pnpm nx run infra:typecheck` and `pnpm nx test infra` (append `-- integration` for
 the integration lane).
 
@@ -168,7 +168,7 @@ not need to export them. The `CqrsModule.forRoot()` explorer in each runnable ap
 
 ## Testing Pattern
 
-- **Unit tests**: colocated `*.spec.ts` next to the unit under test — controller specs mock the buses, handler specs use the context's in-memory repository (add one when a handler needs it)
+- **Unit tests**: colocated `*.spec.ts` next to the unit under test — handler specs use the context's in-memory repository (add one when a handler needs it). Do not write a spec for a controller that only forwards to a bus
 - **Integration tests**: the colocated `prisma-<ctx>.repository.integration.spec.ts` uses Testcontainers via `@nestjs-fastify-nx/testing` (real Postgres) — database tests never mock Prisma
 - **E2E tests**: add spec at `apps/api/e2e/products.e2e-spec.ts` — assert on the resource directly
   (`res.body.id`), and on `application/problem+json` for error paths (`res.body.code`, `res.body.errors[]`)

@@ -3,6 +3,7 @@ export { DatabaseMaintenanceModule } from './lib/database-maintenance.module';
 export { DatabaseHeartbeatService } from './lib/database-heartbeat.service';
 export { DatabaseVacuumService } from './lib/database-vacuum.service';
 export { PrismaService, type TransactionClient } from './lib/prisma.service';
+export { RowSecurityCheckService } from './lib/row-security-check.service';
 export { PrismaReplicationLagHealthIndicator } from './lib/prisma-replication-lag.health';
 export { escapeLikePattern, jsonObjectOrEmpty } from './lib/query-helpers';
 export { isForeignKeyViolation } from './lib/foreign-key-violation';

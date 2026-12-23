@@ -45,8 +45,13 @@ fi
 
 # Gitleaks runs inside a container. Without a reachable Docker daemon the scan
 # cannot run, so skip rather than block the commit — pre-push full scan and the
-# CI secret-scan job still gate the diff before it reaches the remote.
+# CI secret-scan job still gate the diff before it reaches the remote. CI is the
+# last gate, so there the same situation is a failure.
 if ! docker info >/dev/null 2>&1; then
+  if [[ -n "${CI:-}" ]]; then
+    sec::err "Docker unavailable — the secret scan did not run."
+    exit 1
+  fi
   sec::warn "Docker unavailable — skipping local Gitleaks scan (pre-push + CI still gate)."
   exit 0
 fi

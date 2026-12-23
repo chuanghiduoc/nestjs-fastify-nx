@@ -10,7 +10,8 @@
  * ### Response shapes
  *
  * - **Success** — endpoints return the resource directly (Stripe-style: no envelope). List endpoints return a `ListResponseDto` with `object: "list"`, `data[]`, and `hasMore`.
- * - **Errors** — every error response uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with `Content-Type: application/problem+json`. Branch on the `code` field (snake_case, stable) — never the human-readable `title`/`detail`.
+ * - **Errors** — every error response under `/api/v1` uses [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with `Content-Type: application/problem+json`. Branch on the `code` field (snake_case, stable) — never the human-readable `title`/`detail`. A refusal from Better Auth itself is `{ code, message }`.
+ * - **Every write** can also answer `413` (the body is too large) and `415` (the `Content-Type` is not supported).
  * - **Validation errors** carry an additional `errors[]` array with one entry per offending field; entries include `path`, `code`, `message`, `rule`, and `constraint`.
  *
  * ### Correlation
@@ -68,7 +69,7 @@ export const getUpload = () => {
     return customAxiosInstance<StoredFileDto>({ url: `/api/v1/upload/${id}`, method: 'GET' });
   };
   /**
-   * Marks the file deleted and hides it from every read immediately. The retention purge reclaims it after STORED_FILE_PURGE_AFTER_DAYS. Files rejected by verification or orphaned by deletion of the owning user or organization follow their separate cleanup policies. A repeated call answers 404 and does not change the deletion time.
+   * Marks the file deleted and hides it from every read immediately. A download URL that was signed before stays valid until it expires. The retention purge reclaims it after STORED_FILE_PURGE_AFTER_DAYS. Files rejected by verification or orphaned by deletion of the owning user or organization follow their separate cleanup policies. A repeated call answers 404 and does not change the deletion time.
    * @summary Soft-delete an uploaded file.
    */
   const uploadDeleteFile = (id: string) => {

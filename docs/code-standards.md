@@ -90,6 +90,8 @@ state change + event row   →  relay  →  listener  →  a short write in its 
 (one transaction)                                 →  a BullMQ job  →  worker  →  mail, HTTP, storage
 ```
 
+The outbox protects an event until the listener adds the job. After that, `redis-queue` holds the job, and it writes its log to disk each second (`appendfsync everysec`). A hard stop of Redis can lose the jobs of the last second. If your project cannot accept this loss, set `appendfsync always` in `docker/compose.yml`. Each write then waits for the disk.
+
 One leader drains the table, and it runs 8 listeners at a time (`OUTBOX_DISPATCH_CONCURRENCY`). A listener that waits for mail or HTTP holds one of these slots for up to 30 seconds. Then the events of all other contexts wait, and more scheduler replicas do not help.
 
 | Sign that the outbox is used as a queue                                | Correction                                                          | Check                                  |
@@ -463,8 +465,9 @@ describe('PrismaApiKeyRepository (integration)', () => {
 
 Rules for producers that call `queue.add('email-notification', payload, { jobId: '...' })`:
 
-- **Single-fire flows** (welcome email, password-reset, verification): use `${purpose}__${event.eventId}` — the outbox eventId is unique per event, so no dedup window applies across separate sends.
-- **Resendable flows** (manual "resend verification", ops retrigger): include a timestamp or nonce — e.g. `${templateId}__${to}__${Date.now()}` — so each user-initiated resend produces a distinct jobId and bypasses the SETNX guard.
+- **Single-fire flows** (welcome email): use `${purpose}__${event.eventId}` — the outbox eventId is unique per event, so no dedup window applies across separate sends.
+- **Auth emails** (password reset, verification, invitation): `createAuthMailDispatcher()` builds `auth-email__${templateId}__${fingerprint}` from the content. A new token gives a new body, so each new request sends. A retried callback with the same body does not.
+- **Other resendable flows** (ops retrigger): include a timestamp or nonce in the jobId, so each resend is a distinct job.
 - **Anti-pattern** (will silently drop resends within 30 days): `${userId}__${type}` with no timestamp. If a user requests two verification emails within that window only the first will be delivered.
 
 ## HTTP Idempotency & Request Timeout

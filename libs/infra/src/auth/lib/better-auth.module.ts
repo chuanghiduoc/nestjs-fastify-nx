@@ -4,7 +4,7 @@ import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
 import { I18nService } from 'nestjs-i18n';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
+import { QUEUE_NAMES, type EmailNotificationPayload } from '@nestjs-fastify-nx/shared';
 import { createAuthMailDispatcher } from './auth-mail-dispatcher';
 import { createBetterAuth } from './better-auth.config';
 import { BETTER_AUTH_INSTANCE } from './better-auth-instance.token';
@@ -22,7 +22,7 @@ import type { AuthPolicies } from './auth-policies';
       provide: BETTER_AUTH_INSTANCE,
       useFactory: (
         prisma: PrismaService,
-        emailQueue: Queue,
+        emailQueue: Queue<EmailNotificationPayload>,
         i18n: I18nService,
         policies: AuthPolicies,
       ) => createBetterAuth(prisma.db, createAuthMailDispatcher(emailQueue), i18n, policies),
