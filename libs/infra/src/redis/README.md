@@ -41,7 +41,8 @@ and consumers can't drift.
 
 `enqueueUnlessPending()` adds a job with a fixed `jobId`, and does nothing while that job is pending.
 `rerunAfter` lists the finished states after which the job runs again, with the new data and all its
-attempts. Concurrent calls start one run.
+attempts. Two concurrent calls do not add two jobs. If the job finishes again before the slower call
+restarts it, that call starts one more run. Thus the processor must be idempotent.
 
 ```ts
 await enqueueUnlessPending(queue, {

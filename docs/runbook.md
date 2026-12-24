@@ -341,7 +341,8 @@ sha256sum prisma/migrations/<migration_name>/migration.sql | cut -d ' ' -f 1
 
 1. Restore the edited `migration.sql` to the content of the release that the database applied.
 2. Move the intended change into a new migration: `pnpm db:migrate --create-only --name <slug>`. Add any custom SQL to the new file before you apply it.
-3. Re-run deploy: `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration`.
+3. Build and publish a migration image that contains both files, and set `MIGRATION_IMAGE` to its digest. The container applies only the files in its image.
+4. Re-run deploy: `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration`.
 
 **After an update from the boilerplate.** The boilerplate changes `init` in place. A project that deployed an older `init` shows drift on `20260501000000_init` although nobody in the project edited it. In that case only:
 
