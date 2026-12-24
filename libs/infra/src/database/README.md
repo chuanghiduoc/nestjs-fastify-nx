@@ -17,7 +17,8 @@ Lint refuses a query through `prisma.db` / `prisma.dbRead` outside this folder. 
 - `prisma.readTarget()` — replica when `DATABASE_REPLICA_URL` is configured,
   otherwise the primary. Use it for list/aggregate reads that tolerate lag.
 - `prisma.transaction(fn)` — opens an interactive transaction and propagates it;
-  nested calls throw (reuse `prisma.currentTransaction`).
+  nested calls throw. Inside a transaction, use `prisma.writeTarget()` or
+  `prisma.runTenantScoped()`. They join the open transaction.
 - `prisma.withTenantContext(fn, { readOnly? })` — binds `app.current_org_id` for
   RLS-guarded tables; fails closed when no organization is in scope.
 - `prisma.runTenantScoped(fn, { readOnly })` — the accessor for a repository on

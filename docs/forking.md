@@ -69,6 +69,34 @@ Do these steps for one context at a time, with one commit for each context:
 
 Do not write again the tests of a row-level security policy, of a request without a session or of a malformed id. Two suites of the boilerplate check your tables and your routes for these.
 
+## Protect a table that accepts only inserts
+
+`tenant-policies.integration.spec.ts` accepts two types of table with row-level security: a table with the tenant policy, and a table that accepts only inserts. Use the second type for a log that the apps write and do not read, for example the raw deliveries of a webhook. All its policies are `FOR INSERT`, so `api_user` and `worker_user` cannot read, change or delete a row.
+
+If the table has no `organizationId` column, admit each row:
+
+```sql
+ALTER TABLE "webhook_deliveries" ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "webhook_deliveries_insert" ON "webhook_deliveries" FOR INSERT WITH CHECK (true);
+```
+
+If the table has an `organizationId` column, the policy must check it. With `WITH CHECK (true)`, a session of one organization can write a row for a different organization, and the spec reports the table.
+
+```sql
+ALTER TABLE "outgoing_calls" ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "outgoing_calls_insert" ON "outgoing_calls" FOR INSERT
+  WITH CHECK ("organizationId" IS NULL OR "organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
+```
+
+Write the rows with `createMany()`. PostgreSQL refuses an `INSERT` that returns the row, because no policy admits a read.
+
+If a table in production has the policy `WITH CHECK (true)` and an `organizationId` column, use two releases:
+
+1. Release the change of the code that writes the rows. Group the rows by organization, and write each group in `prisma.runInOrganization()`. Write the rows without an organization in `prisma.runAsSystem()`.
+2. In the next release, change the policy in a migration.
+
+Do not put the two changes in one release. The migration runs before the new version of the apps starts. PostgreSQL then refuses the full statement of the old version if one of its rows has an organization. If that code only logs the error, the rows are lost.
+
 ## Run the gate in your pipeline
 
 The workflows in `.github/` run only on GitHub. On another host, no test runs until you add a pipeline. A rule whose check is a spec then has no effect.
