@@ -20,3 +20,9 @@ export {
   type RedisLeaderLeaseOptions,
 } from './lib/redis-leader-lease';
 export { closeQuietly, closeQueueQuietly } from './lib/close-quietly';
+export {
+  enqueueUnlessPending,
+  type FinishedJobState,
+  type UniqueJob,
+  type UniqueJobQueue,
+} from './lib/enqueue-unless-pending';
