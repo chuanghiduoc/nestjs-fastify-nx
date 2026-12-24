@@ -11,7 +11,9 @@ const TABLES_WITH_OWN_POLICY_SPEC: Readonly<Record<string, string>> = {
   audit_logs: 'libs/modules/src/audit-log/infrastructure/repositories',
 };
 const TENANT_CHECK = `("organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid)`;
+const TENANT_OR_NONE_CHECK = `("organizationId" IS NULL OR ${TENANT_CHECK})`;
 const STANDARD_TABLE = 'tenant_policy_standard';
+const INSERT_TABLE = 'tenant_policy_insert';
 const PROBE_TABLE = 'tenant_policy_probe';
 const SCHEDULER_ROLE = 'scheduler_user';
 const REFUSED = /row-level security/i;
@@ -19,16 +21,41 @@ const REFUSED = /row-level security/i;
 const ORG = generateId();
 const OTHER_ORG = generateId();
 
-function tableWithPolicy(name: string, policy: string): string {
+function tableWithPolicy(name: string, policy: string, column = 'organizationId'): string {
   return `
-    CREATE TABLE "${name}" ("organizationId" uuid NOT NULL);
+    CREATE TABLE "${name}" ("${column}" uuid);
     ALTER TABLE "${name}" ENABLE ROW LEVEL SECURITY;
     ${policy}`;
 }
 
-async function tablesWithAnotherPolicy(client: Client): Promise<string[]> {
-  const { rows } = await client.query<{ name: string; policies: unknown[] }>(`
+function insertPolicy(check: string, table = PROBE_TABLE): string {
+  return `CREATE POLICY inserts ON "${table}" FOR INSERT WITH CHECK ${check};`;
+}
+
+const INSERT_ANY = insertPolicy('(true)');
+
+interface Policy {
+  readonly permissive: string;
+  readonly cmd: string;
+  readonly with_check: string | null;
+}
+
+interface ProtectedTable {
+  readonly name: string;
+  readonly hasOrganization: boolean;
+  readonly policies: readonly Policy[];
+}
+
+async function readProtectedTables(client: Client): Promise<ProtectedTable[]> {
+  const { rows } = await client.query<ProtectedTable>(`
     SELECT pg_class.relname AS name,
+           EXISTS (
+             SELECT 1
+               FROM pg_attribute
+              WHERE pg_attribute.attrelid = pg_class.oid
+                AND pg_attribute.attname = 'organizationId'
+                AND NOT pg_attribute.attisdropped
+           ) AS "hasOrganization",
            COALESCE(json_agg(json_build_object(
              'permissive', policy.permissive, 'roles', policy.roles::text, 'cmd', policy.cmd,
              'qual', policy.qual, 'with_check', policy.with_check
@@ -41,12 +68,37 @@ async function tablesWithAnotherPolicy(client: Client): Promise<string[]> {
      WHERE pg_class.relrowsecurity
        AND NOT pg_class.relispartition
        AND pg_class.relnamespace = 'public'::regnamespace
-     GROUP BY pg_class.relname
+     GROUP BY pg_class.oid, pg_class.relname
      ORDER BY pg_class.relname`);
-  const standard = JSON.stringify(rows.find(({ name }) => name === STANDARD_TABLE)?.policies);
-  return rows
+  return rows;
+}
+
+function admitsOnlyInserts(
+  { hasOrganization, policies }: ProtectedTable,
+  tenantChecks: readonly Policy['with_check'][],
+): boolean {
+  return (
+    policies.length > 0 &&
+    policies.every(
+      ({ permissive, cmd, with_check }) =>
+        permissive === 'PERMISSIVE' &&
+        cmd === 'INSERT' &&
+        (!hasOrganization || tenantChecks.includes(with_check)),
+    )
+  );
+}
+
+async function tablesWithAnotherPolicy(client: Client): Promise<string[]> {
+  const tables = await readProtectedTables(client);
+  const policiesOf = (table: string) => tables.find(({ name }) => name === table)?.policies ?? [];
+  const standard = JSON.stringify(policiesOf(STANDARD_TABLE));
+  const tenantChecks = [STANDARD_TABLE, INSERT_TABLE]
+    .flatMap(policiesOf)
+    .map(({ with_check }) => with_check);
+  return tables
     .filter(({ name }) => !(name in TABLES_WITH_OWN_POLICY_SPEC))
     .filter(({ policies }) => JSON.stringify(policies) !== standard)
+    .filter((table) => !admitsOnlyInserts(table, tenantChecks))
     .map(({ name }) => name);
 }
 
@@ -65,6 +117,9 @@ describe('tenant policies', () => {
         STANDARD_TABLE,
         `CREATE POLICY standard ON "${STANDARD_TABLE}" USING ${TENANT_CHECK} WITH CHECK ${TENANT_CHECK};`,
       ),
+    );
+    await owner.query(
+      tableWithPolicy(INSERT_TABLE, insertPolicy(TENANT_OR_NONE_CHECK, INSERT_TABLE)),
     );
   });
 
@@ -92,10 +147,36 @@ describe('tenant policies', () => {
         `CREATE POLICY standard ON "${PROBE_TABLE}" USING ${TENANT_CHECK} WITH CHECK ${TENANT_CHECK};
          CREATE POLICY probe ON "${PROBE_TABLE}" USING (true);`,
       ],
+      ['a policy for inserts into any organization', INSERT_ANY],
+      [
+        'only a restrictive policy for inserts',
+        `CREATE POLICY probe ON "${PROBE_TABLE}" AS RESTRICTIVE FOR INSERT WITH CHECK ${TENANT_CHECK};`,
+      ],
     ])('are reported by table when a table has %s', async (_, policy) => {
       await owner.query(tableWithPolicy(PROBE_TABLE, policy));
 
-      expect(await tablesWithAnotherPolicy(owner)).toEqual([PROBE_TABLE]);
+      expect(await tablesWithAnotherPolicy(owner)).toContain(PROBE_TABLE);
+    });
+
+    it('are reported when a table without an organization also admits reads', async () => {
+      const policies = `${INSERT_ANY} CREATE POLICY reads ON "${PROBE_TABLE}" FOR SELECT USING (true);`;
+      await owner.query(tableWithPolicy(PROBE_TABLE, policies, 'deliveryId'));
+
+      expect(await tablesWithAnotherPolicy(owner)).toContain(PROBE_TABLE);
+    });
+
+    it.each([
+      ['any row, without an organization', INSERT_ANY, 'deliveryId'],
+      ['the rows of the organization', insertPolicy(TENANT_CHECK), 'organizationId'],
+      [
+        'the rows of the organization or of none',
+        insertPolicy(TENANT_OR_NONE_CHECK),
+        'organizationId',
+      ],
+    ])('can admit only inserts of %s', async (_, policy, column) => {
+      await owner.query(tableWithPolicy(PROBE_TABLE, policy, column));
+
+      expect(await tablesWithAnotherPolicy(owner)).not.toContain(PROBE_TABLE);
     });
   });
 

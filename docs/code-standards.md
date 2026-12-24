@@ -404,7 +404,7 @@ Test a behaviour at the lowest level that can show its failure. One behaviour ha
 
 Two suites check a rule for all contexts. Do not repeat these tests in a context:
 
-- `libs/infra/src/database/lib/tenant-policies.integration.spec.ts` reads the catalog of PostgreSQL. It checks the policy of each table that has row-level security.
+- `libs/infra/src/database/lib/tenant-policies.integration.spec.ts` reads the catalog of PostgreSQL. It checks the policy of each table that has row-level security. A table has the tenant policy, or it [accepts only inserts](forking.md#protect-a-table-that-accepts-only-inserts).
 - `apps/api/e2e/security/route-contract.e2e-spec.ts` reads the OpenAPI document. It checks that each protected route refuses a request without a session, and that each id parameter refuses a malformed id.
 
 **A context has one behaviour suite.** The suite starts the module of the context with a migrated database. It connects as the role that the application uses. It sends commands and queries through the bus, and reads the result through a query or from the table. Thus you can change a handler, a repository or a port, and the suite does not change.
