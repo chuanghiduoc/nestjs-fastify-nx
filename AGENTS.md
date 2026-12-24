@@ -74,7 +74,7 @@ Read `docs/domain-module-anatomy.md` before you create, promote, or restructure 
 
 ### Create a module with the generator
 
-**Always create a context with `pnpm gen:module <name>`, and an orchestrator with `pnpm gen:composition <name>`.** Do not create the folder by hand, and do not copy another context. The generator writes the exports-map entry and the permission file of the resource (`libs/shared/src/lib/permission-catalog/<name>.ts`), and guards each route with `@RequirePermission()`. A folder made by hand misses one of them.
+**Always create a context with `pnpm gen:module <name>`, and an orchestrator with `pnpm gen:composition <name>`.** Do not create the folder by hand, and do not copy another context. The generator writes the permission file of the resource (`libs/shared/src/lib/permission-catalog/<name>.ts`) and guards each route with `@RequirePermission()`. A folder made by hand misses one of them.
 
 After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
 
@@ -123,7 +123,7 @@ pnpm codegen:full                       # OpenAPI spec → orval → libs/api-cl
 pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:project
 ```
 
-**A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `libs/modules` group package's exports map the moment the folder + entry exist. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
+**A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `./*` entry of the `libs/modules` exports map the moment the folder exists. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
 
 **The boilerplate keeps one migration: `20260501000000_init`.** Fold each schema change into it. Change `prisma/schema.prisma`, run `pnpm db:migrate --create-only --name <slug>`, move the SQL into `init` as the final state (change the `CREATE TABLE`, do not add an `ALTER TABLE`), and delete the new folder. `pnpm check:workspace` refuses a second migration until a project adds the first one to `frozenMigrations`. `prisma migrate deploy` does not apply a changed `init` to a database that recorded it, so reset the local database with `pnpm prisma migrate reset`, which deletes its data. Ask the maintainer before you reset a database. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
 

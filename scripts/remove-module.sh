@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove a folder module from libs/modules/src and drop its exports-map entry.
+# Remove a folder module from libs/modules/src and list what still refers to it.
 # Usage: pnpm rm:module <name>   (name = folder under libs/modules/src)
 set -euo pipefail
 
@@ -27,27 +27,9 @@ fi
 sec::log "Removing '$FOLDER'"
 rm -rf "$FOLDER"
 
-node - "$NAME" <<'EOF'
-const fs = require('fs');
-const name = process.argv[2];
-const path = 'libs/modules/package.json';
-const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
-const exportsMap = pkg.exports ?? {};
-const ownedKeys = Object.keys(exportsMap).filter(
-  (key) => key === `./${name}` || key.startsWith(`./${name}/`),
-);
-for (const key of ownedKeys) {
-  delete exportsMap[key];
-}
-if (ownedKeys.length > 0) {
-  fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
-}
-EOF
-
-sec::log "Dropped the './$NAME' and './$NAME/*' exports-map entries"
-
 LEFTOVERS="$(
   grep -rnE "@nestjs-fastify-nx/modules/${NAME}([/'\"\`]|\$)" apps libs --include='*.ts' --include='*.json' || true
+  grep -nHF "\"./${NAME}/contract\"" libs/modules/package.json || true
   grep -nHE "from '\./${NAME}'" libs/shared/src/lib/permission-catalog/index.ts || true
   find libs/shared/src/lib/permission-catalog -name "${NAME}.ts"
   grep -nH "'modules/${NAME}'" tools/generators/src/eslint-rules/table-ownership.map.mjs || true

@@ -4,7 +4,6 @@ import {
   generateFiles,
   names,
   offsetFromRoot,
-  updateJson,
 } from '@nx/devkit';
 import type { Tree } from '@nx/devkit';
 import * as path from 'path';
@@ -14,8 +13,6 @@ import type { ModuleGeneratorSchema } from './schema';
 type DirectoryEnum = 'modules' | 'composition';
 
 type ModuleNames = ReturnType<typeof names>;
-
-const GROUP_PACKAGE = 'libs/modules/package.json';
 
 // Normalizes the raw --directory option to the canonical enum value.
 // Accepts full paths (libs/modules, libs/composition) for backward compat
@@ -46,8 +43,8 @@ export async function moduleGenerator(tree: Tree, options: ModuleGeneratorSchema
 }
 
 // A bounded context is a folder inside the modules group: no project, no package,
-// no tsconfig — the group carries all of those, and the exports map is the only
-// wiring the context needs.
+// no tsconfig — the group carries all of those, and the `./*` entry of its exports
+// map resolves every context folder.
 function generateFolderModule(tree: Tree, moduleNames: ModuleNames): void {
   const folderRoot = `libs/modules/src/${moduleNames.fileName}`;
   if (tree.exists(folderRoot) || tree.exists(`${folderRoot}/index.ts`)) {
@@ -59,18 +56,6 @@ function generateFolderModule(tree: Tree, moduleNames: ModuleNames): void {
   generateFiles(tree, path.join(import.meta.dirname, 'files'), folderRoot, {
     ...moduleNames,
     template: '',
-  });
-
-  updateJson(tree, GROUP_PACKAGE, (json: Record<string, unknown>) => {
-    const exports = (json['exports'] ?? {}) as Record<string, unknown>;
-    exports[`./${moduleNames.fileName}`] = {
-      types: `./src/${moduleNames.fileName}/index.ts`,
-      default: `./src/${moduleNames.fileName}/index.ts`,
-    };
-    json['exports'] = Object.fromEntries(
-      Object.entries(exports).sort(([a], [b]) => a.localeCompare(b)),
-    );
-    return json;
   });
 }
 

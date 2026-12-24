@@ -9,61 +9,29 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./api-keys": {
-      "types": "./src/api-keys/index.ts",
-      "default": "./src/api-keys/index.ts"
+    "./*": {
+      "types": "./src/*/index.ts",
+      "default": "./src/*/index.ts"
     },
     "./api-keys/contract": {
       "types": "./src/api-keys/contract/index.ts",
       "default": "./src/api-keys/contract/index.ts"
     },
-    "./audit-log": {
-      "types": "./src/audit-log/index.ts",
-      "default": "./src/audit-log/index.ts"
-    },
-    "./feature-flags": {
-      "types": "./src/feature-flags/index.ts",
-      "default": "./src/feature-flags/index.ts"
-    },
     "./feature-flags/contract": {
       "types": "./src/feature-flags/contract/index.ts",
       "default": "./src/feature-flags/contract/index.ts"
-    },
-    "./notifications": {
-      "types": "./src/notifications/index.ts",
-      "default": "./src/notifications/index.ts"
-    },
-    "./organizations": {
-      "types": "./src/organizations/index.ts",
-      "default": "./src/organizations/index.ts"
     },
     "./organizations/contract": {
       "types": "./src/organizations/contract/index.ts",
       "default": "./src/organizations/contract/index.ts"
     },
-    "./sessions": {
-      "types": "./src/sessions/index.ts",
-      "default": "./src/sessions/index.ts"
-    },
-    "./terms": {
-      "types": "./src/terms/index.ts",
-      "default": "./src/terms/index.ts"
-    },
     "./terms/contract": {
       "types": "./src/terms/contract/index.ts",
       "default": "./src/terms/contract/index.ts"
     },
-    "./upload": {
-      "types": "./src/upload/index.ts",
-      "default": "./src/upload/index.ts"
-    },
     "./upload/contract": {
       "types": "./src/upload/contract/index.ts",
       "default": "./src/upload/contract/index.ts"
-    },
-    "./users": {
-      "types": "./src/users/index.ts",
-      "default": "./src/users/index.ts"
     },
     "./users/contract": {
       "types": "./src/users/contract/index.ts",

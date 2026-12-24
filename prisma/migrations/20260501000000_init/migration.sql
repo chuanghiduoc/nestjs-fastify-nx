@@ -257,7 +257,8 @@ CREATE TABLE "terms" (
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 
-    CONSTRAINT "terms_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "terms_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "terms_type_check" CHECK ("type" IN ('terms_of_service', 'privacy_policy', 'cookie_policy'))
 );
 
 CREATE TABLE "term_acceptances" (
