@@ -46,11 +46,10 @@ EOF
 
 sec::log "Dropped the './$NAME' and './$NAME/*' exports-map entries"
 
-CONSTANT="$(tr 'a-z-' 'A-Z_' <<<"$NAME")"
 LEFTOVERS="$(
   grep -rnE "@nestjs-fastify-nx/modules/${NAME}([/'\"\`]|\$)" apps libs --include='*.ts' --include='*.json' || true
-  grep -nHE "\b(RESOURCE_TYPES\.)?${CONSTANT}(_[A-Z]+)?\]?:" \
-    libs/shared/src/lib/permissions.ts libs/infra/src/authorization/lib/access-policy.ts || true
+  grep -nHE "from '\./${NAME}'" libs/shared/src/lib/permission-catalog/index.ts || true
+  find libs/shared/src/lib/permission-catalog -name "${NAME}.ts"
   grep -nH "'modules/${NAME}'" tools/generators/src/eslint-rules/table-ownership.map.mjs || true
   grep -nHE "(^|[^a-z0-9-])${NAME}([^a-z0-9-]|\$)" \
     tools/generators/src/eslint-rules/{project,context-edges}.map.mjs || true

@@ -2,13 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { generateId } from '@nestjs-fastify-nx/shared';
 import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/testing';
-<% if (withCqrs) { %>import { Create<%= className %>Command } from './create-<%= fileName %>';
+import { Create<%= className %>Command } from './create-<%= fileName %>';
 import { List<%= className %>Query } from './list-<%= fileName %>';
-<% } else { %>import {
-  <%= constantName %>_REPOSITORY,
-  type <%= className %>RepositoryPort,
-} from './<%= fileName %>-repository.port';
-<% } %>import { <%= className %>Module } from './<%= fileName %>.module';
+import { <%= className %>Module } from './<%= fileName %>.module';
 
 const ORG = generateId();
 const OTHER_ORG = generateId();
@@ -35,7 +31,7 @@ describe('<%= fileName %>', () => {
       data: { id: USER, email: 'member@test.local', name: 'Member' },
     });
   });
-<% if (withCqrs) { %>
+
   const create = (name: string, organizationId = ORG) =>
     harness.inOrganization(organizationId, () =>
       harness.execute(new Create<%= className %>Command({ organizationId, userId: USER, name })),
@@ -70,25 +66,4 @@ describe('<%= fileName %>', () => {
       code: 'invalid_cursor',
     });
   });
-<% } else { %>
-  const repository = () =>
-    harness.module.get<<%= className %>RepositoryPort>(<%= constantName %>_REPOSITORY, { strict: false });
-  const create = async (name: string, organizationId = ORG) => {
-    const now = new Date();
-    const record = { id: generateId(), organizationId, userId: USER, name, createdAt: now, updatedAt: now };
-    await harness.inOrganization(organizationId, () => repository().create(record));
-    return record;
-  };
-
-  it('lists the records of the organization, newest first', async () => {
-    const first = await create('first');
-    const second = await create('second');
-    await create('other', OTHER_ORG);
-
-    const page = await harness.inOrganization(ORG, () =>
-      repository().findAllCursor({ organizationId: ORG, limit: 10 }),
-    );
-
-    expect(page).toEqual({ items: [second, first], hasMore: false });
-  });
-<% } %>});
+});

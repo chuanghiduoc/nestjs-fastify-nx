@@ -17,12 +17,12 @@ pnpm nx g @nestjs-fastify-nx/tools-generators:module --name=products
 
 `pnpm gen:module` scaffolds a **leaf-tier folder** inside the `libs/modules` group and wires the `./products` entry into `libs/modules/package.json`'s exports map. No project is created, nothing is installed, nothing is synced — the import `@nestjs-fastify-nx/modules/products` resolves immediately through the group package. The name must be kebab-case (e.g. `products`, `order-items`).
 
-The generator also registers the permissions of the new module. For `products` it adds:
+The generator also declares the permissions of the new module in a file of its own. For `products` it adds:
 
-- `RESOURCE_TYPES.PRODUCTS` (`'products'`) and `PERMISSIONS.PRODUCTS_CREATE` / `PERMISSIONS.PRODUCTS_READ` in `libs/shared/src/lib/permissions.ts`.
-- An `organization` scope for the resource in `RESOURCE_SCOPES` (`libs/infra/src/authorization/lib/access-policy.ts`).
+- `libs/shared/src/lib/permission-catalog/products.ts`, with the type `products`, the actions `read` and `create`, and the scope `organization`. The catalog derives `RESOURCE_TYPES.PRODUCTS`, `PERMISSIONS.PRODUCTS_READ` and `PERMISSIONS.PRODUCTS_CREATE` from this file.
+- One line in `libs/shared/src/lib/permission-catalog/index.ts`. If two branches each add a module, Git keeps the lines of both branches, because `.gitattributes` sets `merge=union` for this file.
 
-The generated controller guards each route with `@RequirePermission()`. Only `owner` and `admin` hold the new permissions, because they hold every permission. To give them to `member` or `viewer`, add them to that role's list in `permissions.ts`. If a resource type or permission with the same name exists, the generator stops and changes nothing.
+The generated controller guards each route with `@RequirePermission()`. Only `owner` and `admin` hold the new permissions, because they hold every permission. To give an action to another role, add it to `roles` in the file of the resource: `roles: { member: ['read'] }`. If the catalog already holds the resource, the generator stops and changes nothing.
 
 `pnpm gen:composition` scaffolds an orchestrator **project** under `libs/composition/` and runs `nx sync` + `pnpm install` (a new package needs its workspace symlink before it resolves). It registers a `<NAME>_READ` permission, which guards the example route.
 
@@ -147,12 +147,12 @@ the integration lane).
 ## After Generating
 
 1. **Add Prisma model** to `prisma/schema.prisma` (the scaffold's port and adapter assume it)
-2. **Add the table to `init`**: run `pnpm db:migrate --create-only --name add-products`, then fold the SQL into `20260501000000_init`. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, enable row-level security in the same file. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy. Lint fails if a table with an `organizationId` column has no row-level security.
+2. **Add the table to `init`**: run `pnpm db:migrate --create-only --name add-products`, then fold the SQL into `20260501000000_init`. If your project froze `init`, keep the new migration and do not fold it. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, enable row-level security in the same file, before you apply it. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy. Lint fails if a table with an `organizationId` column has no row-level security.
    - **Declare the table owner**: add the model to `tableOwners` in `tools/generators/src/eslint-rules/project.map.mjs`. In the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`. Lint fails until the model has an owner.
    - **Declare an external package**: if an adapter of the context uses an npm package, add it to `contextVendors` in `project.map.mjs`. Refer to [Each file has a declared kind](code-standards.md#each-file-has-a-declared-kind).
    - **Add a `version` column** if a command updates the row after it reads the row. Refer to "Concurrent writes" in `domain-module-anatomy.md`.
 3. **Adapt the record type**: adjust `products-repository.port.ts` and the adapter's `create`/`find` shapes to the real columns
-4. **Review permissions**: the generator registered `<CTX>_CREATE` and `<CTX>_READ`. Add more actions in `@nestjs-fastify-nx/shared` when the surface needs them, and grant them to the roles that need them
+4. **Review permissions**: the generator registered `<CTX>_CREATE` and `<CTX>_READ`. Add more actions in `libs/shared/src/lib/permission-catalog/<ctx>.ts` when the surface needs them, and give them to the roles that need them in the same file
 5. **Wire into AppModule**: add `ProductsModule` to `apps/api/src/app/app.module.ts` and to `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`. A parity spec fails if the two lists are different
 6. **Run the behaviour suite**: `pnpm nx test modules -- products.integration`. Docker is necessary. Without the filter, the command runs only the unit specs and skips this suite
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PERMISSIONS,
+  MEMBERSHIP_INDEPENDENT_PERMISSIONS,
   PERMISSIONS,
   RESOURCE_TYPES,
   SYSTEM_ROLE_PERMISSIONS,
@@ -9,7 +10,6 @@ import {
 import type { Principal } from '@nestjs-fastify-nx/core';
 import {
   DENIAL_REASONS,
-  MEMBERSHIP_INDEPENDENT_PERMISSIONS,
   decideAccess,
   decideFilter,
   decideWithoutOrganization,

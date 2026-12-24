@@ -198,7 +198,7 @@ replicas run.
 | Legal terms and acceptance                  | `libs/modules/src/terms`                       |
 | Session listing and revocation              | `libs/modules/src/sessions`                    |
 | Audit trail                                 | `libs/modules/src/audit-log`                   |
-| Permission catalog and system roles         | `libs/shared/src/lib/permissions.ts`           |
+| Permissions of each resource                | `libs/shared/src/lib/permission-catalog`       |
 | Prisma schema and migrations                | `prisma/`                                      |
 | Queue processing                            | `apps/worker`                                  |
 | Cron jobs and outbox relay                  | `apps/scheduler`                               |
