@@ -74,8 +74,10 @@ database, or run the new statements by hand. Refer to
 Stop the fold before the first deploy to a database with data to keep:
 
 1. Add `init` and its checksum to `frozenMigrations`. Read [Freeze the migrations that a database ran](./forking.md#freeze-the-migrations-that-a-database-ran).
-2. Write each later schema change as a new migration: `pnpm db:migrate --name <slug>`.
-3. Do not edit a migration that a database has applied. If a migration is wrong, write a new migration
+2. Write each later schema change as a new migration: `pnpm db:migrate --create-only --name <slug>`.
+   Prisma writes the SQL and does not apply it.
+3. Add any custom SQL (RLS policies, triggers) to the new file. Then run `pnpm db:migrate` to apply it.
+4. Do not edit a migration that a database has applied. If a migration is wrong, write a new migration
    that corrects it.
 
 Make each migration additive where possible. To change a column on a live table, expand first,

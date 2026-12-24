@@ -74,7 +74,7 @@ Read `docs/domain-module-anatomy.md` before you create, promote, or restructure 
 
 ### Create a module with the generator
 
-**Always create a context with `pnpm gen:module <name>`, and an orchestrator with `pnpm gen:composition <name>`.** Do not create the folder by hand, and do not copy another context. The generator writes the exports-map entry, the permissions and the scope of the resource, and guards each route with `@RequirePermission()`. A folder made by hand misses one of them.
+**Always create a context with `pnpm gen:module <name>`, and an orchestrator with `pnpm gen:composition <name>`.** Do not create the folder by hand, and do not copy another context. The generator writes the exports-map entry and the permission file of the resource (`libs/shared/src/lib/permission-catalog/<name>.ts`), and guards each route with `@RequirePermission()`. A folder made by hand misses one of them.
 
 After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
 

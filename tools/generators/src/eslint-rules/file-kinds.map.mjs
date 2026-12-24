@@ -326,6 +326,7 @@ function libraryKinds({ coreFolders, sharedFiles, infraFolders }) {
       files: [
         'libs/shared/src/index.ts',
         'libs/shared/src/lib/' + oneOf([...SHARED_FILES, ...sharedFiles]) + '.ts',
+        'libs/shared/src/lib/permission-catalog/*.ts',
       ],
       hint: 'libs/shared holds pure functions and constants. It does not know a framework.',
       local: ['shared'],

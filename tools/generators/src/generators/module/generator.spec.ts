@@ -4,7 +4,7 @@ import { getProjects, readJson, readProjectConfiguration } from '@nx/devkit';
 import type { Tree } from '@nx/devkit';
 import * as ts from 'typescript';
 import { moduleGenerator } from './generator';
-import { ACCESS_POLICY_FILE, PERMISSIONS_FILE } from './register-permissions';
+import { PERMISSION_CATALOG, PERMISSION_CATALOG_INDEX } from './register-permissions';
 
 const GROUP_PACKAGE = 'libs/modules/package.json';
 
@@ -33,28 +33,12 @@ function parseTypeScriptFile(tree: Tree, file: string): ParsedSourceFile {
   ) as ParsedSourceFile;
 }
 
-const PERMISSIONS_FIXTURE = [
-  'export const RESOURCE_TYPES = {',
-  "  ORDER: 'order',",
-  '} as const;',
-  '',
-  'export const PERMISSIONS = {',
-  "  ORDER_READ: 'order:read',",
-  "  ORDER_CREATE: 'order:create',",
-  '} as const;',
-  '',
-].join('\n');
-
-const ACCESS_POLICY_FIXTURE = [
-  'const RESOURCE_SCOPES: Record<ResourceType, ResourceScope> = {',
-  "  [RESOURCE_TYPES.ORDER]: 'organization',",
-  '};',
-  '',
-].join('\n');
-
 function seedPermissionCatalog(tree: Tree): void {
-  tree.write(PERMISSIONS_FILE, PERMISSIONS_FIXTURE);
-  tree.write(ACCESS_POLICY_FILE, ACCESS_POLICY_FIXTURE);
+  tree.write(
+    PERMISSION_CATALOG_INDEX,
+    "export { FILE } from './file';\nexport { ORDER } from './order';\n",
+  );
+  tree.write(`${PERMISSION_CATALOG}/order.ts`, 'export const ORDER = {};\n');
 }
 
 function seedGroupPackage(tree: Tree): void {
@@ -106,7 +90,7 @@ describe('module generator', () => {
 
   describe('folder modules (directory=modules)', () => {
     it('scaffolds a flat folder under libs/modules/src and registers no project', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       expect(tree.exists('libs/modules/src/orders/orders.module.ts')).toBe(true);
       expect([...getProjects(tree).keys()]).not.toContain('modules-orders');
@@ -114,7 +98,7 @@ describe('module generator', () => {
     });
 
     it('emits the leaf file set with colocated operations and adapter', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
       const folder = 'libs/modules/src/orders';
 
       for (const file of [
@@ -134,7 +118,7 @@ describe('module generator', () => {
     });
 
     it('generates parsable TypeScript for kebab-case names', async () => {
-      await moduleGenerator(tree, { name: 'order-items', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'order-items', directory: 'modules' });
       const folder = 'libs/modules/src/order-items';
 
       const create = tree.read(`${folder}/create-order-items.ts`, 'utf-8') ?? '';
@@ -156,7 +140,7 @@ describe('module generator', () => {
     });
 
     it('emits no project files: no package.json, project.json, tsconfig or vitest config', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       expect(tree.exists('libs/modules/orders')).toBe(false);
       for (const file of [
@@ -173,7 +157,7 @@ describe('module generator', () => {
 
     it('adds the exports-map entry to the group package.json and keeps entries sorted', async () => {
       seedGroupPackageModified(tree);
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const pkg = readJson(tree, GROUP_PACKAGE);
       expect(pkg.exports['./orders']).toEqual({
@@ -189,7 +173,7 @@ describe('module generator', () => {
     });
 
     it('colocates the command with its handler in one operation file', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const create = tree.read('libs/modules/src/orders/create-orders.ts', 'utf-8') ?? '';
       expect(create).toContain(
@@ -202,7 +186,7 @@ describe('module generator', () => {
     });
 
     it('colocates the query with its handler in one operation file', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const list = tree.read('libs/modules/src/orders/list-orders.ts', 'utf-8') ?? '';
       expect(list).toContain(
@@ -214,7 +198,7 @@ describe('module generator', () => {
     });
 
     it('registers the repository provider and both handlers in the module', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const moduleFile = tree.read('libs/modules/src/orders/orders.module.ts', 'utf-8') ?? '';
       expect(moduleFile).toContain('ORDERS_REPOSITORY, useClass: PrismaOrdersRepository');
@@ -223,7 +207,7 @@ describe('module generator', () => {
     });
 
     it('exports commands and queries from the barrel, never handlers', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const barrel = tree.read('libs/modules/src/orders/index.ts', 'utf-8') ?? '';
       expect(barrel).toContain('CreateOrdersCommand');
@@ -233,7 +217,7 @@ describe('module generator', () => {
     });
 
     it('controller dispatches through the buses and validates the id param declaratively', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const controller = tree.read('libs/modules/src/orders/orders.controller.ts', 'utf-8') ?? '';
       expect(controller).toContain('@CurrentUser()');
@@ -245,7 +229,7 @@ describe('module generator', () => {
     });
 
     it('repository adapter targets the prisma delegate with tenant scoping and keyset pagination', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const repo = tree.read('libs/modules/src/orders/prisma-orders.repository.ts', 'utf-8') ?? '';
       expect(repo).toContain('implements OrdersRepositoryPort');
@@ -259,7 +243,7 @@ describe('module generator', () => {
     });
 
     it('tests the context through its commands and queries', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const spec = tree.read('libs/modules/src/orders/orders.integration.spec.ts', 'utf-8') ?? '';
       expect(spec).toContain('imports: [OrdersModule]');
@@ -271,7 +255,7 @@ describe('module generator', () => {
     });
 
     it('presentation dto is the only template file importing @nestjs/swagger', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       for (const file of [
         'orders.module.ts',
@@ -289,7 +273,7 @@ describe('module generator', () => {
     });
 
     it('emitted files contain zero TODO or FIXME', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const filesToCheck = [
         'orders.module.ts',
@@ -308,25 +292,34 @@ describe('module generator', () => {
       }
     });
 
-    it('registers an organization-scoped resource with read and create permissions', async () => {
-      await moduleGenerator(tree, { name: 'order-items', directory: 'modules', withCqrs: true });
+    it('declares the permissions of the module in a file of its own', async () => {
+      await moduleGenerator(tree, { name: 'order-items', directory: 'modules' });
 
-      const permissions = tree.read(PERMISSIONS_FILE, 'utf-8') ?? '';
-      expect(permissions).toContain("ORDER_ITEMS: 'order_items',");
-      expect(permissions).toContain("ORDER_ITEMS_READ: 'order_items:read',");
-      expect(permissions).toContain("ORDER_ITEMS_CREATE: 'order_items:create',");
-      expect(permissions).toContain("ORDER: 'order',");
+      const definition = `${PERMISSION_CATALOG}/order-items.ts`;
+      const source = tree.read(definition, 'utf-8') ?? '';
+      expect(source).toContain('export const ORDER_ITEMS = defineResource({');
+      expect(source).toContain("type: 'order_items'");
+      expect(source).toContain("actions: ['read', 'create']");
+      expect(source).toContain("scope: 'organization'");
+      expect(source).toContain('roles: {}');
+      expect(parseTypeScriptFile(tree, definition).parseDiagnostics).toEqual([]);
+    });
 
-      const accessPolicy = tree.read(ACCESS_POLICY_FILE, 'utf-8') ?? '';
-      expect(accessPolicy).toContain("[RESOURCE_TYPES.ORDER_ITEMS]: 'organization',");
+    it('adds one sorted line to the catalog index', async () => {
+      await moduleGenerator(tree, { name: 'invoices', directory: 'modules' });
 
-      for (const file of [PERMISSIONS_FILE, ACCESS_POLICY_FILE]) {
-        expect(parseTypeScriptFile(tree, file).parseDiagnostics, file).toEqual([]);
-      }
+      expect(tree.read(PERMISSION_CATALOG_INDEX, 'utf-8')).toBe(
+        [
+          "export { FILE } from './file';",
+          "export { INVOICES } from './invoices';",
+          "export { ORDER } from './order';",
+          '',
+        ].join('\n'),
+      );
     });
 
     it('guards every generated route with the scaffolded permission', async () => {
-      await moduleGenerator(tree, { name: 'invoices', directory: 'modules', withCqrs: true });
+      await moduleGenerator(tree, { name: 'invoices', directory: 'modules' });
 
       const controller =
         tree.read('libs/modules/src/invoices/invoices.controller.ts', 'utf-8') ?? '';
@@ -336,100 +329,39 @@ describe('module generator', () => {
       expect(controller.match(/@RequirePermission\(/g)).toHaveLength(2);
     });
 
-    it('refuses a resource type the catalog already holds', async () => {
-      tree.write(
-        PERMISSIONS_FILE,
-        PERMISSIONS_FIXTURE.replace(
-          "  ORDER: 'order',",
-          "  ORDER: 'order',\n  INVOICES: 'invoices',",
-        ),
+    it('changes nothing when the catalog already holds the resource', async () => {
+      const indexBefore = tree.read(PERMISSION_CATALOG_INDEX, 'utf-8');
+
+      await expect(moduleGenerator(tree, { name: 'order', directory: 'modules' })).rejects.toThrow(
+        /already exists/,
       );
 
-      await expect(
-        moduleGenerator(tree, { name: 'invoices', directory: 'modules', withCqrs: true }),
-      ).rejects.toThrow(/already exists/);
+      expect(tree.read(PERMISSION_CATALOG_INDEX, 'utf-8')).toBe(indexBefore);
+      expect(tree.exists('libs/modules/src/order')).toBe(false);
     });
 
-    it('changes nothing when a permission key already exists for a new resource type', async () => {
-      tree.write(
-        PERMISSIONS_FILE,
-        PERMISSIONS_FIXTURE.replace(
-          "  ORDER_READ: 'order:read',",
-          "  ORDER_READ: 'order:read',\n  INVOICES_READ: 'invoices:read',",
-        ),
-      );
-      const permissionsBefore = tree.read(PERMISSIONS_FILE, 'utf-8');
-      const accessPolicyBefore = tree.read(ACCESS_POLICY_FILE, 'utf-8');
+    it('writes no module files when the permission catalog is missing', async () => {
+      tree.delete(PERMISSION_CATALOG_INDEX);
 
       await expect(
-        moduleGenerator(tree, { name: 'invoices', directory: 'modules', withCqrs: true }),
-      ).rejects.toThrow(/already exists/);
-
-      expect(tree.read(PERMISSIONS_FILE, 'utf-8')).toBe(permissionsBefore);
-      expect(tree.read(ACCESS_POLICY_FILE, 'utf-8')).toBe(accessPolicyBefore);
-      expect(tree.exists('libs/modules/src/invoices')).toBe(false);
-    });
-
-    it('writes no module files when the access policy is missing', async () => {
-      tree.delete(ACCESS_POLICY_FILE);
-      const permissionsBefore = tree.read(PERMISSIONS_FILE, 'utf-8');
-
-      await expect(
-        moduleGenerator(tree, { name: 'invoices', directory: 'modules', withCqrs: true }),
+        moduleGenerator(tree, { name: 'invoices', directory: 'modules' }),
       ).rejects.toThrow(/does not exist/);
 
-      expect(tree.read(PERMISSIONS_FILE, 'utf-8')).toBe(permissionsBefore);
       expect(tree.exists('libs/modules/src/invoices')).toBe(false);
     });
 
     it('refuses to scaffold over an existing folder', async () => {
       tree.write('libs/modules/src/orders/orders.module.ts', 'export {}');
 
-      await expect(
-        moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: true }),
-      ).rejects.toThrow(/already exists/);
-    });
-
-    it('withCqrs=false omits the colocated operation files and still wires the repository', async () => {
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules', withCqrs: false });
-
-      expect(tree.exists('libs/modules/src/orders/create-orders.ts')).toBe(false);
-      expect(tree.exists('libs/modules/src/orders/list-orders.ts')).toBe(false);
-
-      const spec = tree.read('libs/modules/src/orders/orders.integration.spec.ts', 'utf-8') ?? '';
-      expect(spec).toContain('get<OrdersRepositoryPort>(ORDERS_REPOSITORY');
-      expect(spec).not.toMatch(/Command|Query/);
-      expect(
-        parseTypeScriptFile(tree, 'libs/modules/src/orders/orders.integration.spec.ts')
-          .parseDiagnostics,
-      ).toEqual([]);
-
-      const moduleFile = tree.read('libs/modules/src/orders/orders.module.ts', 'utf-8') ?? '';
-      expect(moduleFile).toContain('ORDERS_REPOSITORY, useClass: PrismaOrdersRepository');
-      expect(moduleFile).not.toContain('CreateOrdersHandler');
-      expect(moduleFile).not.toContain('ListOrdersHandler');
-
-      const controller = tree.read('libs/modules/src/orders/orders.controller.ts', 'utf-8') ?? '';
-      expect(controller).toContain('this.orders.findAllCursor(');
-      expect(controller).toContain('organizationId: requireOrganizationId(user)');
-      expect(controller).toContain('@ApiPaginatedResponse(OrdersResponseDto)');
-      expect(controller).not.toMatch(/CommandBus|QueryBus/);
-      expect(controller).not.toContain("from '@nestjs/cqrs'");
-
-      expect(controller).toContain('@RequirePermission(PERMISSIONS.ORDERS_READ)');
-      const permissions = tree.read(PERMISSIONS_FILE, 'utf-8') ?? '';
-      expect(permissions).toContain("ORDERS_READ: 'orders:read',");
-      expect(permissions).not.toContain('ORDERS_CREATE');
-
-      for (const file of listTypeScriptFiles(tree, 'libs/modules/src/orders')) {
-        expect(parseTypeScriptFile(tree, file).parseDiagnostics, file).toEqual([]);
-      }
+      await expect(moduleGenerator(tree, { name: 'orders', directory: 'modules' })).rejects.toThrow(
+        /already exists/,
+      );
     });
   });
 
   describe('composition modules (directory=composition, unchanged orchestrator scaffold)', () => {
     it('places module under libs/composition with correct project name and scope tag', async () => {
-      await moduleGenerator(tree, { name: 'admin', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'admin', directory: 'composition' });
 
       const config = readProjectConfiguration(tree, 'composition-admin');
       expect(config.root).toBe('libs/composition/admin');
@@ -438,14 +370,14 @@ describe('module generator', () => {
     });
 
     it('composition module workspace package uses composition- prefix', async () => {
-      await moduleGenerator(tree, { name: 'billing', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'billing', directory: 'composition' });
 
       const packageJson = readJson(tree, 'libs/composition/billing/package.json');
       expect(packageJson.name).toBe('@nestjs-fastify-nx/composition-billing');
     });
 
     it('emits project files (package.json, tsconfig, vitest config) for composition', async () => {
-      await moduleGenerator(tree, { name: 'billing', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'billing', directory: 'composition' });
 
       for (const file of [
         'package.json',
@@ -459,7 +391,7 @@ describe('module generator', () => {
     });
 
     it('never generates domain/application/infrastructure/testing layers for composition', async () => {
-      await moduleGenerator(tree, { name: 'billing', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'billing', directory: 'composition' });
 
       for (const layer of ['domain', 'application', 'infrastructure', 'testing']) {
         expect(tree.exists(`libs/composition/billing/src/${layer}`), layer).toBe(false);
@@ -468,7 +400,7 @@ describe('module generator', () => {
     });
 
     it('guards the generated route with a permission of its own', async () => {
-      await moduleGenerator(tree, { name: 'billing', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'billing', directory: 'composition' });
 
       const controller =
         tree.read(
@@ -476,21 +408,20 @@ describe('module generator', () => {
           'utf-8',
         ) ?? '';
       expect(controller).toContain('@RequirePermission(PERMISSIONS.BILLING_READ)');
-      expect(tree.read(PERMISSIONS_FILE, 'utf-8')).toContain("BILLING_READ: 'billing:read',");
-      expect(tree.read(ACCESS_POLICY_FILE, 'utf-8')).toContain(
-        "[RESOURCE_TYPES.BILLING]: 'organization',",
-      );
+      const definition = tree.read(`${PERMISSION_CATALOG}/billing.ts`, 'utf-8') ?? '';
+      expect(definition).toContain("type: 'billing'");
+      expect(definition).toContain("actions: ['read']");
     });
 
     it('leaves the group package.json untouched', async () => {
-      await moduleGenerator(tree, { name: 'admin', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'admin', directory: 'composition' });
 
       const pkg = readJson(tree, GROUP_PACKAGE);
       expect(Object.keys(pkg.exports)).toEqual(['.']);
     });
 
     it('names the vitest project after the resolved project name', async () => {
-      await moduleGenerator(tree, { name: 'billing', directory: 'composition', withCqrs: false });
+      await moduleGenerator(tree, { name: 'billing', directory: 'composition' });
 
       const vitestConfig = tree.read('libs/composition/billing/vitest.config.mts', 'utf-8') ?? '';
       expect(vitestConfig).toContain("name: 'composition-billing'");
@@ -499,7 +430,7 @@ describe('module generator', () => {
 
   describe('directory normalization — backward compat full paths', () => {
     it('accepts "libs/modules" as equivalent to "modules"', async () => {
-      await moduleGenerator(tree, { name: 'payments', directory: 'libs/modules', withCqrs: false });
+      await moduleGenerator(tree, { name: 'payments', directory: 'libs/modules' });
 
       expect(tree.exists('libs/modules/src/payments/payments.module.ts')).toBe(true);
     });
@@ -508,7 +439,6 @@ describe('module generator', () => {
       await moduleGenerator(tree, {
         name: 'reports',
         directory: 'libs/composition',
-        withCqrs: false,
       });
 
       const config = readProjectConfiguration(tree, 'composition-reports');
@@ -517,9 +447,9 @@ describe('module generator', () => {
     });
 
     it('throws for an unrecognized directory value', async () => {
-      await expect(
-        moduleGenerator(tree, { name: 'bad', directory: 'libs/other', withCqrs: false }),
-      ).rejects.toThrow(/Invalid --directory/);
+      await expect(moduleGenerator(tree, { name: 'bad', directory: 'libs/other' })).rejects.toThrow(
+        /Invalid --directory/,
+      );
     });
   });
 });

@@ -1,71 +1,67 @@
-// DO NOT rename — role definitions persisted in `organization_roles.permission` carry these exact
-// strings and outlive any deploy, so a rename is a data migration, not a refactor.
-export const RESOURCE_TYPES = {
-  ORGANIZATION: 'organization',
-  MEMBER: 'member',
-  TEAM: 'team',
-  INVITATION: 'invitation',
-  ROLE: 'role',
-  FILE: 'file',
-  AUDIT_LOG: 'audit_log',
-  API_KEY: 'api_key',
-  FEATURE_FLAG: 'feature_flag',
-  NOTIFICATION: 'notification',
-  SESSION: 'session',
-  TERM: 'term',
-} as const;
+import * as catalog from './permission-catalog';
+import type {
+  CatalogRole,
+  ResourceDefinition,
+  ResourceScope,
+} from './permission-catalog/define-resource';
 
-export type ResourceType = (typeof RESOURCE_TYPES)[keyof typeof RESOURCE_TYPES];
+type CatalogEntry = (typeof catalog)[keyof typeof catalog];
 
-export const PERMISSIONS = {
-  ORGANIZATION_READ: 'organization:read',
-  ORGANIZATION_UPDATE: 'organization:update',
-  ORGANIZATION_DELETE: 'organization:delete',
+type PermissionOf<TEntry> =
+  TEntry extends ResourceDefinition<infer TType, infer TAction> ? `${TType}:${TAction}` : never;
 
-  MEMBER_READ: 'member:read',
-  MEMBER_INVITE: 'member:invite',
-  MEMBER_UPDATE: 'member:update',
-  MEMBER_REMOVE: 'member:remove',
+type PermissionKey<TPermission extends string> =
+  TPermission extends `${infer TType}:${infer TAction}`
+    ? `${Uppercase<TType>}_${Uppercase<TAction>}`
+    : never;
 
-  TEAM_READ: 'team:read',
-  TEAM_CREATE: 'team:create',
-  TEAM_UPDATE: 'team:update',
-  TEAM_DELETE: 'team:delete',
+export type ResourceType = CatalogEntry['type'];
 
-  INVITATION_READ: 'invitation:read',
-  INVITATION_CANCEL: 'invitation:cancel',
+export type Permission = PermissionOf<CatalogEntry>;
 
-  ROLE_READ: 'role:read',
-  ROLE_CREATE: 'role:create',
-  ROLE_UPDATE: 'role:update',
-  ROLE_DELETE: 'role:delete',
+type ResourceTypes = { readonly [TType in ResourceType as Uppercase<TType>]: TType };
 
-  FILE_READ: 'file:read',
-  FILE_CREATE: 'file:create',
-  FILE_DELETE: 'file:delete',
+type Permissions = {
+  readonly [TPermission in Permission as PermissionKey<TPermission>]: TPermission;
+};
 
-  AUDIT_LOG_READ: 'audit_log:read',
+const RESOURCES: readonly ResourceDefinition<ResourceType>[] = Object.values(catalog).sort(
+  (left, right) => (left.type < right.type ? -1 : 1),
+);
 
-  API_KEY_READ: 'api_key:read',
-  API_KEY_CREATE: 'api_key:create',
-  API_KEY_REVOKE: 'api_key:revoke',
+function permissionsOf(
+  actionsOf: (resource: ResourceDefinition) => readonly string[] | undefined,
+): readonly Permission[] {
+  return RESOURCES.flatMap((resource) =>
+    (actionsOf(resource) ?? []).map((action) => `${resource.type}:${action}` as Permission),
+  );
+}
 
-  FEATURE_FLAG_READ: 'feature_flag:read',
-  FEATURE_FLAG_MANAGE: 'feature_flag:manage',
+function permissionsOfRole(role: CatalogRole): readonly Permission[] {
+  return permissionsOf(({ roles }) => roles[role]);
+}
 
-  NOTIFICATION_READ: 'notification:read',
-  NOTIFICATION_UPDATE: 'notification:update',
+export const ALL_PERMISSIONS: readonly Permission[] = permissionsOf(({ actions }) => actions);
 
-  SESSION_READ: 'session:read',
-  SESSION_REVOKE: 'session:revoke',
+export const RESOURCE_TYPES = Object.fromEntries(
+  RESOURCES.map(({ type }) => [type.toUpperCase(), type]),
+) as ResourceTypes;
 
-  TERM_READ: 'term:read',
-  TERM_ACCEPT: 'term:accept',
-} as const;
+export const PERMISSIONS = Object.fromEntries(
+  ALL_PERMISSIONS.map((permission) => [permission.replace(':', '_').toUpperCase(), permission]),
+) as Permissions;
 
-export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+export const RESOURCE_SCOPES = Object.fromEntries(
+  RESOURCES.map(({ type, scope }) => [type, scope]),
+) as Readonly<Record<ResourceType, ResourceScope>>;
 
-export const ALL_PERMISSIONS: readonly Permission[] = Object.values(PERMISSIONS);
+export const OWNER_SCOPED_PERMISSIONS: readonly Permission[] = permissionsOf(
+  ({ resourceOwner }) => resourceOwner,
+);
+
+export const MEMBERSHIP_INDEPENDENT_PERMISSIONS: readonly Permission[] = permissionsOf(
+  ({ nonMember }) => nonMember,
+);
 
 export function resourceTypeOf(permission: Permission): ResourceType {
   return permission.split(':')[0] as ResourceType;
@@ -124,55 +120,16 @@ export const SYSTEM_ROLES = {
 
 export type SystemRole = (typeof SYSTEM_ROLES)[keyof typeof SYSTEM_ROLES];
 
-const OWNER_PERMISSIONS: readonly Permission[] = ALL_PERMISSIONS;
-
 const ADMIN_PERMISSIONS: readonly Permission[] = ALL_PERMISSIONS.filter(
   (permission) => permission !== PERMISSIONS.ORGANIZATION_DELETE,
 );
 
-// Held by every member regardless of role: each one only ever reaches the caller's own rows,
-// enforced by the owner-scoped branch of the access policy.
-const SELF_SERVICE_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.NOTIFICATION_READ,
-  PERMISSIONS.NOTIFICATION_UPDATE,
-  PERMISSIONS.SESSION_READ,
-  PERMISSIONS.SESSION_REVOKE,
-  PERMISSIONS.TERM_READ,
-  PERMISSIONS.TERM_ACCEPT,
-];
-
-const MEMBER_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.ORGANIZATION_READ,
-  PERMISSIONS.MEMBER_READ,
-  PERMISSIONS.TEAM_READ,
-  PERMISSIONS.FILE_READ,
-  PERMISSIONS.FILE_CREATE,
-  PERMISSIONS.FILE_DELETE,
-  PERMISSIONS.FEATURE_FLAG_READ,
-  ...SELF_SERVICE_PERMISSIONS,
-];
-
-const BILLING_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.ORGANIZATION_READ,
-  PERMISSIONS.MEMBER_READ,
-  ...SELF_SERVICE_PERMISSIONS,
-];
-
-const VIEWER_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.ORGANIZATION_READ,
-  PERMISSIONS.MEMBER_READ,
-  PERMISSIONS.TEAM_READ,
-  PERMISSIONS.FILE_READ,
-  PERMISSIONS.FEATURE_FLAG_READ,
-  ...SELF_SERVICE_PERMISSIONS,
-];
-
 export const SYSTEM_ROLE_PERMISSIONS: Readonly<Record<SystemRole, readonly Permission[]>> = {
-  [SYSTEM_ROLES.OWNER]: OWNER_PERMISSIONS,
+  [SYSTEM_ROLES.OWNER]: ALL_PERMISSIONS,
   [SYSTEM_ROLES.ADMIN]: ADMIN_PERMISSIONS,
-  [SYSTEM_ROLES.MEMBER]: MEMBER_PERMISSIONS,
-  [SYSTEM_ROLES.BILLING]: BILLING_PERMISSIONS,
-  [SYSTEM_ROLES.VIEWER]: VIEWER_PERMISSIONS,
+  [SYSTEM_ROLES.MEMBER]: permissionsOfRole(SYSTEM_ROLES.MEMBER),
+  [SYSTEM_ROLES.BILLING]: permissionsOfRole(SYSTEM_ROLES.BILLING),
+  [SYSTEM_ROLES.VIEWER]: permissionsOfRole(SYSTEM_ROLES.VIEWER),
 };
 
 export function isSystemRole(role: string): role is SystemRole {

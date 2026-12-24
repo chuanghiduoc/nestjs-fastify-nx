@@ -65,7 +65,10 @@ export {
 } from './lib/user-status';
 export {
   ALL_PERMISSIONS,
+  MEMBERSHIP_INDEPENDENT_PERMISSIONS,
+  OWNER_SCOPED_PERMISSIONS,
   PERMISSIONS,
+  RESOURCE_SCOPES,
   RESOURCE_TYPES,
   SYSTEM_ROLES,
   SYSTEM_ROLE_PERMISSIONS,
@@ -79,3 +82,4 @@ export {
   type ResourceType,
   type SystemRole,
 } from './lib/permissions';
+export type { ResourceScope } from './lib/permission-catalog/define-resource';

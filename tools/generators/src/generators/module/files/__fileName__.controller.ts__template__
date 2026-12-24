@@ -1,4 +1,4 @@
-<% if (withCqrs) { %>import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ApiCreatedResponse,
@@ -76,60 +76,3 @@ export class <%= className %>Controller {
     });
   }
 }
-<% } else { %>import { Controller, Get, HttpCode, HttpStatus, Inject, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { decodeStartingAfter } from '@nestjs-fastify-nx/core';
-import {
-  ApiCommonErrors,
-  ApiPaginatedResponse,
-  invalidCursorProblem,
-  ListResponseDto,
-  toCursorListResponse,
-} from '@nestjs-fastify-nx/contracts';
-import { CurrentUser, requireOrganizationId, type AuthenticatedSession } from '@nestjs-fastify-nx/infra/auth';
-import { RequirePermission } from '@nestjs-fastify-nx/infra/authorization';
-import { lastCursorOf, PERMISSIONS } from '@nestjs-fastify-nx/shared';
-import {
-  <%= constantName %>_REPOSITORY,
-  type <%= className %>RepositoryPort,
-} from './<%= fileName %>-repository.port';
-import {
-  <%= className %>ResponseDto,
-  List<%= className %>FilterDto,
-} from './<%= fileName %>.dto';
-
-const <%= constantName %>_PATH = '/api/v1/<%= fileName %>';
-
-@ApiTags('<%= fileName %>')
-@Controller('<%= fileName %>')
-export class <%= className %>Controller {
-  constructor(
-    @Inject(<%= constantName %>_REPOSITORY)
-    private readonly <%= propertyName %>: <%= className %>RepositoryPort,
-  ) {}
-
-  @Get()
-  @RequirePermission(PERMISSIONS.<%= constantName %>_READ)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'List <%= fileName %> records for the caller organization.' })
-  @ApiPaginatedResponse(<%= className %>ResponseDto)
-  @ApiCommonErrors()
-  async list(
-    @CurrentUser() user: AuthenticatedSession,
-    @Query() filter: List<%= className %>FilterDto,
-  ): Promise<ListResponseDto<<%= className %>ResponseDto>> {
-    const { items, hasMore } = await this.<%= propertyName %>.findAllCursor({
-      organizationId: requireOrganizationId(user),
-      startingAfter: decodeStartingAfter(filter.startingAfter, invalidCursorProblem()),
-      limit: filter.limit,
-    });
-
-    return toCursorListResponse({
-      url: <%= constantName %>_PATH,
-      items,
-      hasMore,
-      lastCursor: lastCursorOf(items),
-    });
-  }
-}
-<% } %>

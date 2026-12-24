@@ -14,6 +14,7 @@ Socket.io pub/sub adapter, and the health probe — not through a module here.
 import {
   RedisQueueModule,
   REDIS_QUEUE_CLIENT,
+  enqueueUnlessPending,
   DeadLetterModule,
   dlqNameFor,
   createDeadLetterRouterClass,
@@ -35,6 +36,22 @@ instance (`REDIS_QUEUE_HOST` / `REDIS_QUEUE_PORT`) with prefix
 
 Queue names live in `@nestjs-fastify-nx/shared` (`QUEUE_NAMES`) so producers
 and consumers can't drift.
+
+## Run a job again under the same id
+
+`enqueueUnlessPending()` adds a job with a fixed `jobId`, and does nothing while that job is pending.
+`rerunAfter` lists the finished states after which the job runs again, with the new data and all its
+attempts. Two concurrent calls do not add two jobs. If the job finishes again before the slower call
+restarts it, that call starts one more run. Thus the processor must be idempotent.
+
+```ts
+await enqueueUnlessPending(queue, {
+  name: BULL_JOB_NAMES.VERIFY_MAGIC_BYTES,
+  data: request,
+  options: { ...RETRIED_JOB_OPTIONS, jobId: verificationJobId(request.key) },
+  rerunAfter: ['completed', 'failed'],
+});
+```
 
 ## Dead-letter queues
 

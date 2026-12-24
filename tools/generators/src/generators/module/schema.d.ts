@@ -5,5 +5,4 @@ export interface ModuleGeneratorSchema {
   // ("libs/modules", "libs/composition") — normalizeDirectory() validates and
   // maps them to the canonical enum at runtime.
   directory: string;
-  withCqrs: boolean;
 }

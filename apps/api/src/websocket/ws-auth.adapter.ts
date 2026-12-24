@@ -121,11 +121,15 @@ export function isSessionRefusal(error: unknown): boolean {
   return isAPIError(error) && error.statusCode < FIRST_SERVER_ERROR_STATUS;
 }
 
+function handshakeToken(socket: Socket): string | undefined {
+  const token: unknown = socket.handshake.auth['token'];
+  return typeof token === 'string' ? token : undefined;
+}
+
 export async function revalidateWsSession(auth: BetterAuthInstance, socket: Socket): Promise<void> {
   const cookieHeader = socket.handshake.headers['cookie'];
   const bearerToken =
-    (socket.handshake.auth['token'] as string | undefined) ||
-    extractBearerToken(socket.handshake.headers['authorization']);
+    handshakeToken(socket) || extractBearerToken(socket.handshake.headers['authorization']);
 
   const headers: Record<string, string> = {};
   if (cookieHeader) headers['cookie'] = cookieHeader;
@@ -152,12 +156,7 @@ export async function revalidateWsSession(auth: BetterAuthInstance, socket: Sock
     throw new WsPublicError('UNAUTHORIZED: Session expired');
   }
 
-  const user = session.user as {
-    id: string;
-    email: string;
-    role: string;
-    status: string;
-  };
+  const user = session.user;
   if (user.status !== USER_STATUS.ACTIVE) {
     throw new WsPublicError('UNAUTHORIZED: Account not active');
   }

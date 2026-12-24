@@ -1,0 +1,8 @@
+import { defineResource } from './define-resource';
+
+export const <%= constantName %> = defineResource({
+  type: '<%= resourceType %>',
+  actions: [<%- actions.map((action) => `'${action}'`).join(', ') %>],
+  scope: 'organization',
+  roles: {},
+});

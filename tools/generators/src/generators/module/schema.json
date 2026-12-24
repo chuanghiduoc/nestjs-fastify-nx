@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/schema",
   "$id": "ModuleGenerator",
   "title": "Module Generator",
-  "description": "Scaffold a bounded context as a flat leaf folder under libs/modules/src/<name>/ (optional colocated CQRS command/query files), or an orchestrator project under libs/composition/<name>/ when --directory=composition",
+  "description": "Scaffold a bounded context as a flat leaf folder under libs/modules/src/<name>/ with colocated CQRS command and query files, or an orchestrator project under libs/composition/<name>/ when --directory=composition",
   "type": "object",
   "properties": {
     "name": {
@@ -17,11 +17,6 @@
       "description": "Target scope: 'modules' (default) for bounded contexts, 'composition' for cross-cutting aggregates",
       "enum": ["modules", "composition"],
       "default": "modules"
-    },
-    "withCqrs": {
-      "type": "boolean",
-      "description": "Include CQRS command skeleton",
-      "default": true
     }
   },
   "required": ["name"]

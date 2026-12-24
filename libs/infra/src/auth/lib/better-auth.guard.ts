@@ -109,7 +109,7 @@ export class BetterAuthGuard implements CanActivate {
       });
     }
 
-    const user = response.user as unknown as SessionUser;
+    const user = response.user;
     // 403, not 401: the session is valid, so re-authenticating cannot help. Raw Better Auth routes
     // enforce status in their hooks; internal session reads leave this transport's denial to us.
     if (user.status !== USER_STATUS.ACTIVE) {
@@ -119,7 +119,7 @@ export class BetterAuthGuard implements CanActivate {
       });
     }
 
-    return { session: response.session as unknown as ActiveSession, user, headers };
+    return { session: response.session, user, headers };
   }
 
   // userId isn't known until the session resolves here, so it's seeded into CLS (and

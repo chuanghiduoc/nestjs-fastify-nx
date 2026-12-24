@@ -12,7 +12,7 @@ import {
 
 function makeSocket(
   overrides: {
-    auth?: Record<string, string>;
+    auth?: Record<string, unknown>;
     headers?: Record<string, string>;
     data?: Record<string, unknown>;
     connRemoteAddress?: string;
@@ -83,6 +83,20 @@ describe('createWsAuthMiddleware', () => {
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining('No session credentials') }),
     );
+  });
+
+  it('refuses a token that is not a string as a missing credential', async () => {
+    const onSessionError = vi.fn();
+    const middleware = createWsAuthMiddleware(makeAuth(VALID_SESSION), { onSessionError });
+    const socket = makeSocket({ auth: { token: { toString: null } } });
+    const next = vi.fn();
+
+    await middleware(socket as unknown as Socket, next);
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('No session credentials') }),
+    );
+    expect(onSessionError).not.toHaveBeenCalled();
   });
 
   it('calls next with error when session is invalid', async () => {

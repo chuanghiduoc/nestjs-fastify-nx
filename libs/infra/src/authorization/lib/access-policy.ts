@@ -1,8 +1,11 @@
 import {
-  PERMISSIONS,
+  MEMBERSHIP_INDEPENDENT_PERMISSIONS,
+  OWNER_SCOPED_PERMISSIONS,
+  RESOURCE_SCOPES,
   RESOURCE_TYPES,
   resourceTypeOf,
   type Permission,
+  type ResourceScope,
   type ResourceType,
 } from '@nestjs-fastify-nx/shared';
 import type {
@@ -12,40 +15,11 @@ import type {
   Principal,
 } from '@nestjs-fastify-nx/core';
 
-export const OWNER_SCOPED_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.FILE_READ,
-  PERMISSIONS.FILE_DELETE,
-];
-
-export const MEMBERSHIP_INDEPENDENT_PERMISSIONS: readonly Permission[] = [
-  PERMISSIONS.SESSION_READ,
-  PERMISSIONS.SESSION_REVOKE,
-  PERMISSIONS.TERM_READ,
-  PERMISSIONS.TERM_ACCEPT,
-];
-
 export const DENIAL_REASONS = {
   crossOrganization: 'resource belongs to another organization',
   notAMember: 'principal is not a member of the organization',
   permissionNotGranted: 'permission not granted',
 } as const;
-
-export type ResourceScope = 'organization' | 'organization_self' | 'self' | 'global';
-
-const RESOURCE_SCOPES: Record<ResourceType, ResourceScope> = {
-  [RESOURCE_TYPES.ORGANIZATION]: 'organization',
-  [RESOURCE_TYPES.MEMBER]: 'organization',
-  [RESOURCE_TYPES.TEAM]: 'organization',
-  [RESOURCE_TYPES.INVITATION]: 'organization',
-  [RESOURCE_TYPES.ROLE]: 'organization',
-  [RESOURCE_TYPES.FILE]: 'organization',
-  [RESOURCE_TYPES.AUDIT_LOG]: 'organization',
-  [RESOURCE_TYPES.API_KEY]: 'organization',
-  [RESOURCE_TYPES.FEATURE_FLAG]: 'organization',
-  [RESOURCE_TYPES.NOTIFICATION]: 'organization_self',
-  [RESOURCE_TYPES.SESSION]: 'self',
-  [RESOURCE_TYPES.TERM]: 'global',
-};
 
 export function scopeOf(permission: Permission): ResourceScope {
   return RESOURCE_SCOPES[resourceTypeOf(permission)];
