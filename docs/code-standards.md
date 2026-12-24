@@ -467,7 +467,7 @@ describe('teams', () => {
 - **Do not replace the database.** Lint refuses a mock of a project file, a fake repository and a cast to a repository port in `libs/modules`. A fake accepts a query that PostgreSQL refuses.
 - **Replace only what is outside the process.** Give a fake of the storage, the mail server or a queue in `overrides`.
 - **Test a race with `loseRaceTo()`.** It holds the row lock until the operation waits for it. Do not use a delay.
-- **Run one suite while you write it.** Use `pnpm nx test modules -- <ctx>.integration`. Docker is necessary.
+- **Run one suite while you write it.** Use `pnpm nx test modules -- <suite>.integration`, for example `roles.integration`. To run all the specs of a context, use `VITEST_LANE=all pnpm nx test modules -- src/<ctx>/`. Docker is necessary.
 - **Split a large suite by feature.** For example, `organizations` has `roles.integration.spec.ts` and `teams.integration.spec.ts`.
 - **Prove that a test can fail.** For a rule about money or access, write one test for each row of its decision matrix. Then break the rule and make sure that the test fails. `MUTATION_CONTEXT=<ctx> pnpm exec stryker run` in `libs/modules` does this for all the code of a context. Do not change `libs/modules` while it runs, because it writes in the source files.
 

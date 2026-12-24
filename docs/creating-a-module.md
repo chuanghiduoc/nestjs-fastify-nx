@@ -179,7 +179,7 @@ Write a test only for a change that [When to write a test](code-standards.md#whe
 
 ```bash
 pnpm nx test modules                         # group unit lane (every context folder)
-pnpm nx test modules -- products.integration # behaviour suite of one context (requires Docker)
+pnpm nx test modules -- products.integration # one behaviour suite (requires Docker)
 pnpm nx test modules -- integration          # group integration lane (requires Docker)
 pnpm nx run api:e2e                          # e2e (requires Docker)
 ```
