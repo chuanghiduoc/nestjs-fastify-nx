@@ -95,9 +95,7 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
 
   async create(role: OrganizationRole): Promise<void> {
     try {
-      const active = this.prisma.currentTransaction;
-      if (active) await this.insertWithinLimit(active, role);
-      else await this.prisma.transaction((client) => this.insertWithinLimit(client, role));
+      await this.prisma.transaction((client) => this.insertWithinLimit(client, role));
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw roleAlreadyExists();
@@ -128,12 +126,9 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
 
   async deleteUnlessHeld(organizationId: string, role: string): Promise<RoleDeletionOutcome> {
     try {
-      const active = this.prisma.currentTransaction;
-      const row = active
-        ? await this.deleteWhenUnheld(active, organizationId, role)
-        : await this.prisma.transaction((client) =>
-            this.deleteWhenUnheld(client, organizationId, role),
-          );
+      const row = await this.prisma.transaction((client) =>
+        this.deleteWhenUnheld(client, organizationId, role),
+      );
       return toDeletionOutcome(row);
     } catch (err) {
       if (isHeldRoleRejection(err)) return 'in_use';
