@@ -51,11 +51,30 @@ After each release, add the migrations of that release to `frozenMigrations`.
 4. Run `pnpm lint:all`. If a file has no kind, move it or declare it.
 5. Run `pnpm gate`.
 
+## Replace the fake repositories of your contexts
+
+Lint refuses a mock of a project file, a fake repository and a cast to a repository port in `libs/modules`. If your contexts have such specs, `pnpm lint:all` reports them after the merge. The rule has no list of exceptions, so replace all of them in the branch of the merge.
+
+The boilerplate removed `paginateNewestFirst()` and `compareNewestFirst()` from `libs/shared`, because only fakes used them. If a fake of yours imports them, move them to the `testing/` folder of that context until you delete the fake.
+
+Do these steps for one context at a time, with one commit for each context:
+
+1. Measure the old specs. In `libs/modules`, run `MUTATION_CONTEXT=<ctx> pnpm exec stryker run`. It breaks the code of the context and shows the percentage of the faults that the specs find. The command fails below 75%, but it still shows the percentage.
+2. Read [Testing](code-standards.md#testing). Then read `libs/modules/src/terms/terms.integration.spec.ts` for a small context, or the suites in `libs/modules/src/organizations/` for a large context.
+3. List the behaviours that the old specs test: each result, each refusal and each event. Ignore a test that only checks a call of a fake.
+4. Write `<ctx>.integration.spec.ts` with `createModuleHarness()`, one test for each behaviour. Send commands and queries. Do not call a handler or a repository.
+5. Delete the fake repository and the specs that use it. Keep the unit specs of the entities, the value objects and the policies.
+6. Measure again. If the percentage is lower, read the faults that the new suite does not find. Add the missing behaviours.
+7. If the context moves money or grants access, add it to the `mutation-tests` job of `full-check.yml`.
+
+Do not write again the tests of a row-level security policy, of a request without a session or of a malformed id. Two suites of the boilerplate check your tables and your routes for these.
+
 ## Run the gate in your pipeline
 
 The workflows in `.github/` run only on GitHub. On another host, no test runs until you add a pipeline. A rule whose check is a spec then has no effect.
 
 1. Set `defaultBase` in `nx.json` to your integration branch. The git hooks and the scripts use it.
 2. Run `pnpm gate` in the pipeline of each merge request. It does the workspace checks, the format check, lint, typecheck, unit tests and build of the affected projects.
-3. Run `pnpm nx run api:e2e` and the integration specs in a job that can start Docker containers.
+3. In a job that can start Docker containers, run `pnpm nx affected -t test -- integration --changed=<base commit>` and `pnpm nx run api:e2e`. The first command runs only the integration specs that import a changed file.
 4. Make each of these jobs mandatory for the merge.
+5. Each night, run all the specs with the commands of the `database-tests` and `mutation-tests` jobs in `.github/workflows/full-check.yml`. Only this check applies the coverage thresholds of `libs/modules`.
