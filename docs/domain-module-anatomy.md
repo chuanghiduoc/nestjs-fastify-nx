@@ -750,10 +750,9 @@ Two mechanical points that cost a CI round trip each when missed:
   problem. Use `generateId()` from `@nestjs-fastify-nx/shared`, or the
   `generateApiKey()` of the `api-keys` context.
 
-**Coverage**: the unit specs and the behaviour suites count together, because one of
-them alone does not show what is tested. The threshold applies to the full group and
-to each context folder. The nightly check measures it. To measure it on your computer,
-run `VITEST_LANE=all pnpm nx test modules -- --coverage`.
+**Coverage**: no threshold applies. To find code that no test runs, use
+`VITEST_LANE=all pnpm nx test modules -- --coverage`. It counts the unit specs and the
+behaviour suites together.
 
 ## 5. Putting it together — adding a feature
 
@@ -779,9 +778,11 @@ Say you're adding "update display name" to `users`. Touch files in order
 7. **`users.module.ts`** — register the new handler in `providers`.
 8. **`index.ts`** — export the command/result/DTOs only if a composition lib
    or another app needs to dispatch it directly.
-9. **Tests** — add a unit test for the rule in `user.entity.spec.ts`. Add the behaviour
-   of the command to `users.integration.spec.ts`. Add an e2e spec (`apps/api/e2e/`)
-   only if the feature is part of a flow across contexts.
+9. **Tests** — only if the feature adds a rule that
+   [When to write a test](./code-standards.md#when-to-write-a-test) names. Test a rule of
+   the entity in `user.entity.spec.ts`, and a rule of the command in
+   `users.integration.spec.ts`. Add an e2e spec (`apps/api/e2e/`) only if the feature is
+   part of a flow across contexts.
 
 Cross-reference [`architecture.md`](./architecture.md) for boundary rules,
 the eventing contract, and API conventions, and

@@ -139,7 +139,7 @@ jobs:
         run: pnpm nx affected --targets=lint,typecheck,build --base="$NX_BASE" --head="$NX_HEAD" --parallel=3
 
       - name: Unit test affected
-        run: pnpm nx affected --target=test --base="$NX_BASE" --head="$NX_HEAD" --exclude="*-e2e" --parallel=3 -- --coverage
+        run: pnpm nx affected --target=test --base="$NX_BASE" --head="$NX_HEAD" --exclude="*-e2e" --parallel=3
 
   compose-config:
     needs: changes

@@ -24,12 +24,12 @@ reviewers can land your change quickly.
 ## Checklist
 
 - [ ] Conventional Commits in branch history (`feat:`, `fix:`, `chore:`, …)
-- [ ] `pnpm nx affected -t lint test build` passes locally
-- [ ] Updated relevant `.md` files (README, docs/, CHANGELOG)
+- [ ] `pnpm gate` passes locally. For a change in `apps/api/`, `pnpm nx run api:e2e` also passes
+- [ ] Updated relevant `.md` files (README, docs/). `nx release` writes `CHANGELOG.md`
 - [ ] No `TODO` / `FIXME` left in production code
 - [ ] No JWT / refresh-token plumbing reintroduced (auth is Better Auth cookies)
 - [ ] Module boundaries respected (context folders never import each other; barrels only)
-- [ ] Added/updated tests where it makes sense
+- [ ] Tests only for the changes that "When to write a test" in `docs/code-standards.md` names
 
 ## Screenshots / logs (optional)
 

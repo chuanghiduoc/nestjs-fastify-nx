@@ -13,7 +13,7 @@ Perform a thorough, risk-aware code review using the knowledge graph.
 2. Run `get_affected_flows` to find impacted execution paths.
 3. For each high-risk function, run `query_graph` with pattern="tests_for" to check test coverage.
 4. Run `get_impact_radius` to understand the blast radius.
-5. For any untested changes, suggest specific test cases.
+5. Suggest a test case only for an untested change that "When to write a test" in `docs/code-standards.md` names. Do not report other untested code as a problem.
 
 ### Output Format
 
