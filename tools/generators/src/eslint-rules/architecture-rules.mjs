@@ -19,6 +19,12 @@ const ACCESS_DECLARATION =
   ':has(> Decorator[expression.callee.name=/^(Public|Roles|RequirePermission|AnySignedInCaller)$/])';
 const ROUTE =
   ':has(> Decorator[expression.callee.name=/^(Get|Post|Put|Patch|Delete|Head|Options|All|Query|Mutation|Subscription|Sse)$/])';
+const DIGIT = '(\\\\d|\\[0-9\\])';
+const OPEN_GROUP = '(\\((\\?:|\\?<\\w+>)?)?';
+const SIGN = '(-|\\[[-+\\\\]+\\])?\\)?\\??';
+const TWO_DIGITS = `(${DIGIT}(\\{2\\}|${DIGIT})|0\\[1-9\\]|\\[[0-3]-?[0-3]?\\]${DIGIT})`;
+const INTEGER_PATTERN = `^\\^${OPEN_GROUP}${SIGN}${OPEN_GROUP}(0\\|)?(\\[1-9\\])?${DIGIT}[+*]\\)*\\$$`;
+const ISO_DATE_PATTERN = `^\\^?${OPEN_GROUP}${DIGIT}(\\{4\\}|${DIGIT}{3})\\)?-${OPEN_GROUP}${TWO_DIGITS}[^{}]{0,14}-${OPEN_GROUP}${TWO_DIGITS}`;
 const CONVENTIONS = [
   {
     selector: `ClassDeclaration:not(${ACCESS_DECLARATION}) > ClassBody > MethodDefinition${ROUTE}:not(${ACCESS_DECLARATION})`,
@@ -101,9 +107,14 @@ const CONVENTIONS = [
       'Do not write a regular expression for a UUID. Use ParseUUIDPipe, @IsUUID() or isPostgresUuid().',
   },
   {
-    selector: 'Literal[regex.pattern=/^\\^(-\\?)?(\\\\d|\\[0-9\\])\\+\\$$/]',
+    selector: `Literal[regex.pattern=/${INTEGER_PATTERN}/]`,
     message:
       'Do not write a regular expression for an integer. Use @IsInt(), z.coerce.number().int() or z.regexes.integer.',
+  },
+  {
+    selector: `Literal[regex.pattern=/${ISO_DATE_PATTERN}/]`,
+    message:
+      'Do not write a regular expression for an ISO date. Use @IsISO8601(), z.iso.date() or z.iso.datetime().',
   },
   {
     selector: 'CallExpression[callee.property.name=/^.(execute|query)Raw$/]',

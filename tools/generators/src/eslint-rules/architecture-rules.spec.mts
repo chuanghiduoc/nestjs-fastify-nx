@@ -359,6 +359,26 @@ const REJECTED: [string, string, string, string][] = [
     'const QUANTITY = /^-?[0-9]+$/;',
     SYNTAX,
   ],
+  ...['^[1-9]\\d*$', '^(?:0|[1-9]\\d*)$', '^(0|[1-9][0-9]*)$', '^[+-]?\\d+$', '^(-?\\d+)$'].map(
+    (pattern): [string, string, string, string] => [
+      `the integer pattern ${pattern}`,
+      'libs/shared/src/lib/quantity.ts',
+      `const QUANTITY = /${pattern}/;`,
+      SYNTAX,
+    ],
+  ),
+  ...[
+    '^\\d{4}-\\d{2}-\\d{2}$',
+    '^[0-9]{4}-[0-9]{2}-[0-9]{2}T',
+    '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$',
+    '^(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})$',
+    '^\\d\\d\\d\\d-\\d\\d-\\d\\d',
+  ].map((pattern): [string, string, string, string] => [
+    `the date pattern ${pattern}`,
+    `${CTX}/orders.dto.ts`,
+    `const DAY = /${pattern}/;`,
+    SYNTAX,
+  ]),
   [
     'a raw client in an app after the general rules',
     'apps/api/src/orders.ts',
@@ -554,6 +574,17 @@ const ACCEPTED: [string, string, string][] = [
     `${CTX}/domain/entities/order.entity.ts`,
     'const ORDER_CODE = /^ord-[a-z]{3}-\\d+$/;',
   ],
+  ...[
+    '^\\d{6}$',
+    '^0\\d+$',
+    '^\\d+\\.\\d+$',
+    '^\\d{4}-\\d{2}-\\d{4}$',
+    '^export-\\d{4}-\\d{2}-\\d{2}$',
+  ].map((pattern): [string, string, string] => [
+    `the code pattern ${pattern}`,
+    `${CTX}/domain/entities/order.entity.ts`,
+    `const ORDER_CODE = /${pattern}/;`,
+  ]),
   [
     'the TypeScript utility type Exclude',
     `${CTX}/domain/entities/order.entity.ts`,
