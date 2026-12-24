@@ -281,10 +281,10 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   ): Promise<R> {
     // Fail loud on nesting: a nested call would open a SECOND independent physical transaction on a
     // different pooled connection (no shared atomicity, and it can self-deadlock on rows the outer tx
-    // locks). Reuse the active client via prisma.currentTransaction instead.
+    // locks). writeTarget() and runTenantScoped() join the open transaction instead.
     if (this.transactionContext.getStore()) {
       throw new Error(
-        'Nested prisma.transaction() is not supported — reuse the active client via prisma.currentTransaction',
+        'Nested prisma.transaction() is not supported — writeTarget() and runTenantScoped() join the open transaction',
       );
     }
     const organizationId = this.resolveOrganizationId();
