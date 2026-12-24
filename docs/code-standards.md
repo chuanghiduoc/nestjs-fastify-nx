@@ -221,19 +221,19 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 ### Functions and types
 
-| Do not                                                                                                                         | Do this                                                                                                                                                   | Check                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Write a function longer than 50 lines or deeper than 3 blocks                                                                  | Extract a function with a name. Use guard clauses                                                                                                         | `max-lines-per-function`, `max-depth`                                        |
-| Write a function or a constructor with more than 4 parameters                                                                  | Pass one object, or split the class                                                                                                                       | `max-params`                                                                 |
-| Add a boolean flag parameter                                                                                                   | Write two functions, or name the states                                                                                                                   | `no-restricted-syntax`                                                       |
-| Nest a ternary, or assign to a parameter                                                                                       | Use guard clauses and a new constant                                                                                                                      | `no-nested-ternary`, `no-param-reassign`                                     |
-| Use `any` or a non-null assertion                                                                                              | Use `unknown` and narrow it                                                                                                                               | `@typescript-eslint/no-explicit-any`, `no-non-null-assertion`                |
-| Leave a promise without `await` or a `catch`                                                                                   | Await it. For fire-and-forget, use `void` and a `catch` that logs                                                                                         | `@typescript-eslint/no-floating-promises`                                    |
-| Leave a case out of a `switch`                                                                                                 | Handle each state                                                                                                                                         | `@typescript-eslint/switch-exhaustiveness-check`                             |
-| Import a type as a value                                                                                                       | `import type`                                                                                                                                             | `@typescript-eslint/consistent-type-imports`                                 |
-| Use a deprecated API                                                                                                           | Use its replacement                                                                                                                                       | `@typescript-eslint/no-deprecated`                                           |
-| Write a regular expression for a format that a library validates, such as a UUID, an integer, an email address or a CIDR range | Use the `class-validator` decorator or the Nest pipe in a DTO or a controller. In other code, use `isPostgresUuid()`, `z.regexes.integer` or `z.cidrv4()` | `no-restricted-syntax` for a UUID and an integer. Review for the others      |
-| Suppress a rule or a type error, or add a `TODO`                                                                               | Correct the code                                                                                                                                          | `noInlineConfig`, `@typescript-eslint/ban-ts-comment`, `no-warning-comments` |
+| Do not                                                                                                                                      | Do this                                                                                                                                                                   | Check                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Write a function longer than 50 lines or deeper than 3 blocks                                                                               | Extract a function with a name. Use guard clauses                                                                                                                         | `max-lines-per-function`, `max-depth`                                                |
+| Write a function or a constructor with more than 4 parameters                                                                               | Pass one object, or split the class                                                                                                                                       | `max-params`                                                                         |
+| Add a boolean flag parameter                                                                                                                | Write two functions, or name the states                                                                                                                                   | `no-restricted-syntax`                                                               |
+| Nest a ternary, or assign to a parameter                                                                                                    | Use guard clauses and a new constant                                                                                                                                      | `no-nested-ternary`, `no-param-reassign`                                             |
+| Use `any` or a non-null assertion                                                                                                           | Use `unknown` and narrow it                                                                                                                                               | `@typescript-eslint/no-explicit-any`, `no-non-null-assertion`                        |
+| Leave a promise without `await` or a `catch`                                                                                                | Await it. For fire-and-forget, use `void` and a `catch` that logs                                                                                                         | `@typescript-eslint/no-floating-promises`                                            |
+| Leave a case out of a `switch`                                                                                                              | Handle each state                                                                                                                                                         | `@typescript-eslint/switch-exhaustiveness-check`                                     |
+| Import a type as a value                                                                                                                    | `import type`                                                                                                                                                             | `@typescript-eslint/consistent-type-imports`                                         |
+| Use a deprecated API                                                                                                                        | Use its replacement                                                                                                                                                       | `@typescript-eslint/no-deprecated`                                                   |
+| Write a regular expression for a format that a library validates, such as a UUID, an integer, an ISO date, an email address or a CIDR range | Use the `class-validator` decorator or the Nest pipe in a DTO or a controller. In other code, use `isPostgresUuid()`, `z.regexes.integer`, `z.iso.date()` or `z.cidrv4()` | `no-restricted-syntax` for a UUID, an integer and an ISO date. Review for the others |
+| Suppress a rule or a type error, or add a `TODO`                                                                                            | Correct the code                                                                                                                                                          | `noInlineConfig`, `@typescript-eslint/ban-ts-comment`, `no-warning-comments`         |
 
 ### Logs and tests
 
@@ -244,7 +244,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 | Put the text of an error in a log message                | The redaction reads fields, not the message                    | Log `{ err }`, or use `safeErrorSummary(err)`                                                                        | `no-restricted-syntax`                                                                           |
 | Log a token, a key, a password or personal data          | Logs have more readers than the database                       | Log the id                                                                                                           | Review                                                                                           |
 | Wrap an error only to add context                        | In production, the logger keeps the `type` and the `code` only | Log the context as fields, then throw the original error                                                             | `no-restricted-syntax`                                                                           |
-| Mock Prisma in a repository spec                         | A mock accepts SQL that PostgreSQL refuses                     | Use `createMigratedTestDatabase()`                                                                                   | Review                                                                                           |
+| Mock Prisma or a repository in a spec of a context       | A mock accepts SQL that PostgreSQL refuses                     | Use `createModuleHarness()`                                                                                          | `no-restricted-syntax`                                                                           |
 | Test that a class forwards to another class              | The types already prove it                                     | Test the behaviour. Read [Testing](#testing)                                                                         | Review                                                                                           |
 | Read an environment variable that no env schema declares | A wrong value silently becomes the default                     | Declare it in `env.validation.ts` of each app that reads it, or in `env-schema.ts`                                   | `pnpm check:workspace`. Read [What the environment check sees](#what-the-environment-check-sees) |
 | Let a spec read a value from the local `.env`            | The result changes from one machine to the next                | Set the value with `vi.stubEnv()`                                                                                    | Review                                                                                           |
@@ -255,7 +255,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 - **A file of an app** can read the names in the `env.validation.ts` of that app, in `env-schema.ts` and in each `<name>-env-schema.ts` of `libs/shared`.
 - **A file of a lib** can read the names in any schema. The check does not know which apps run the lib, so the reviewer makes sure that each of those apps declares the name.
-- **Code that runs without an env schema** can read `process.env` directly: the migration CLI, `prisma/seed.mjs`, the tools, `libs/testing` and `libs/api-client`. No server app runs this code after the validation at boot.
+- **Code that runs without an env schema** can read `process.env` directly: the migration CLI, `prisma/seed.mjs`, the tools, a configuration file outside `src/` of a lib, `libs/testing` and `libs/api-client`. No server app runs this code after the validation at boot.
 - **A name that the code builds at run time** is not visible to the check. Write the full name.
 
 ## Common pitfalls
@@ -396,50 +396,58 @@ export {
 
 Test a behaviour at the lowest level that can show its failure. One behaviour has one test. The approach comes from [Software Engineering at Google](https://abseil.io/resources/swe-book/html/ch12.html): test through the public API, and test the result, not the calls.
 
-| Level           | Use it for                                                           | Where                                         |
-| --------------- | -------------------------------------------------------------------- | --------------------------------------------- |
-| **Unit**        | Pure logic: entities, value objects, handlers with decisions         | `*.spec.ts`, with an in-memory repository     |
-| **Integration** | SQL, constraints, triggers, transactions, row-level security, wiring | `*.integration.spec.ts`, with real PostgreSQL |
-| **E2E**         | Routes, guards, validation, the error body, flows across contexts    | `apps/api/e2e/`, with `createTestApp()`       |
+| Level       | Use it for                                                              | Where                                                     |
+| ----------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| **Unit**    | Pure rules: entities, value objects, policies, parsers                  | `*.spec.ts` next to the source, without a test double     |
+| **Context** | Commands, queries and jobs of one context, with real SQL and real rules | `<ctx>.integration.spec.ts`, with `createModuleHarness()` |
+| **E2E**     | The main flows across contexts, through HTTP                            | `apps/api/e2e/`, with `createTestApp()`                   |
 
-**Never mock the database.** `@nestjs-fastify-nx/testing` gives each integration spec a migrated database and a cleaner. This is the shape of `prisma-api-key.repository.integration.spec.ts`:
+Two suites check a rule for all contexts. Do not repeat these tests in a context:
+
+- `libs/infra/src/database/lib/tenant-policies.integration.spec.ts` reads the catalog of PostgreSQL. It checks the policy of each table that has row-level security.
+- `apps/api/e2e/security/route-contract.e2e-spec.ts` reads the OpenAPI document. It checks that each protected route refuses a request without a session, and that each id parameter refuses a malformed id.
+
+**A context has one behaviour suite.** The suite starts the module of the context with a migrated database. It connects as the role that the application uses. It sends commands and queries through the bus, and reads the result through a query or from the table. Thus you can change a handler, a repository or a port, and the suite does not change.
 
 ```typescript
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
-import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
-import type { TestDatabase } from '@nestjs-fastify-nx/testing';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { PrismaApiKeyRepository } from './prisma-api-key.repository';
-
-describe('PrismaApiKeyRepository (integration)', () => {
-  let database: TestDatabase;
-  let prisma: PrismaService;
-  let repository: PrismaApiKeyRepository;
-  let cleaner: DatabaseCleaner;
+describe('teams', () => {
+  let harness: ModuleHarness<PrismaService>;
 
   beforeAll(async () => {
-    database = await createMigratedTestDatabase();
-    process.env['DATABASE_URL'] = database.url;
-    prisma = new PrismaService();
-    await prisma.onModuleInit();
-    repository = new PrismaApiKeyRepository(prisma);
-    cleaner = new DatabaseCleaner(prisma.db);
-  }, 90_000);
-
-  afterAll(async () => {
-    await prisma?.onApplicationShutdown();
-    await database?.drop();
+    harness = await createModuleHarness({
+      imports: [AuthorizationModule, UsersModule, OrganizationsModule],
+      prisma: PrismaService,
+    });
   });
 
-  beforeEach(async () => {
-    await cleaner.truncateAll();
-  });
+  afterAll(() => harness?.close());
 
-  it('persists only the digest of an issued key', async () => {
-    // arrange rows with prisma.db, act through repository, assert on real rows
+  beforeEach(() => harness.reset());
+
+  it('refuses a name that the organization uses', async () => {
+    await seedTeam('Platform');
+
+    await expect(harness.execute(new CreateTeamCommand(ORG, 'Platform'))).rejects.toMatchObject({
+      kind: 'conflict',
+      code: 'team_name_taken',
+    });
   });
 });
 ```
+
+- **Do not replace the database.** Lint refuses a mock of a project file, a fake repository and a cast to a repository port in `libs/modules`. A fake accepts a query that PostgreSQL refuses.
+- **Replace only what is outside the process.** Give a fake of the storage, the mail server or a queue in `overrides`.
+- **Test a race with `loseRaceTo()`.** It holds the row lock until the operation waits for it. Do not use a delay.
+- **Run one suite while you write it.** Use `pnpm nx test modules -- <ctx>.integration`. Docker is necessary.
+- **Split a large suite by feature.** For example, `organizations` has `roles.integration.spec.ts` and `teams.integration.spec.ts`.
+- **Prove that a test can fail.** For a rule about money or access, write one test for each row of its decision matrix. Then break the rule and make sure that the test fails. `MUTATION_CONTEXT=<ctx> pnpm exec stryker run` in `libs/modules` does this for all the code of a context. Do not change `libs/modules` while it runs, because it writes in the source files.
+
+The pipeline runs these tests in two places:
+
+- **A pull request** runs the unit specs of the affected projects, and only the integration specs that import a changed file. A change to `prisma/`, `docker/` or `libs/testing/` runs all of them.
+- **The nightly check** (`full-check.yml`) runs all the specs and measures the coverage. Its `mutation-tests` job breaks the code of each context in its list, and fails if the tests find less than 75% of the faults. If a context moves money or grants access, add it to that list.
+
+Read the API of the harness in [`libs/testing/README.md`](../libs/testing/README.md#createmoduleharness). If your project has old specs with fake repositories, read [Replace the fake repositories of your contexts](forking.md#replace-the-fake-repositories-of-your-contexts).
 
 ## Conventions
 

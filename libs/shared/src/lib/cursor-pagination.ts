@@ -73,20 +73,3 @@ export function lastCursorOf(items: readonly CursorKeyed[]): string | null {
   const last = items.at(-1);
   return last ? encodeCursor(last.createdAt, last.id) : null;
 }
-
-export function compareNewestFirst(left: CursorKeyed, right: CursorKeyed): number {
-  const byDate = right.createdAt.getTime() - left.createdAt.getTime();
-  return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
-}
-
-export function paginateNewestFirst<T extends CursorKeyed>(
-  rows: readonly T[],
-  page: { startingAfter?: DecodedCursor; limit: number },
-): CursorPageSlice<T> {
-  const { startingAfter, limit } = page;
-  const sorted = [...rows].sort(compareNewestFirst);
-  const remaining = startingAfter
-    ? sorted.filter((row) => compareNewestFirst(row, startingAfter) > 0)
-    : sorted;
-  return takePage(remaining, limit);
-}

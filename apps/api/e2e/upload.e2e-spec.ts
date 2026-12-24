@@ -68,16 +68,6 @@ describe('Upload E2E', () => {
 
       expect(res.body.code).toBe('validation_failed');
     });
-
-    it('returns 401 problem+json without a session cookie', async () => {
-      const res = await request(ctx.app.getHttpServer())
-        .post('/api/v1/upload/presign')
-        .send({ contentType: 'image/png' })
-        .expect(401);
-
-      expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
-      expect(res.body.code).toBe('unauthorized');
-    });
   });
 
   describe('POST /api/v1/upload/confirm', () => {
@@ -191,13 +181,6 @@ describe('Upload E2E', () => {
 
       expect(repeated.body.code).toBe('not_found');
     });
-
-    it('returns 401 problem+json without a session cookie', async () => {
-      await request(ctx.app.getHttpServer())
-        .post('/api/v1/upload/confirm')
-        .send({ key: 'uploads/abc.png' })
-        .expect(401);
-    });
   });
 
   describe('DELETE /api/v1/upload/:id', () => {
@@ -281,19 +264,6 @@ describe('Upload E2E', () => {
 
       expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
       expect(res.body.code).toBe('not_found');
-    });
-
-    it('rejects a non-UUIDv7 id before reaching the handler', async () => {
-      await request(ctx.app.getHttpServer())
-        .delete('/api/v1/upload/6f9619ff-8b86-d011-b42d-00c04fc964ff')
-        .set('Cookie', cookie)
-        .expect(400);
-    });
-
-    it('returns 401 without a session cookie', async () => {
-      await request(ctx.app.getHttpServer())
-        .delete('/api/v1/upload/019dd1a5-9235-70db-8d57-54ef901d8185')
-        .expect(401);
     });
   });
 

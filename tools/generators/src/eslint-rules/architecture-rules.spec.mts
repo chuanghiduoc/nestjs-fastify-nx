@@ -125,6 +125,28 @@ const REJECTED: [string, string, string, string][] = [
     'class R { f(statement: Sql) { return this.prisma.writeTarget().$executeRaw(statement); } }',
     SYNTAX,
   ],
+  ...[
+    "vi.mock('../infrastructure/prisma-order.repository');",
+    "vi.doMock('@nestjs-fastify-nx/infra/database', () => ({}));",
+    "vi.mock(import('./create-order'));",
+    'const prisma = { db: {} } as unknown as PrismaService;',
+    'const orders = { save: vi.fn() } as OrderRepositoryPort;',
+    'const orders: OrderRepositoryPort = { save: vi.fn() };',
+    'const orders = { save: vi.fn() } satisfies Partial<OrderRepositoryPort>;',
+    'class InMemoryOrderRepository implements OrderRepositoryPort {}',
+    'class OrdersDouble implements OrderRepositoryPort {}',
+  ].map((code): [string, string, string, string] => [
+    `a spec that replaces the database: ${code}`,
+    `${CTX}/orders.integration.spec.ts`,
+    code,
+    SYNTAX,
+  ]),
+  [
+    'a repository in memory in the testing folder',
+    `${CTX}/testing/in-memory-order-repository.ts`,
+    'export class InMemoryOrderRepository implements OrderRepositoryPort {}',
+    SYNTAX,
+  ],
   ['a wildcard export in a barrel', `${CTX}/index.ts`, "export * from './create-order';", SYNTAX],
   [
     'a handler in a barrel under another name',
@@ -337,6 +359,26 @@ const REJECTED: [string, string, string, string][] = [
     'const QUANTITY = /^-?[0-9]+$/;',
     SYNTAX,
   ],
+  ...['^[1-9]\\d*$', '^(?:0|[1-9]\\d*)$', '^(0|[1-9][0-9]*)$', '^[+-]?\\d+$', '^(-?\\d+)$'].map(
+    (pattern): [string, string, string, string] => [
+      `the integer pattern ${pattern}`,
+      'libs/shared/src/lib/quantity.ts',
+      `const QUANTITY = /${pattern}/;`,
+      SYNTAX,
+    ],
+  ),
+  ...[
+    '^\\d{4}-\\d{2}-\\d{2}$',
+    '^[0-9]{4}-[0-9]{2}-[0-9]{2}T',
+    '^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$',
+    '^(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})$',
+    '^\\d\\d\\d\\d-\\d\\d-\\d\\d',
+  ].map((pattern): [string, string, string, string] => [
+    `the date pattern ${pattern}`,
+    `${CTX}/orders.dto.ts`,
+    `const DAY = /${pattern}/;`,
+    SYNTAX,
+  ]),
   [
     'a raw client in an app after the general rules',
     'apps/api/src/orders.ts',
@@ -532,6 +574,17 @@ const ACCEPTED: [string, string, string][] = [
     `${CTX}/domain/entities/order.entity.ts`,
     'const ORDER_CODE = /^ord-[a-z]{3}-\\d+$/;',
   ],
+  ...[
+    '^\\d{6}$',
+    '^0\\d+$',
+    '^\\d+\\.\\d+$',
+    '^\\d{4}-\\d{2}-\\d{4}$',
+    '^export-\\d{4}-\\d{2}-\\d{2}$',
+  ].map((pattern): [string, string, string] => [
+    `the code pattern ${pattern}`,
+    `${CTX}/domain/entities/order.entity.ts`,
+    `const ORDER_CODE = /${pattern}/;`,
+  ]),
   [
     'the TypeScript utility type Exclude',
     `${CTX}/domain/entities/order.entity.ts`,
@@ -586,6 +639,22 @@ const ACCEPTED: [string, string, string][] = [
     'a long callback in a spec',
     `${CTX}/create-order.spec.ts`,
     `describe('x', () => {\n${'  it();\n'.repeat(60)}});`,
+  ],
+  ...[
+    "vi.mock('node:fs', async (load) => ({ ...(await load()) }));",
+    'const orders = harness.module.get<OrderRepositoryPort>(ORDER_REPOSITORY);',
+    'const storage = { head: vi.fn() } as unknown as StoragePort;',
+    'const started = value as ModuleHarness<PrismaService>;',
+    'class RecordingDispatcher implements OrderDispatcherPort {}',
+  ].map((code): [string, string, string] => [
+    `a spec that keeps the database: ${code}`,
+    `${CTX}/orders.integration.spec.ts`,
+    code,
+  ]),
+  [
+    'a repository in memory outside a context',
+    'libs/infra/src/auth/lib/session-cache.spec.ts',
+    'class InMemorySessionRepository implements SessionRepositoryPort {}',
   ],
   [
     'the process streams in the migration CLI',

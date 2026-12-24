@@ -135,10 +135,43 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Integration tests (all)
-        run: pnpm nx run-many -t test --all --parallel=2 -- integration
+        run: pnpm nx run-many -t test --all --exclude=modules --parallel=2 -- integration
+
+      - name: Unit and integration tests of the contexts + coverage thresholds
+        run: pnpm nx test modules -- --coverage
+        env:
+          VITEST_LANE: all
 
       - name: E2E tests (all)
         run: pnpm nx run-many -t e2e --all --parallel=1
+
+  mutation-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        context: [api-keys, organizations]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.14.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Mutation tests of the contexts that grant access
+        run: pnpm exec stryker run
+        working-directory: libs/modules
+        env:
+          MUTATION_CONTEXT: ${{ matrix.context }}
 
   production-smoke:
     runs-on: ubuntu-latest

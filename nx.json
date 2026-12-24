@@ -100,6 +100,7 @@
         { "env": "DATABASE_URL" },
         { "env": "NODE_ENV" },
         { "env": "VITEST_VERBOSE" },
+        { "env": "VITEST_LANE" },
         { "env": "CI" }
       ],
       "outputs": []

@@ -171,6 +171,7 @@ nightly (full-check.yml)
   ├── secret-scan, dep-scan, sast, full-check (all projects)
   ├── released-images    (Trivy scan of the last release in the registry)
   ├── database-tests     (integration + e2e of all projects)
+  ├── mutation-tests     (break the code of the contexts that grant access; the tests must find it)
   └── production-smoke   (build the production images, boot them, check health)
 
 release (the merge of a release PR)

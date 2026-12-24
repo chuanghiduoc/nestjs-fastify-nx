@@ -88,7 +88,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
 
   async create(props: StoredFileProps): Promise<StoredFileCreateOutcome> {
     try {
-      await this.reserve([props]);
+      await this.insertWithinLimit([props]);
       return 'created';
     } catch (err) {
       if (isUniqueConstraintViolation(err)) return 'duplicate';
@@ -98,12 +98,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
 
   async createBatch(props: readonly StoredFileProps[]): Promise<void> {
     if (props.length === 0) throw new Error('Cannot create an empty upload batch');
-    await this.reserve(props);
-  }
-
-  private reserve(files: readonly StoredFileProps[]): Promise<void> {
-    const insert = () => this.insertWithinLimit(files);
-    return this.prisma.currentTransaction ? insert() : this.prisma.transaction(insert);
+    await this.insertWithinLimit(props);
   }
 
   private insertWithinLimit(files: readonly StoredFileProps[]): Promise<void> {
@@ -128,9 +123,6 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
   }
 
   async publishBatch(ids: readonly string[], status: 'READY' | 'VERIFYING'): Promise<void> {
-    if (ids.length === 0 || new Set(ids).size !== ids.length) {
-      throw new Error('Upload publication requires a nonempty set of distinct IDs');
-    }
     await this.prisma.runTenantScoped(
       async (client) => {
         const updated = await client.storedFile.updateMany({

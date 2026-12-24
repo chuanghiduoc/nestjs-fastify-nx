@@ -35,8 +35,7 @@ export const TABLES_WITHOUT_RLS = {
 
 const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.integration.spec.ts';
 const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
-const FILE_MAINTENANCE_SPEC =
-  'libs/modules/src/upload/infrastructure/repositories/prisma-stored-file-maintenance.repository.integration.spec.ts';
+const FILE_MAINTENANCE_SPEC = 'libs/modules/src/upload/upload-maintenance.integration.spec.ts';
 
 export const TABLE_GRANTS = [
   {
@@ -44,7 +43,7 @@ export const TABLE_GRANTS = [
     model: 'User',
     reason:
       'ListMembers joins the account to return it and to search by name, email or status. The acceptance of an invitation reads the status of the inviter.',
-    test: 'libs/modules/src/organizations/infrastructure/repositories/prisma-member.repository.integration.spec.ts',
+    test: 'libs/modules/src/organizations/members.integration.spec.ts',
   },
   {
     accessor: 'modules/upload',

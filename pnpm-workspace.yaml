@@ -74,6 +74,7 @@ overrides:
   undici: '>=8.12.2 <9'
   mysql2: '>=3.25.0 <4'
   probe-image-size: '>=7.5.0 <8'
+  qs: '>=6.16.1 <7'
   # cookie v2 dropped the `parse`/`serialize` exports. light-my-request@6.6.0 (Fastify core dep, and
   # what powers app.inject()) still declares ^1.0.1 and calls serialize(), so v2 breaks e2e outright.
   # Holding every consumer on 1.1.1 also keeps ONE cookie major in the tree: express@5 and engine.io

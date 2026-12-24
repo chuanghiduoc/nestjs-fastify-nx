@@ -46,7 +46,7 @@ jobs:
       - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5
 
       - name: Integration tests
-        run: pnpm nx affected --target=test --base="$NX_BASE" --head="$NX_HEAD" --parallel=2 -- integration
+        run: pnpm nx affected --target=test --base="$NX_BASE" --head="$NX_HEAD" --parallel=2 -- integration --changed="$NX_BASE"
 
       - name: E2E tests
         run: pnpm nx affected --target=e2e --base="$NX_BASE" --head="$NX_HEAD" --parallel=1

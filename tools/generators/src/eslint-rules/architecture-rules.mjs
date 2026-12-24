@@ -19,6 +19,12 @@ const ACCESS_DECLARATION =
   ':has(> Decorator[expression.callee.name=/^(Public|Roles|RequirePermission|AnySignedInCaller)$/])';
 const ROUTE =
   ':has(> Decorator[expression.callee.name=/^(Get|Post|Put|Patch|Delete|Head|Options|All|Query|Mutation|Subscription|Sse)$/])';
+const DIGIT = '(\\\\d|\\[0-9\\])';
+const OPEN_GROUP = '(\\((\\?:|\\?<\\w+>)?)?';
+const SIGN = '(-|\\[[-+\\\\]+\\])?\\)?\\??';
+const TWO_DIGITS = `(${DIGIT}(\\{2\\}|${DIGIT})|0\\[1-9\\]|\\[[0-3]-?[0-3]?\\]${DIGIT})`;
+const INTEGER_PATTERN = `^\\^${OPEN_GROUP}${SIGN}${OPEN_GROUP}(0\\|)?(\\[1-9\\])?${DIGIT}[+*]\\)*\\$$`;
+const ISO_DATE_PATTERN = `^\\^?${OPEN_GROUP}${DIGIT}(\\{4\\}|${DIGIT}{3})\\)?-${OPEN_GROUP}${TWO_DIGITS}[^{}]{0,14}-${OPEN_GROUP}${TWO_DIGITS}`;
 const CONVENTIONS = [
   {
     selector: `ClassDeclaration:not(${ACCESS_DECLARATION}) > ClassBody > MethodDefinition${ROUTE}:not(${ACCESS_DECLARATION})`,
@@ -101,9 +107,14 @@ const CONVENTIONS = [
       'Do not write a regular expression for a UUID. Use ParseUUIDPipe, @IsUUID() or isPostgresUuid().',
   },
   {
-    selector: 'Literal[regex.pattern=/^\\^(-\\?)?(\\\\d|\\[0-9\\])\\+\\$$/]',
+    selector: `Literal[regex.pattern=/${INTEGER_PATTERN}/]`,
     message:
       'Do not write a regular expression for an integer. Use @IsInt(), z.coerce.number().int() or z.regexes.integer.',
+  },
+  {
+    selector: `Literal[regex.pattern=/${ISO_DATE_PATTERN}/]`,
+    message:
+      'Do not write a regular expression for an ISO date. Use @IsISO8601(), z.iso.date() or z.iso.datetime().',
   },
   {
     selector: 'CallExpression[callee.property.name=/^.(execute|query)Raw$/]',
@@ -197,6 +208,27 @@ const PACKAGE_REEXPORT = {
   selector: 'ExportNamedDeclaration[source.value=/^[^.]/]',
   message: 'Import the name from its package. A new name hides it from the import rules.',
 };
+const REPOSITORY_TYPE = '[typeName.name=/(Repository(Port)?|^PrismaService)$/]';
+const REPLACED_DATABASE = [
+  {
+    selector:
+      'CallExpression[callee.object.name="vi"][callee.property.name=/^(mock|doMock)$/]:matches([arguments.0.value=/^(\\.|@nestjs-fastify-nx\\/|@prisma\\/)/], [arguments.0.type="ImportExpression"])',
+    message:
+      'A spec that replaces a file of the project tests the replacement. Run the context with createModuleHarness().',
+  },
+  {
+    selector: `:matches(TSAsExpression, TSSatisfiesExpression) > :matches(TSTypeReference${REPOSITORY_TYPE}, TSTypeReference[typeName.name=/^(Partial|Pick|Omit|Mocked)$/]:has(TSTypeReference${REPOSITORY_TYPE}))`,
+    message: 'A fake repository does not run the SQL. Run the context with createModuleHarness().',
+  },
+  {
+    selector: `VariableDeclarator[init.type="ObjectExpression"] > Identifier.id TSTypeReference${REPOSITORY_TYPE}`,
+    message: 'A fake repository does not run the SQL. Run the context with createModuleHarness().',
+  },
+  {
+    selector: 'ClassDeclaration > TSClassImplements[expression.name=/Repository(Port)?$/]',
+    message: 'A fake repository does not run the SQL. Run the context with createModuleHarness().',
+  },
+];
 const CONTEXT_CONVENTIONS = [
   ...DEFAULT_CONVENTIONS,
   HTTP_CALL_IN_CONTEXT,
@@ -300,4 +332,10 @@ export const architectureRules = defineConfig([
     ['libs/composition/*/src/**/*.ts'],
     [...DEFAULT_CONVENTIONS, HTTP_CALL_IN_COMPOSITION],
   ),
+  {
+    name: 'architecture/context-specs',
+    basePath: WORKSPACE_ROOT,
+    files: [`${MODULES}/**/*.spec.ts`, `${MODULES}/**/testing/**/*.ts`],
+    rules: { 'no-restricted-syntax': ['error', ...REPLACED_DATABASE] },
+  },
 ]);

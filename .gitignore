@@ -34,6 +34,8 @@ yarn-error.log
 /.sass-cache
 /connect.lock
 /coverage
+.stryker-tmp/
+libs/modules/reports/
 /libpeerconnection.log
 testem.log
 /typings

@@ -37,7 +37,7 @@ nestjs-fastify-nx/
 │   ├── core/         # Cross-cutting: base classes, decorators, errors
 │   ├── shared/       # Pure utilities (uuid v7, pagination, queue names)
 │   ├── contracts/    # Cross-module DTOs, integration event schemas
-│   ├── testing/      # Testcontainers harness + DatabaseCleaner
+│   ├── testing/      # Testcontainers, module harness, DatabaseCleaner
 │   └── api-client/   # Orval-generated REST client (consumed by frontends)
 ├── prisma/           # schema.prisma, migrations/, seed.mjs
 ├── docker/           # compose.yml, compose.dev.yml, compose.prod.yml, compose.test.yml

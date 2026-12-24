@@ -224,13 +224,6 @@ describe('Organization roles and teams E2E', () => {
 
       expect(res.body.data).toHaveLength(0);
     });
-
-    it('rejects a non-v7 uuid path param with 400', async () => {
-      await request(ctx.app.getHttpServer())
-        .delete('/api/v1/organizations/current/teams/123e4567-e89b-12d3-a456-426614174000')
-        .set('Cookie', cookie)
-        .expect(400);
-    });
   });
 
   describe('current organization', () => {
@@ -244,10 +237,6 @@ describe('Organization roles and teams E2E', () => {
       expect(res.body.memberCount).toBe(1);
       expect(res.body.teamCount).toBe(0);
       expect(res.body.pendingInvitationCount).toBe(0);
-    });
-
-    it('requires a session', async () => {
-      await request(ctx.app.getHttpServer()).get('/api/v1/organizations/current').expect(401);
     });
   });
 });

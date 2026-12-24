@@ -238,10 +238,6 @@ describe('API keys E2E', () => {
     expect(res.body.code).toBe('forbidden');
   });
 
-  it('requires a session cookie to manage keys', async () => {
-    await request(ctx.app.getHttpServer()).get('/api/v1/api-keys').expect(401);
-  });
-
   it('rejects an expiry in the past with 422', async () => {
     const res = await request(ctx.app.getHttpServer())
       .post('/api/v1/api-keys')
