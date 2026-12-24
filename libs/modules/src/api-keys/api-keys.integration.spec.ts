@@ -231,6 +231,23 @@ describe('API keys', () => {
       expect((await storedKey(usedRecently.id)).lastUsedAt).toEqual(recent);
     });
 
+    it('keeps the use that another request records at the same time', async () => {
+      const { owner } = harness;
+      const { id, raw } = await seedKey(harness);
+      const recorded = new Date(Date.now() - MINUTE_MS / 2);
+
+      const { renamed } = await owner.transaction(async () => {
+        await owner.writeTarget().apiKey.update({ where: { id }, data: { lastUsedAt: recorded } });
+        await authenticate(raw);
+        await harness.untilLockWaits(1);
+        const renaming = owner.db.apiKey.update({ where: { id }, data: { name: 'Next' } }).then();
+        await harness.untilLockWaits(2);
+        return { renamed: () => renaming };
+      });
+
+      expect((await renamed()).lastUsedAt).toEqual(recorded);
+    });
+
     it.each([
       { kind: 'a revoked', values: { revokedAt: new Date('2026-01-01') } },
       { kind: 'an expired', values: { expiresAt: new Date('2026-01-01') } },
