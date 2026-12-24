@@ -75,9 +75,7 @@ export class PrismaFeatureFlagRepository implements FeatureFlagRepositoryPort {
 
   async create(flag: FeatureFlag): Promise<void> {
     try {
-      const active = this.prisma.currentTransaction;
-      if (active) await this.insertWithinLimit(flag);
-      else await this.prisma.transaction(() => this.insertWithinLimit(flag));
+      await this.insertWithinLimit(flag);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw featureFlagKeyTaken();
