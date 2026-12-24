@@ -666,7 +666,10 @@ a deliberate API decision.
 
 A context that publishes domain events, or a port for other contexts, may add
 `contract/index.ts`. The
-exports map resolves `@nestjs-fastify-nx/modules/<ctx>/contract` to it. A
+exports map resolves `@nestjs-fastify-nx/modules/<ctx>/contract` to it. Add the
+`./<ctx>/contract` entry to `libs/modules/package.json`. The `./*` entry is not
+sufficient, because `@nx/enforce-module-boundaries` compares only literal
+entries, and then refuses the import from another context. A
 contract holds only what other contexts may depend on: one zod payload
 schema per event with its inferred type, and the ports that other contexts call. `organizations`, `users`,
 `feature-flags` and `api-keys` publish one.

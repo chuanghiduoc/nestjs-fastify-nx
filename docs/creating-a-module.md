@@ -15,7 +15,7 @@ pnpm gen:composition billing-report  # → libs/composition/billing-report (Nx p
 pnpm nx g @nestjs-fastify-nx/tools-generators:module --name=products
 ```
 
-`pnpm gen:module` scaffolds a **leaf-tier folder** inside the `libs/modules` group and wires the `./products` entry into `libs/modules/package.json`'s exports map. No project is created, nothing is installed, nothing is synced — the import `@nestjs-fastify-nx/modules/products` resolves immediately through the group package. The name must be kebab-case (e.g. `products`, `order-items`).
+`pnpm gen:module` scaffolds a **leaf-tier folder** inside the `libs/modules` group. No project is created, nothing is installed, nothing is synced. The import `@nestjs-fastify-nx/modules/products` resolves immediately, because the `./*` entry of the exports map in `libs/modules/package.json` points to the `index.ts` of each folder. Do not add an entry for a module. The name must be kebab-case (e.g. `products`, `order-items`).
 
 The generator also declares the permissions of the new module in a file of its own. For `products` it adds:
 
@@ -26,7 +26,7 @@ The generated controller guards each route with `@RequirePermission()`. Only `ow
 
 `pnpm gen:composition` scaffolds an orchestrator **project** under `libs/composition/` and runs `nx sync` + `pnpm install` (a new package needs its workspace symlink before it resolves). It registers a `<NAME>_READ` permission, which guards the example route.
 
-To remove a folder module later: `pnpm rm:module products` (deletes the folder, drops the exports-map entry, prints leftover imports, permissions and table owners). To remove a composition project: `pnpm rm:project composition-billing-report`.
+To remove a folder module later: `pnpm rm:module products` (deletes the folder, prints leftover imports, permissions and table owners). To remove a composition project: `pnpm rm:project composition-billing-report`.
 
 Omit `--name` on the raw generator to be prompted interactively. Use `--directory=composition` when the module is a cross-cutting aggregate (default is `modules`).
 
@@ -86,7 +86,7 @@ The generator does not scaffold the engine tier — promotion is a deliberate ma
 pnpm rm:module products
 ```
 
-Deletes `libs/modules/src/products/`, drops the `./products` exports-map entry, and lists what remains: imports of `@nestjs-fastify-nx/modules/products` in `apps/` and `libs/`, the permissions of the module, and its table owners. Remove each one. Finish with the affected gate.
+Deletes `libs/modules/src/products/` and lists what remains: imports of `@nestjs-fastify-nx/modules/products` in `apps/` and `libs/`, the permissions of the module, and its table owners. Remove each one. Finish with the affected gate.
 
 ## Composition Variant
 

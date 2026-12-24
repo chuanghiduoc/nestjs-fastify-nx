@@ -6,8 +6,6 @@ import * as ts from 'typescript';
 import { moduleGenerator } from './generator';
 import { PERMISSION_CATALOG, PERMISSION_CATALOG_INDEX } from './register-permissions';
 
-const GROUP_PACKAGE = 'libs/modules/package.json';
-
 interface ParsedSourceFile extends ts.SourceFile {
   readonly parseDiagnostics: readonly ts.Diagnostic[];
 }
@@ -41,24 +39,6 @@ function seedPermissionCatalog(tree: Tree): void {
   tree.write(`${PERMISSION_CATALOG}/order.ts`, 'export const ORDER = {};\n');
 }
 
-function seedGroupPackage(tree: Tree): void {
-  tree.write(
-    GROUP_PACKAGE,
-    JSON.stringify(
-      {
-        name: '@nestjs-fastify-nx/modules',
-        version: '0.0.1',
-        private: true,
-        exports: {
-          '.': { types: './src/index.ts', default: './src/index.ts' },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-}
-
 describe('module generator', () => {
   let tree: Tree;
 
@@ -84,7 +64,6 @@ describe('module generator', () => {
     if (!tree.exists('tsconfig.base.json')) {
       tree.write('tsconfig.base.json', JSON.stringify({ compilerOptions: { composite: true } }));
     }
-    seedGroupPackage(tree);
     seedPermissionCatalog(tree);
   });
 
@@ -153,23 +132,6 @@ describe('module generator', () => {
       ]) {
         expect(tree.exists(`libs/modules/src/orders/${file}`), file).toBe(false);
       }
-    });
-
-    it('adds the exports-map entry to the group package.json and keeps entries sorted', async () => {
-      seedGroupPackageModified(tree);
-      await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
-
-      const pkg = readJson(tree, GROUP_PACKAGE);
-      expect(pkg.exports['./orders']).toEqual({
-        types: './src/orders/index.ts',
-        default: './src/orders/index.ts',
-      });
-      expect(pkg.exports['./users']).toEqual({
-        types: './src/users/index.ts',
-        default: './src/users/index.ts',
-      });
-      expect(pkg.exports['.']).toEqual({ types: './src/index.ts', default: './src/index.ts' });
-      expect(Object.keys(pkg.exports)).toEqual([...Object.keys(pkg.exports)].sort());
     });
 
     it('colocates the command with its handler in one operation file', async () => {
@@ -413,13 +375,6 @@ describe('module generator', () => {
       expect(definition).toContain("actions: ['read']");
     });
 
-    it('leaves the group package.json untouched', async () => {
-      await moduleGenerator(tree, { name: 'admin', directory: 'composition' });
-
-      const pkg = readJson(tree, GROUP_PACKAGE);
-      expect(Object.keys(pkg.exports)).toEqual(['.']);
-    });
-
     it('names the vitest project after the resolved project name', async () => {
       await moduleGenerator(tree, { name: 'billing', directory: 'composition' });
 
@@ -453,22 +408,3 @@ describe('module generator', () => {
     });
   });
 });
-
-function seedGroupPackageModified(tree: Tree): void {
-  tree.write(
-    GROUP_PACKAGE,
-    JSON.stringify(
-      {
-        name: '@nestjs-fastify-nx/modules',
-        version: '0.0.1',
-        private: true,
-        exports: {
-          '.': { types: './src/index.ts', default: './src/index.ts' },
-          './users': { types: './src/users/index.ts', default: './src/users/index.ts' },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-}

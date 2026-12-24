@@ -220,7 +220,7 @@ pnpm nx build api --configuration=production
 pnpm gen:module <name>              # bounded-context folder under libs/modules/src/ (group project)
 pnpm gen:composition <name>         # cross-context lib under libs/composition/
 pnpm gen:lib <name>                 # generic library
-pnpm rm:module <name>              # remove a folder module + drop its exports-map entry
+pnpm rm:module <name>              # remove a folder module + list what still refers to it
 pnpm rm:project <name>             # remove a lib/app + clean references
 
 # Housekeeping
