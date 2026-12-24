@@ -246,6 +246,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 | Wrap an error only to add context                        | In production, the logger keeps the `type` and the `code` only | Log the context as fields, then throw the original error                                                             | `no-restricted-syntax`                                                                           |
 | Mock Prisma or a repository in a spec of a context       | A mock accepts SQL that PostgreSQL refuses                     | Use `createModuleHarness()`                                                                                          | `no-restricted-syntax`                                                                           |
 | Test that a class forwards to another class              | The types already prove it                                     | Test the behaviour. Read [Testing](#testing)                                                                         | Review                                                                                           |
+| Write a test for each change                             | A test that finds no real fault still costs time in each run   | Test only the rules in [When to write a test](#when-to-write-a-test)                                                 | Review                                                                                           |
 | Read an environment variable that no env schema declares | A wrong value silently becomes the default                     | Declare it in `env.validation.ts` of each app that reads it, or in `env-schema.ts`                                   | `pnpm check:workspace`. Read [What the environment check sees](#what-the-environment-check-sees) |
 | Let a spec read a value from the local `.env`            | The result changes from one machine to the next                | Set the value with `vi.stubEnv()`                                                                                    | Review                                                                                           |
 
@@ -394,6 +395,34 @@ export {
 
 ## Testing
 
+### When to write a test
+
+Do not write a test for each change. First, name the fault in production that the test can find. If you cannot name one, do not write the test. If a type, a lint rule or an existing test already finds the fault, do not write the test.
+
+Write a test for these changes:
+
+- **Money or access**: a rule that moves money or credit, or that grants or revokes access.
+- **A business rule with branches**: an invariant, a change of status, a calculation, a limit or a parser.
+- **Concurrency**: a lock, a version check, a retry, or an effect that must occur only one time.
+- **SQL that has logic**: a trigger, a constraint, raw SQL, or a query with a cursor or a join.
+- **A bug in behaviour**: one test that fails without the correction.
+- **A read of a table of another owner**: `TABLE_GRANTS` refuses an entry without a spec.
+
+Do not write a test for these changes:
+
+- A create, read, update or delete that has no rule of its own.
+- A module, a provider, a controller or a resolver that only forwards.
+- A DTO with standard decorators only, or a mapper that only copies fields.
+- A configuration value, a constant, a log line or a text.
+- A refactor that keeps the behaviour. The existing tests must pass.
+- The behaviour of a library or of the framework.
+
+No project has a coverage threshold, because a percentage makes people write tests that find nothing. Do not add a threshold, and do not write a test only to increase the percentage.
+
+These rules apply to new tests. Do not delete an existing test as a side effect of a different change.
+
+### How to write a test
+
 Test a behaviour at the lowest level that can show its failure. One behaviour has one test. The approach comes from [Software Engineering at Google](https://abseil.io/resources/swe-book/html/ch12.html): test through the public API, and test the result, not the calls.
 
 | Level       | Use it for                                                              | Where                                                     |
@@ -407,7 +436,7 @@ Two suites check a rule for all contexts. Do not repeat these tests in a context
 - `libs/infra/src/database/lib/tenant-policies.integration.spec.ts` reads the catalog of PostgreSQL. It checks the policy of each table that has row-level security. A table has the tenant policy, or it [accepts only inserts](forking.md#protect-a-table-that-accepts-only-inserts).
 - `apps/api/e2e/security/route-contract.e2e-spec.ts` reads the OpenAPI document. It checks that each protected route refuses a request without a session, and that each id parameter refuses a malformed id.
 
-**A context has one behaviour suite.** The suite starts the module of the context with a migrated database. It connects as the role that the application uses. It sends commands and queries through the bus, and reads the result through a query or from the table. Thus you can change a handler, a repository or a port, and the suite does not change.
+**A context has one behaviour suite.** The suite starts the module of the context with a migrated database. It connects as the role that the application uses. It sends commands and queries through the bus, and reads the result through a query or from the table. Thus you can change a handler, a repository or a port, and the suite does not change. The generator writes the first tests of the suite. Add a test only for a change that [When to write a test](#when-to-write-a-test) names.
 
 ```typescript
 describe('teams', () => {
@@ -438,14 +467,14 @@ describe('teams', () => {
 - **Do not replace the database.** Lint refuses a mock of a project file, a fake repository and a cast to a repository port in `libs/modules`. A fake accepts a query that PostgreSQL refuses.
 - **Replace only what is outside the process.** Give a fake of the storage, the mail server or a queue in `overrides`.
 - **Test a race with `loseRaceTo()`.** It holds the row lock until the operation waits for it. Do not use a delay.
-- **Run one suite while you write it.** Use `pnpm nx test modules -- <ctx>.integration`. Docker is necessary.
+- **Run one suite while you write it.** Use `pnpm nx test modules -- <suite>.integration`, for example `roles.integration`. To run all the specs of a context, use `VITEST_LANE=all pnpm nx test modules -- src/<ctx>/`. Docker is necessary.
 - **Split a large suite by feature.** For example, `organizations` has `roles.integration.spec.ts` and `teams.integration.spec.ts`.
 - **Prove that a test can fail.** For a rule about money or access, write one test for each row of its decision matrix. Then break the rule and make sure that the test fails. `MUTATION_CONTEXT=<ctx> pnpm exec stryker run` in `libs/modules` does this for all the code of a context. Do not change `libs/modules` while it runs, because it writes in the source files.
 
 The pipeline runs these tests in two places:
 
 - **A pull request** runs the unit specs of the affected projects, and only the integration specs that import a changed file. A change to `prisma/`, `docker/` or `libs/testing/` runs all of them.
-- **The nightly check** (`full-check.yml`) runs all the specs and measures the coverage. Its `mutation-tests` job breaks the code of each context in its list, and fails if the tests find less than 75% of the faults. If a context moves money or grants access, add it to that list.
+- **The nightly check** (`full-check.yml`) runs all the specs. Its `mutation-tests` job breaks the code of each context in its list, and fails if the tests find less than 75% of the faults. If a context moves money or grants access, add it to that list.
 
 Read the API of the harness in [`libs/testing/README.md`](../libs/testing/README.md#createmoduleharness). If your project has old specs with fake repositories, read [Replace the fake repositories of your contexts](forking.md#replace-the-fake-repositories-of-your-contexts).
 
@@ -557,5 +586,5 @@ transactions.
 - No half-finished code on main
 - No `TODO` comments (new code has zero comments, see [Comments](#comments))
 - No temporary solutions or hacks
-- All code paths tested (including error paths)
+- A test for each rule that [When to write a test](#when-to-write-a-test) names, and no test for the other code
 - All breaking changes documented in `CHANGELOG.md`

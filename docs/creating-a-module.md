@@ -116,7 +116,7 @@ Context-to-context edges inside the group are enforced by the `libs-groups/no-cr
 
 ## Targets — group project vs composition project
 
-A folder module has **no project and no targets of its own**. The single `modules` project owns `typecheck`, `lint`, and `test` for every context folder; its `vitest.config.mts` sets the aggregate coverage threshold and runs the integration lane. Nothing to edit, nothing to register.
+A folder module has **no project and no targets of its own**. The single `modules` project owns `typecheck`, `lint`, and `test` for every context folder; its `vitest.config.mts` runs the unit lane and the integration lane. Nothing to edit, nothing to register.
 
 A composition project's targets are inferred from its config files — `typecheck` (from `tsconfig.json`), `lint` (from the workspace ESLint config), and `test` (from `vitest.config.mts`). Libraries have no `build` target: the four apps bundle library source through webpack.
 
@@ -154,7 +154,7 @@ the integration lane).
 3. **Adapt the record type**: adjust `products-repository.port.ts` and the adapter's `create`/`find` shapes to the real columns
 4. **Review permissions**: the generator registered `<CTX>_CREATE` and `<CTX>_READ`. Add more actions in `@nestjs-fastify-nx/shared` when the surface needs them, and grant them to the roles that need them
 5. **Wire into AppModule**: add `ProductsModule` to `apps/api/src/app/app.module.ts` and to `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`. A parity spec fails if the two lists are different
-6. **Run tests**: `pnpm nx test modules`
+6. **Run the behaviour suite**: `pnpm nx test modules -- products.integration`. Docker is necessary. Without the filter, the command runs only the unit specs and skips this suite
 
 ## Entities and controllers
 
@@ -170,13 +170,16 @@ not need to export them. The `CqrsModule.forRoot()` explorer in each runnable ap
 
 ## Testing Pattern
 
+Write a test only for a change that [When to write a test](code-standards.md#when-to-write-a-test) names. The generator writes the first tests of the behaviour suite. A new command or query without a rule of its own needs no new test.
+
 - **Unit tests**: `*.spec.ts` next to a pure rule, such as an entity or a value object. Do not write a unit spec for a handler, a repository or a controller that only forwards to a bus
 - **Behaviour suite**: `<ctx>.integration.spec.ts` at the context root. It sends commands and queries through `createModuleHarness()` of `@nestjs-fastify-nx/testing`, with real PostgreSQL. Lint refuses a fake repository. Refer to [Testing](code-standards.md#testing)
 - **E2E tests**: add a spec at `apps/api/e2e/products.e2e-spec.ts` only if the context is part of a flow across contexts. Assert on the resource directly
   (`res.body.id`), and on `application/problem+json` for error paths (`res.body.code`, `res.body.errors[]`)
 
 ```bash
-pnpm nx test modules                # group unit lane (every context folder)
-pnpm nx test modules -- integration # group integration lane (requires Docker)
-pnpm nx run api:e2e                 # e2e (requires Docker)
+pnpm nx test modules                         # group unit lane (every context folder)
+pnpm nx test modules -- products.integration # one behaviour suite (requires Docker)
+pnpm nx test modules -- integration          # group integration lane (requires Docker)
+pnpm nx run api:e2e                          # e2e (requires Docker)
 ```

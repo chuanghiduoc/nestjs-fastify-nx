@@ -99,10 +99,13 @@ pnpm db:migrate --create-only --name add-payments
 # Read "Database Migrations" in docs/deployment.md.
 ```
 
-### 9. Write tests
+### 9. Test the rules
+
+Write a test only for a change that [When to write a test](docs/code-standards.md#when-to-write-a-test) names. The generator writes the first tests of the behaviour suite.
 
 ```bash
-pnpm nx test modules
+pnpm nx test modules                          # unit specs only
+pnpm nx test modules -- payments.integration  # behaviour suite, Docker is necessary
 ```
 
 Integration tests use real Postgres via Testcontainers (no mocks).
@@ -117,28 +120,29 @@ Full walkthrough: [docs/creating-a-module.md](./docs/creating-a-module.md)
 
 ## Daily Commands
 
-| Task                 | Command                                                                      |
-| -------------------- | ---------------------------------------------------------------------------- |
-| Hot-reload dev       | `./scripts/dev.sh` (infra in Docker, app on host)                            |
-| Start dev server     | `pnpm nx serve api`                                                          |
-| Watch + rebuild      | `pnpm nx watch -p api -- pnpm nx run api:build`                              |
-| Scaffold module      | `pnpm gen:module <name>`                                                     |
-| Scaffold composition | `pnpm gen:composition <name>`                                                |
-| Remove folder module | `pnpm rm:module <name>`                                                      |
-| Remove a project     | `pnpm rm:project <name>`                                                     |
-| Run tests for module | `pnpm nx test modules`                                                       |
-| Affected unit tests  | `pnpm nx affected -t test`                                                   |
-| All unit tests       | `pnpm nx run-many --target=test --all`                                       |
-| Integration tests    | `pnpm nx run-many --target=test --parallel=2 --skip-nx-cache -- integration` |
-| API E2E tests        | `pnpm nx run api:e2e --skip-nx-cache`                                        |
-| Check lint           | `pnpm nx affected -t lint`                                                   |
-| Create migration SQL | `pnpm db:migrate --create-only --name add_field`                             |
-| View DB              | `pnpm db:studio`                                                             |
-| Seed DB              | `pnpm db:seed`                                                               |
-| Codegen OpenAPI      | `pnpm codegen:full`                                                          |
-| Inspect workspace    | `pnpm graph`                                                                 |
-| Clean cache          | `pnpm clean` (reset + wipe dist/tmp)                                         |
-| Health check         | `./scripts/doctor.sh`                                                        |
+| Task                       | Command                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| Hot-reload dev             | `./scripts/dev.sh` (infra in Docker, app on host)                            |
+| Start dev server           | `pnpm nx serve api`                                                          |
+| Watch + rebuild            | `pnpm nx watch -p api -- pnpm nx run api:build`                              |
+| Scaffold module            | `pnpm gen:module <name>`                                                     |
+| Scaffold composition       | `pnpm gen:composition <name>`                                                |
+| Remove folder module       | `pnpm rm:module <name>`                                                      |
+| Remove a project           | `pnpm rm:project <name>`                                                     |
+| Unit specs of all contexts | `pnpm nx test modules`                                                       |
+| All specs of one context   | `VITEST_LANE=all pnpm nx test modules -- src/<name>/`                        |
+| Affected unit tests        | `pnpm nx affected -t test`                                                   |
+| All unit tests             | `pnpm nx run-many --target=test --all`                                       |
+| Integration tests          | `pnpm nx run-many --target=test --parallel=2 --skip-nx-cache -- integration` |
+| API E2E tests              | `pnpm nx run api:e2e --skip-nx-cache`                                        |
+| Check lint                 | `pnpm nx affected -t lint`                                                   |
+| Create migration SQL       | `pnpm db:migrate --create-only --name add_field`                             |
+| View DB                    | `pnpm db:studio`                                                             |
+| Seed DB                    | `pnpm db:seed`                                                               |
+| Codegen OpenAPI            | `pnpm codegen:full`                                                          |
+| Inspect workspace          | `pnpm graph`                                                                 |
+| Clean cache                | `pnpm clean` (reset + wipe dist/tmp)                                         |
+| Health check               | `./scripts/doctor.sh`                                                        |
 
 ## Code Standards
 
@@ -163,16 +167,9 @@ Enforced by ESLint + Lefthook + CI.
 > every commit. Run the full gate yourself before pushing:
 > `pnpm gate`. CI is the real enforcement
 > point, but running it locally avoids a red PR.
->
-> **Coverage is enforced only in CI.** The local `nx test` target omits `--coverage`, so a project
-> can be green on your machine and still fail the PR on a 60% threshold. Add
-> `pnpm nx run-many -t test -- --coverage` before pushing when you have added files — note the flag
-> belongs to the `test` target alone, and passing it to a combined `lint test build` run fails the
-> other targets.
 
-- [ ] Tests added/updated (`pnpm nx test`), coverage checked (`pnpm nx run-many -t test -- --coverage`)
-- [ ] Lint pass (`pnpm nx affected -t lint`)
-- [ ] Build pass (`pnpm nx affected -t build`)
+- [ ] `pnpm gate` passes. For a change in `apps/api/`, `pnpm nx run api:e2e` also passes
+- [ ] Each change that [When to write a test](docs/code-standards.md#when-to-write-a-test) names has a test, and the other changes add none
 - [ ] API docs updated (if endpoints changed) — and `pnpm codegen:full` re-run so `libs/api-client` matches
 - [ ] New permission added to `PERMISSIONS` reaches both authorization engines (parity spec is the check)
 - [ ] CHANGELOG.md is not edited by hand — `nx release` owns it (see `docs/deployment.md`)

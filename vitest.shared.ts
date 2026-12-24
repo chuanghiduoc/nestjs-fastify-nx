@@ -1,12 +1,5 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
-export interface CoverageThresholds {
-  lines?: number;
-  functions?: number;
-  branches?: number;
-  statements?: number;
-}
-
 export interface VitestProjectOptions {
   name: string;
   rootDir: string;
@@ -14,9 +7,6 @@ export interface VitestProjectOptions {
   testTimeout?: number;
   hookTimeout?: number;
   coverageExclude?: string[];
-  coverageThresholds?: CoverageThresholds;
-  coverageThresholdGlobs?: readonly string[];
-  coverageThresholdLane?: 'all';
 }
 
 const TEST_INFRASTRUCTURE = [
@@ -40,25 +30,7 @@ export function createVitestConfig(options: VitestProjectOptions) {
     testTimeout,
     hookTimeout,
     coverageExclude = [],
-    coverageThresholds,
-    coverageThresholdGlobs = [],
-    coverageThresholdLane,
   } = options;
-
-  const defaultThresholds: CoverageThresholds = {
-    lines: 60,
-    functions: 60,
-    branches: 60,
-    statements: 60,
-  };
-
-  const projectThresholds = coverageThresholds
-    ? { ...defaultThresholds, ...coverageThresholds }
-    : defaultThresholds;
-  const thresholds = {
-    ...projectThresholds,
-    ...Object.fromEntries(coverageThresholdGlobs.map((glob) => [glob, projectThresholds])),
-  };
 
   const relativePath = computeRelativePath(rootDir);
   const runArguments = process.argv.slice(2);
@@ -107,7 +79,6 @@ export function createVitestConfig(options: VitestProjectOptions) {
           'src/**/types/**',
           ...coverageExclude,
         ],
-        ...(coverageThresholdLane === undefined || runsEveryLane ? { thresholds } : {}),
       },
     },
   };
