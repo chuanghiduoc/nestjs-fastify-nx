@@ -391,6 +391,17 @@ describe('organization roles', () => {
     });
   });
 
+  it.each([
+    { change: 'create', run: () => create('support') },
+    { change: 'delete', run: () => remove('sales') },
+  ])('refuse to $change inside the transaction of another operation', async ({ run }) => {
+    await seedRole('sales');
+    const prisma = harness.module.get(PrismaService, { strict: false });
+
+    await expect(prisma.transaction<unknown>(run)).rejects.toThrow('Nested prisma.transaction()');
+    expect(await listCustom()).toMatchObject([{ role: 'sales' }]);
+  });
+
   describe('of a member, by the rules of the database,', () => {
     const refusedBy = (constraint: string) => ({
       code: 'P2003',
