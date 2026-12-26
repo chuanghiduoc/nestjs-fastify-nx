@@ -11,17 +11,26 @@ type AuthRequestContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>
 
 interface EmailChangeLinkClaims {
   readonly updateTo?: unknown;
+  readonly userId?: unknown;
   readonly exp: number;
 }
 
-export async function claimEmailChangeLink(ctx: AuthRequestContext): Promise<void> {
+function signedPartOf(token: string): string {
+  return token.slice(0, token.lastIndexOf('.'));
+}
+
+export async function claimEmailChangeLink(
+  ctx: AuthRequestContext,
+  sessionUserId: string | undefined,
+): Promise<void> {
   if (ctx.path !== VERIFY_EMAIL_PATH || typeof ctx.query?.['token'] !== 'string') return;
   const token = ctx.query['token'];
   const claims = await verifyJWT<EmailChangeLinkClaims>(token, ctx.context.secret);
   if (typeof claims?.updateTo !== 'string') return;
+  if (sessionUserId !== undefined && sessionUserId !== claims.userId) return;
   try {
     await ctx.context.internalAdapter.createVerificationValue({
-      identifier: createHash('sha256').update(token).digest('hex'),
+      identifier: createHash('sha256').update(signedPartOf(token)).digest('hex'),
       value: USED_EMAIL_CHANGE_LINK,
       expiresAt: new Date(claims.exp * 1000),
     });

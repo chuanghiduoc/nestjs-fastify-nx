@@ -16,6 +16,9 @@ const THIRD_ADDRESS = 'third@example.test';
 const FOURTH_ADDRESS = 'fourth@example.test';
 const RACE_ADDRESS = 'race@example.test';
 const RACE_TARGET = 'race-target@example.test';
+const OWNER_ADDRESS = 'owner@example.test';
+const OWNER_TARGET = 'owner-target@example.test';
+const OTHER_ADDRESS = 'other@example.test';
 const USED_LINK_RECORD = 'used-email-change-link';
 
 interface SentMail {
@@ -109,10 +112,10 @@ describe('Email change links (integration)', () => {
     });
   }
 
-  function openLink(link: string): Promise<unknown> {
+  function openLink(link: string, cookie?: string): Promise<unknown> {
     return instance.auth.api.verifyEmail({
       query: { token: link },
-      headers: authTestHeaders(),
+      headers: authTestHeaders(AUTH_TEST_ORIGIN, cookie),
     });
   }
 
@@ -152,8 +155,21 @@ describe('Email change links (integration)', () => {
     expect(await addressOf(account)).toBe(THIRD_ADDRESS);
 
     await expect(openLink(usedLink)).rejects.toMatchObject({ statusCode: 401 });
+    await expect(openLink(`${usedLink}=`)).rejects.toMatchObject({ statusCode: 401 });
 
     expect(await addressOf(account)).toBe(THIRD_ADDRESS);
+  });
+
+  it('keeps a link usable after another signed-in account opened it', async () => {
+    const account = await instance.signUp(OWNER_ADDRESS);
+    await markVerified(account);
+    const other = await instance.signUp(OTHER_ADDRESS);
+    const link = await linkSentToTheNewAddress(account, OWNER_ADDRESS, OWNER_TARGET);
+
+    await expect(openLink(link, other.cookie)).rejects.toMatchObject({ statusCode: 401 });
+    await openLink(link);
+
+    expect(await addressOf(account)).toBe(OWNER_TARGET);
   });
 
   it('accepts the same link only once when two requests open it at the same time', async () => {

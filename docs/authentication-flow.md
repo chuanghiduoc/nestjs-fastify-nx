@@ -123,12 +123,15 @@ reaches the new address and completes it. Better Auth checks the signature, the 
 address is free. It does not remember that a link was opened, so a link worked again after the account
 had changed its address back.
 
-The API now records a link the first time a request opens it. A request that opens the same link again
+The API records a link the first time a request opens it. The record is a hash of the signed part of the
+token, because different spellings of one signature are all valid. A request that opens the same link again
 answers `401 INVALID_TOKEN`, and the user has to ask for a new email change. This also holds when two
 requests open the link at the same time: the record is a row in `verifications`, and the unique index
 `verifications_used_email_change_link_idx` in the init migration accepts one row for a link.
 
-A link counts as opened even when the step after it fails, for example when the message for the next
+A link stays unused when the session cannot be read, when the account of the session is not active, or
+when the browser is signed in to another account. After these checks, a link counts as opened even
+when the step after it fails, for example when the message for the next
 step could not be queued (see "A reset, verification or invitation email never arrives" in
 `troubleshooting.md`). The user then has to start the change again. The purge of the scheduler removes
 the record with the other expired verifications. A project that went to production before this index

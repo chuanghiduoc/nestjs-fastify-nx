@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { DomainException, type RequestContextStore } from '@nestjs-fastify-nx/core';
 import * as Sentry from '@sentry/nestjs';
 import { ClsServiceManager } from 'nestjs-cls';
-import { betterAuth } from 'better-auth';
+import { BetterAuthError, betterAuth } from 'better-auth';
 import type { BetterAuthOptions } from 'better-auth';
 import {
   APIError,
@@ -10,6 +10,7 @@ import {
   dispatchAuthEndpoint,
   getAuthoritativeSessionFromCtx,
   getSession,
+  isAPIError,
 } from 'better-auth/api';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
@@ -41,6 +42,16 @@ const logger = new Logger('BetterAuth');
 
 const NEST_LOG_METHOD = { debug: 'debug', info: 'log', warn: 'warn', error: 'error' } as const;
 
+const INVALID_STATE_REPORT = 'Failed to parse state';
+const INVALID_CALLBACK_REPORT = 'INVALID_CALLBACK_REQUEST';
+const FIRST_SERVER_ERROR_STATUS = 500;
+
+function isCausedByClient(message: unknown, err: Error): boolean {
+  if (message === INVALID_CALLBACK_REPORT) return true;
+  if (message === INVALID_STATE_REPORT) return err instanceof BetterAuthError;
+  return isAPIError(err) && err.statusCode < FIRST_SERVER_ERROR_STATUS;
+}
+
 export function logBetterAuth(
   level: keyof typeof NEST_LOG_METHOD,
   message: unknown,
@@ -49,7 +60,8 @@ export function logBetterAuth(
   const err = [message, ...details].find((value) => value instanceof Error);
   const text = typeof message === 'string' && message ? message : 'Better Auth failure';
   logger[NEST_LOG_METHOD[level]]({ err }, text);
-  if (level === 'error' && err) Sentry.captureException(err, { tags: requestIdsOfContext() });
+  if (level === 'error' && err && !isCausedByClient(message, err))
+    Sentry.captureException(err, { tags: requestIdsOfContext() });
 }
 
 function requestIdsOfContext(): Record<string, string> {
@@ -218,23 +230,45 @@ async function assertActiveUser(prisma: PrismaClient, userId: string): Promise<v
 
 const INVITE_MEMBER_PATH = '/organization/invite-member';
 
-function forgetResend(path: string, body: unknown): void {
-  if (path === INVITE_MEMBER_PATH && body && typeof body === 'object' && 'resend' in body) {
-    delete (body as Record<string, unknown>)['resend'];
-  }
+interface PendingInvitation {
+  readonly teamId?: string | null;
+}
+
+async function reissueInvitation(
+  ctx: SessionResolutionContext,
+  activeOrganizationId: string | null | undefined,
+): Promise<void> {
+  const body = ctx.body as Record<string, unknown> | undefined;
+  if (ctx.path !== INVITE_MEMBER_PATH || !body) return;
+  const resend = body['resend'] === true;
+  delete body['resend'];
+  if (!resend || body['teamId'] !== undefined) return;
+  const email = body['email'];
+  const organizationId = body['organizationId'] || activeOrganizationId;
+  if (typeof email !== 'string' || typeof organizationId !== 'string') return;
+  const [pending] = await ctx.context.adapter.findMany<PendingInvitation>({
+    model: 'invitation',
+    where: [
+      { field: 'email', value: email.toLowerCase() },
+      { field: 'organizationId', value: organizationId },
+      { field: 'status', value: 'pending' },
+      { field: 'expiresAt', value: new Date(), operator: 'gt' },
+    ],
+  });
+  if (pending?.teamId) body['teamId'] = pending.teamId;
 }
 
 function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
   return createAuthMiddleware(async (ctx) => {
-    await claimEmailChangeLink(ctx);
     enforcePasswordChangeRevocation(ctx.path, ctx.body as Record<string, unknown> | undefined);
-    forgetResend(ctx.path, ctx.body);
     // Server-side guards need the session status to render their own transport-specific
     // denial. HTTP get-session still enforces status here.
     if (ctx.path === '/get-session' && !ctx.request) return;
     const session = await resolveRequestSession(ctx);
-    if (!session || ctx.path === '/sign-out') return;
-    await assertActiveUser(mutation.client, session.user.id);
+    if (ctx.path === '/sign-out') return;
+    if (session) await assertActiveUser(mutation.client, session.user.id);
+    await claimEmailChangeLink(ctx, session?.user.id);
+    if (!session) return;
     await withApiErrors(async () => {
       if (VERIFIED_EMAIL_PATHS.has(ctx.path)) requireVerifiedEmail(session.user);
       if (ctx.path === DELETE_USER_PATH)
@@ -247,6 +281,7 @@ function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
         activeOrganizationId: session.session.activeOrganizationId,
       });
     });
+    await reissueInvitation(ctx, session.session.activeOrganizationId);
   });
 }
 

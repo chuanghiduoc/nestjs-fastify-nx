@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClsServiceManager } from 'nestjs-cls';
 import type { RequestContextStore } from '@nestjs-fastify-nx/core';
 import { captureException } from '@sentry/nestjs';
+import { BetterAuthError } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { logBetterAuth } from './better-auth.config';
 
 vi.mock('@sentry/nestjs', () => ({ captureException: vi.fn() }));
@@ -41,5 +43,24 @@ describe('logBetterAuth', () => {
     logBetterAuth('error', 'request failed');
 
     expect(capture).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an invalid OAuth state', 'Failed to parse state', new BetterAuthError('State mismatch')],
+    ['an invalid OAuth callback', 'INVALID_CALLBACK_REQUEST', new Error('invalid input')],
+    ['a refused request', 'refused', new APIError('FORBIDDEN')],
+  ])('keeps %s only in the log', (_case, message, failure) => {
+    logBetterAuth('error', message, failure);
+
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a database failure while the OAuth state is read', 'Failed to parse state', new Error('db')],
+    ['a server error', 'INTERNAL_SERVER_ERROR', new APIError('INTERNAL_SERVER_ERROR')],
+  ])('sends %s to Sentry', (_case, message, failure) => {
+    logBetterAuth('error', message, failure);
+
+    expect(capture).toHaveBeenCalledWith(failure, { tags: {} });
   });
 });

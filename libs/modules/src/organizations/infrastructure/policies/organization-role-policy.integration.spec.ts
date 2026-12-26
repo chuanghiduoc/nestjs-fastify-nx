@@ -317,6 +317,17 @@ describe('Better Auth organization role policy (integration)', () => {
   });
 
   describe('input that the policy cannot resolve', () => {
+    it('answers 400 to an invitation request without a body', async () => {
+      const headers = new Headers(owner.headers);
+      headers.set('origin', ORIGIN);
+
+      const response = await auth.handler(
+        new Request(`${ORIGIN}/api/auth/organization/invite-member`, { method: 'POST', headers }),
+      );
+
+      expect(response.status).toBe(400);
+    });
+
     it.each(['not-a-uuid', 'policy'])('invites nobody to the organization id %s', async (id) => {
       await expect(
         auth.api.createInvitation({
@@ -344,6 +355,15 @@ describe('Better Auth organization role policy (integration)', () => {
   });
 
   describe('pending invitations', () => {
+    it('keeps the team of the previous invitation when it is resent without a team', async () => {
+      const team = await admin.db.team.create({ data: { name: 'Alpha', organizationId } });
+      await invite(owner, SYSTEM_ROLES.MEMBER, team.id);
+
+      await resendInvitation(owner, SYSTEM_ROLES.MEMBER);
+
+      expect(await pendingInvitations()).toMatchObject([{ teamId: team.id }]);
+    });
+
     it('keeps the previous invitation when a new one names several teams', async () => {
       const previous = await invite(owner, SYSTEM_ROLES.MEMBER);
       const teams = await Promise.all(
