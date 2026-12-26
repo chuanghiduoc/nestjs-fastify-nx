@@ -84,8 +84,12 @@ PROJECT_NAME="${COMPOSE_PROJECT_NAME:-docker}"
 if [[ $PROD -eq 0 && $REMOVE_VOLUMES -eq 1 ]]; then
   PROJECT_FILES="$(docker ps -a --filter "label=com.docker.compose.project=${PROJECT_NAME}" \
     --format '{{.Label "com.docker.compose.project.config_files"}}')"
-  if [[ "$PROJECT_FILES" == *compose.prod.yml* ]]; then
-    sec::err "Project '${PROJECT_NAME}' has containers of the prod stack. A dev teardown would delete their volumes."
+  PROD_UPLOAD_VOLUME="$(docker volume ls --filter "name=^${PROJECT_NAME}_upload_spool\$" \
+    --format '{{.Name}}')"
+  if [[ "$PROJECT_FILES" == *compose.prod.yml* || -n "$PROD_UPLOAD_VOLUME" ]]; then
+    PROD_FOUND_IN="its containers"
+    [[ -z "$PROD_UPLOAD_VOLUME" ]] || PROD_FOUND_IN="the upload volume of its production stack"
+    sec::err "Project '${PROJECT_NAME}' has ${PROD_FOUND_IN}. A dev teardown would delete production data."
     sec::err "Use --prod, or use --keep-volumes."
     exit 1
   fi
@@ -102,5 +106,10 @@ docker compose "${ENV_FILE_ARGS[@]+"${ENV_FILE_ARGS[@]}"}" \
   -f docker/compose.yml \
   -f "${OVERLAY}" \
   down "${DOWN_FLAGS[@]}"
+
+if [[ $PROD -eq 1 && $DELETE_VOLUMES -eq 1 ]]; then
+  docker volume ls --filter "label=com.docker.compose.project=${PROJECT_NAME}" --format '{{.Name}}' \
+    | while IFS= read -r volume; do docker volume rm "$volume" >/dev/null; done
+fi
 
 sec::ok "Stack stopped and cleaned up."

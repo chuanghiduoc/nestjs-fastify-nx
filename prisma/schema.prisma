@@ -98,6 +98,7 @@ model Verification {
 
   // Better Auth reads this table only by `identifier`, ordered by createdAt — every password-reset,
   // email-verification and delete-account confirmation. `expiresAt` backs the scheduler's purge.
+  @@unique([identifier], map: "verifications_used_email_change_link_idx", where: raw("(value = 'used-email-change-link'::text)"))
   @@index([identifier, createdAt(sort: Desc)])
   @@index([expiresAt])
   @@map("verifications")

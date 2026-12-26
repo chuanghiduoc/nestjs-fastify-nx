@@ -8,13 +8,6 @@ import { signUp } from './security/security-helpers';
 const ID_FIELD = /^id$|Id$|IdOrEmail$/;
 const MALFORMED_ID = 'not-an-id';
 
-interface FieldSchema {
-  readonly properties?: Readonly<Record<string, FieldSchema>>;
-  readonly anyOf?: readonly FieldSchema[];
-  readonly allOf?: readonly FieldSchema[];
-  readonly oneOf?: readonly FieldSchema[];
-}
-
 interface OrganizationEndpoint {
   readonly path: string;
   readonly options: { readonly body?: z.ZodType; readonly query?: z.ZodType };
@@ -29,26 +22,46 @@ function isOrganizationEndpoint(endpoint: unknown): endpoint is OrganizationEndp
   );
 }
 
-function idFieldsOf(schema: FieldSchema, parent: readonly string[] = []): string[] {
+interface FieldSchema {
+  readonly type?: string | readonly string[];
+  readonly properties?: Readonly<Record<string, FieldSchema>>;
+  readonly anyOf?: readonly FieldSchema[];
+  readonly allOf?: readonly FieldSchema[];
+  readonly oneOf?: readonly FieldSchema[];
+}
+
+type FieldTest = (name: string, field: FieldSchema) => boolean;
+
+const idField: FieldTest = (name) => ID_FIELD.test(name);
+const isNumber = (field: FieldSchema) =>
+  [field.type ?? []].flat().some((type) => type === 'number' || type === 'integer');
+const numberField: FieldTest = (_name, field) =>
+  isNumber(field) ||
+  [field.anyOf, field.allOf, field.oneOf].flatMap((variants) => variants ?? []).some(isNumber);
+
+function fieldsOf(schema: FieldSchema, test: FieldTest, parent: readonly string[] = []): string[] {
   const variants = [schema.anyOf, schema.allOf, schema.oneOf].flatMap((options) => options ?? []);
   const fields = Object.entries(schema.properties ?? {}).flatMap(([name, field]) => {
     const path = [...parent, name];
-    return [...(ID_FIELD.test(name) ? [path.join('.')] : []), ...idFieldsOf(field, path)];
+    return [...(test(name, field) ? [path.join('.')] : []), ...fieldsOf(field, test, path)];
   });
-  return [...fields, ...variants.flatMap((variant) => idFieldsOf(variant, parent))];
+  return [...fields, ...variants.flatMap((variant) => fieldsOf(variant, test, parent))];
 }
 
-function idFieldsIn(schema: z.ZodType | undefined): string[] {
+function fieldsIn(schema: z.ZodType | undefined, test: FieldTest): string[] {
   if (!schema) return [];
   const fields = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as FieldSchema;
-  return [...new Set(idFieldsOf(fields))];
+  return [...new Set(fieldsOf(fields, test))];
 }
 
-function withMalformedId(field: string): object {
+function withValue(field: string, value: unknown): object {
   return field
     .split('.')
-    .reduceRight<unknown>((value, name) => ({ [name]: value }), MALFORMED_ID) as object;
+    .reduceRight<unknown>((inner, name) => ({ [name]: inner }), value) as object;
 }
+
+const withMalformedId = (field: string) => withValue(field, MALFORMED_ID);
+const withOversizedNumber = (field: string) => withValue(field, '1'.repeat(21));
 
 describe('Malformed id in an organization request', () => {
   let ctx: TestAppContext;
@@ -73,8 +86,16 @@ describe('Malformed id in an organization request', () => {
     const fields = Object.values<unknown>(auth.api)
       .filter(isOrganizationEndpoint)
       .flatMap(({ path, options }) => [
-        ...idFieldsIn(options.body).map((field) => ({ path, field, place: 'body' as const })),
-        ...idFieldsIn(options.query).map((field) => ({ path, field, place: 'query' as const })),
+        ...fieldsIn(options.body, idField).map((field) => ({
+          path,
+          field,
+          place: 'body' as const,
+        })),
+        ...fieldsIn(options.query, idField).map((field) => ({
+          path,
+          field,
+          place: 'query' as const,
+        })),
       ]);
     expect(fields).not.toEqual([]);
 
@@ -85,6 +106,35 @@ describe('Malformed id in an organization request', () => {
         path,
         status: 422,
         body: { code: 'validation_failed', errors: [{ path: field, code: 'invalid_uuid' }] },
+      });
+    }
+  });
+
+  it('gets a validation error for each number that is too large', async () => {
+    const auth = ctx.app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
+    const fields = Object.values<unknown>(auth.api)
+      .filter(isOrganizationEndpoint)
+      .flatMap(({ path, options }) => [
+        ...fieldsIn(options.body, numberField).map((field) => ({
+          path,
+          field,
+          place: 'body' as const,
+        })),
+        ...fieldsIn(options.query, numberField).map((field) => ({
+          path,
+          field,
+          place: 'query' as const,
+        })),
+      ]);
+    expect(fields.map(({ field }) => field)).toContain('membersLimit');
+
+    for (const { path, field, place } of fields) {
+      const { status, body } = await send(`/api/auth${path}`, place, withOversizedNumber(field));
+
+      expect.soft({ path, status, body }).toMatchObject({
+        path,
+        status: 422,
+        body: { code: 'validation_failed', errors: [{ path: field }] },
       });
     }
   });

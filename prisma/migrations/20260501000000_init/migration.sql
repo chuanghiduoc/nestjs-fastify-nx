@@ -302,6 +302,8 @@ CREATE INDEX "accounts_userId_idx" ON "accounts"("userId");
 -- "expiresAt" backs the scheduler's expired-token purge.
 CREATE INDEX "verifications_identifier_createdAt_idx" ON "verifications"("identifier", "createdAt" DESC);
 CREATE INDEX "verifications_expiresAt_idx" ON "verifications"("expiresAt");
+CREATE UNIQUE INDEX "verifications_used_email_change_link_idx"
+  ON "verifications"("identifier") WHERE "value" = 'used-email-change-link';
 
 CREATE UNIQUE INDEX "organizations_slug_key" ON "organizations"("slug");
 

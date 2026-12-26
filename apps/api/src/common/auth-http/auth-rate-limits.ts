@@ -33,8 +33,13 @@ export const STRICT_RATE_LIMITED_AUTH_PATHS = new Set([
 ]);
 
 export const INVITATION_PATH = '/api/auth/organization/invite-member';
+export const CHANGE_EMAIL_PATH = '/api/auth/change-email';
 
-const MAILBOX_LIMITED_PATHS: ReadonlySet<string> = new Set([...STRICT_AUTH_PATHS, INVITATION_PATH]);
+const MAILBOX_LIMITED_PATHS: ReadonlySet<string> = new Set([
+  ...STRICT_AUTH_PATHS,
+  INVITATION_PATH,
+  CHANGE_EMAIL_PATH,
+]);
 
 export const RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS = 5;
 
@@ -109,11 +114,11 @@ export async function registerAuthRateLimits(
   await fastify.register(fastifyRateLimit, networkLimiterOptions(redis, config));
   fastify.addHook('onRequest', refuseUnroutableRequest);
 
-  // A second, account-wide bucket complements the per-IP route bucket. Without both, attackers
-  // can spray many accounts from one IP or distribute guesses for one account across many IPs.
-  // This bucket keys on the request's email, so it only augments credential paths that carry one
-  // (sign-in, sign-up, request-password-reset). reset-password submits only { token, newPassword }
-  // and is covered by the per-IP bucket alone — its token is unguessable, so that is sufficient.
+  // The network limit counts each client network per route. This account bucket counts one
+  // normalized address per route: the resolved route must be in MAILBOX_LIMITED_PATHS and carry
+  // the address in `newEmail` for CHANGE_EMAIL_PATH or `email` elsewhere. A request without a
+  // nonempty address is not charged; a normal reset-password request has only a token and a new
+  // password, so the network limit alone covers it.
   const accountLimiter = createAccountLimiter(redis, config, logger);
   fastify.addHook('preHandler', accountLimiter.admit);
 
@@ -211,7 +216,8 @@ function createAccountLimiter(
       // actually hit the strict credential route and let it skip the account-wide limiter.
       const matchedRoute = req.routeOptions?.url;
       if (!matchedRoute || !MAILBOX_LIMITED_PATHS.has(matchedRoute)) return;
-      const rawEmail = (req.body as Record<string, unknown> | undefined)?.['email'];
+      const addressField = matchedRoute === CHANGE_EMAIL_PATH ? 'newEmail' : 'email';
+      const rawEmail = (req.body as Record<string, unknown> | undefined)?.[addressField];
       if (rawEmail !== undefined && typeof rawEmail !== 'string') {
         return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
       }
