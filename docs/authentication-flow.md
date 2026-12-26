@@ -108,11 +108,48 @@ answers `403 email_not_verified` for these operations:
 - Invite a member.
 - Change the address of the account.
 - Issue an API key.
+- Ask for the deletion of the account, because the confirmation message would go to that other
+  person. Such an account verifies its address first.
 
 Better Auth itself also answers `403` when such an account accepts or rejects an invitation.
 
 The list of the plugin routes is `VERIFIED_EMAIL_PATHS` in `libs/infra/src/auth/lib/better-auth.config.ts`.
 The client must show the "verify your address" step before it shows these operations.
+
+### An email change link is accepted once
+
+An email change takes two links. The first reaches the old address and confirms the change. The second
+reaches the new address and completes it. Better Auth checks the signature, the expiry and that the new
+address is free. It does not remember that a link was opened, so a link worked again after the account
+had changed its address back.
+
+The API now records a link the first time a request opens it. A request that opens the same link again
+answers `401 INVALID_TOKEN`, and the user has to ask for a new email change. This also holds when two
+requests open the link at the same time: the record is a row in `verifications`, and the unique index
+`verifications_used_email_change_link_idx` in the init migration accepts one row for a link.
+
+A link counts as opened even when the step after it fails, for example when the message for the next
+step could not be queued (see "A reset, verification or invitation email never arrives" in
+`troubleshooting.md`). The user then has to start the change again. The purge of the scheduler removes
+the record with the other expired verifications. A project that went to production before this index
+adds it in a migration of its own, because `prisma migrate deploy` does not apply a changed `init`.
+
+The request `POST /api/auth/change-email` names the proposed address in `newEmail`. It is covered by
+the strict network limit, and, like the routes that send mail, it has a per-route account bucket of
+`AUTH_RATE_LIMIT_MAX` per `AUTH_RATE_LIMIT_WINDOW_MS` for one normalized `newEmail` (trimmed and
+lower-cased). That bucket counts every request that names the address, whether the request succeeds
+or not. The confirmation message ("Confirm your email change") goes to the current verified address.
+Only after that link is opened does the verification message ("Verify your email") go to the proposed
+address. The variables are described in
+[environment.md](./environment.md#rate-limiting--request-body-limits).
+
+### A session that cannot be read
+
+Every request to `/api/auth/*` passes the policy hooks of the API before Better Auth runs its
+endpoint, and the hooks read the session. When the first read finds nothing and the request carries a
+session cookie, the session is read once more, in the way that reports a failure instead of returning
+nothing. A request whose session cannot be read answers `503 service_unavailable`. Sign-out behaves
+the same way: while the session cannot be read it answers `503`, and the session stays valid.
 
 ## Where to read the code
 

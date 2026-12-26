@@ -129,6 +129,8 @@ export function isPrismaError(exception: unknown): exception is { name: string }
   );
 }
 
+const FIELD_PATH_PLACEHOLDER = '__nestjs_fastify_nx_field_path__';
+
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
@@ -235,9 +237,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         if (item.messageKey) {
           const translated = await translateOrFallback(this.i18n, item.messageKey, {
             lang,
-            args: { path: item.path, ...normalized.args, ...(item.constraint ?? {}) },
+            args: { path: FIELD_PATH_PLACEHOLDER, ...normalized.args, ...(item.constraint ?? {}) },
           });
-          item.message = translated;
+          item.message = translated.split(FIELD_PATH_PLACEHOLDER).join(item.path);
         }
       }
     }

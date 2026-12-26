@@ -19,7 +19,9 @@
         "{workspaceRoot}/libs/modules/src/*/index.ts",
         "{workspaceRoot}/libs/infra/src/*/index.ts",
         "{workspaceRoot}/libs/**/*spec.ts",
-        "{workspaceRoot}/apps/**/*spec.ts"
+        "{workspaceRoot}/apps/**/*spec.ts",
+        "{workspaceRoot}/scripts/teardown.sh",
+        "{workspaceRoot}/scripts/security/_lib.sh"
       ]
     }
   }

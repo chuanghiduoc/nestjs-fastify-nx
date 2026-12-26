@@ -206,6 +206,14 @@ They produce unrelated trace ids. The supported configuration is errors-only Sen
 conflicting configuration. Sentry errors still correlate through the `requestId` tag that every
 capture site adds.
 
+Better Auth catches its own failures and answers them without throwing, so they do not reach the
+request handler of the API. The log bridge of Better Auth (`logBetterAuth` in
+`libs/infra/src/auth/lib/better-auth.config.ts`) sends a report at error level to Sentry only when
+it carries an `Error` object, with the `requestId` and the `correlationId` of the request as tags. A
+report without an `Error` object, and every warning, stays in the log. A request whose handler the
+watchdog answered with `503` produces one event. A handler that only finishes after that produces a
+warning and no other event; a handler that fails after it is reported.
+
 ## How-to: enable, explore, extend
 
 ### Enable the local stack

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createTestApp, resetRateLimitBudget, type TestAppContext } from '../test-app';
+import { signUp } from './security-helpers';
 
 const PASSWORD = 'password1234';
 const WRONG_PASSWORD = 'wrong-password-000';
@@ -278,6 +279,35 @@ describe('Auth rate-limit parity', () => {
     const res = await send();
 
     expect(res.status).toBe(429);
+  });
+
+  it('caps email change requests that name one target address', async () => {
+    const actor = await signUp(ctx, 'mailbox-change');
+    const target = uniqueEmail('mailbox-target');
+    const changeTo = (newEmail: string) =>
+      request(ctx.app.getHttpServer())
+        .post('/api/auth/change-email')
+        .set('Cookie', actor.cookie)
+        .send({ newEmail });
+    for (let attempt = 0; attempt < accountLimit; attempt += 1) await changeTo(target);
+
+    expect((await changeTo(target)).status).toBe(429);
+    expect((await changeTo(uniqueEmail('mailbox-other-target'))).status).toBe(200);
+  });
+
+  it('refuses to send a deletion link for an account whose email is not verified', async () => {
+    const actor = await signUp(ctx, 'unverified-delete');
+    await ctx.prisma.db.user.update({
+      where: { id: actor.userId },
+      data: { emailVerified: false },
+    });
+
+    const res = await request(ctx.app.getHttpServer())
+      .post('/api/auth/delete-user')
+      .set('Cookie', actor.cookie)
+      .send({ password: PASSWORD });
+
+    expect(res.status).toBe(403);
   });
 
   it('refuses a dot-segment path to the sign-in endpoint once the account bucket is exhausted', async () => {
