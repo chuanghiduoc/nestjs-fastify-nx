@@ -447,14 +447,19 @@ The same shape applies to the other two flows:
   WebSocket upgrades go through `createWsAuthMiddleware` which validates the
   same session cookie — see `apps/api/src/websocket/ws-auth.adapter.ts`.
 
-**Auth rate-limit**: `@fastify/rate-limit` guards `/api/auth/*` in two tiers.
-Credential routes (sign-in, sign-up, password reset) get a strict bucket keyed by
-IP+email — `AUTH_RATE_LIMIT_MAX` (5) per `AUTH_RATE_LIMIT_WINDOW_MS` — plus a
-looser per-IP ceiling, `AUTH_IP_RATE_LIMIT_MAX` (50), so one address cannot
-enumerate accounts by rotating the email. IPv6 clients are keyed by /64, the
-account budget is per route and counts failed sign-ins since the last successful one, and a
-non-canonical path under `/api/auth/` answers 404. Every other `/api/auth/*` route uses
-`AUTH_SESSION_RATE_LIMIT_MAX` (60) per `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`.
+**Auth rate-limit**: `@fastify/rate-limit` guards `/api/auth/*` on two levels.
+Every route is limited by client network (IPv4 address or IPv6 /64): the STRICT
+routes (the credential and account routes of `STRICT_RATE_LIMITED_AUTH_PATHS`)
+allow `AUTH_IP_RATE_LIMIT_MAX` (50) per `AUTH_RATE_LIMIT_WINDOW_MS`, and every
+other `/api/auth/*` route, including `organization/invite-member`, allows
+`AUTH_SESSION_RATE_LIMIT_MAX` (60) per `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`. The
+routes that name an address in the body (`sign-in/email`, `sign-up/email`,
+`request-password-reset`, `send-verification-email`, `organization/invite-member`
+and `change-email`) also have a per-route account bucket of `AUTH_RATE_LIMIT_MAX`
+(5) per `AUTH_RATE_LIMIT_WINDOW_MS` for one normalized address (`email`, or
+`newEmail` on `change-email`), so one address cannot be tried from many networks.
+The bucket counts every request admitted by the network limit that carries the
+field; only a successful sign-in clears its own bucket. A non-canonical path under `/api/auth/` answers 404.
 Exceeding a limit returns 429 as `application/problem+json`. Registration must
 precede the betterAuthHandler hook: it calls `reply.hijack()`, which skips
 NestJS's ThrottlerGuard entirely.

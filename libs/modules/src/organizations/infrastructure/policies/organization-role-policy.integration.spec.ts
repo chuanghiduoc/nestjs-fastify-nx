@@ -76,6 +76,13 @@ describe('Better Auth organization role policy (integration)', () => {
     });
   }
 
+  function resendInvitation(actor: Account, role: string) {
+    return auth.api.createInvitation({
+      headers: actor.headers,
+      body: { email: INVITEE_EMAIL, role, organizationId, resend: true },
+    });
+  }
+
   function pendingInvitations() {
     return admin.db.invitation.findMany({ where: { organizationId, status: 'pending' } });
   }
@@ -249,6 +256,33 @@ describe('Better Auth organization role policy (integration)', () => {
       expect(await pendingInvitations()).toHaveLength(0);
     });
 
+    it('accepts an invitation from a member who is still in the organization', async () => {
+      const invitation = await invite(owner, SYSTEM_ROLES.MEMBER);
+      const invitee = await signUp(INVITEE_EMAIL);
+
+      await expect(
+        auth.api.acceptInvitation({
+          headers: invitee.headers,
+          body: { invitationId: invitation.id },
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it('keeps a resent invitation usable after its first inviter left the organization', async () => {
+      const first = await join('first@policy.test', SYSTEM_ROLES.ADMIN);
+      await invite(first, SYSTEM_ROLES.MEMBER);
+      await admin.db.member.deleteMany({ where: { organizationId, userId: first.userId } });
+      const invitation = await resendInvitation(owner, SYSTEM_ROLES.MEMBER);
+      const invitee = await signUp(INVITEE_EMAIL);
+
+      await expect(
+        auth.api.acceptInvitation({
+          headers: invitee.headers,
+          body: { invitationId: invitation.id },
+        }),
+      ).resolves.toBeDefined();
+    });
+
     it('refuses a role whose statements exist only in Better Auth', async () => {
       await defineRole('recruiter', [PERMISSIONS.MEMBER_INVITE]);
       await admin.db.organizationRole.create({
@@ -283,6 +317,17 @@ describe('Better Auth organization role policy (integration)', () => {
   });
 
   describe('input that the policy cannot resolve', () => {
+    it('answers 400 to an invitation request without a body', async () => {
+      const headers = new Headers(owner.headers);
+      headers.set('origin', ORIGIN);
+
+      const response = await auth.handler(
+        new Request(`${ORIGIN}/api/auth/organization/invite-member`, { method: 'POST', headers }),
+      );
+
+      expect(response.status).toBe(400);
+    });
+
     it.each(['not-a-uuid', 'policy'])('invites nobody to the organization id %s', async (id) => {
       await expect(
         auth.api.createInvitation({
@@ -310,6 +355,15 @@ describe('Better Auth organization role policy (integration)', () => {
   });
 
   describe('pending invitations', () => {
+    it('keeps the team of the previous invitation when it is resent without a team', async () => {
+      const team = await admin.db.team.create({ data: { name: 'Alpha', organizationId } });
+      await invite(owner, SYSTEM_ROLES.MEMBER, team.id);
+
+      await resendInvitation(owner, SYSTEM_ROLES.MEMBER);
+
+      expect(await pendingInvitations()).toMatchObject([{ teamId: team.id }]);
+    });
+
     it('keeps the previous invitation when a new one names several teams', async () => {
       const previous = await invite(owner, SYSTEM_ROLES.MEMBER);
       const teams = await Promise.all(

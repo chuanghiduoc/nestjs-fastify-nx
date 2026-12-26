@@ -79,15 +79,9 @@ export function createBetterAuthRouteHandler(
     const failure = { requestId, correlationId, url: sanitizeUrlForLogging(req.url) };
 
     try {
-      await raceWithWatchdog(betterAuthHandler(req.raw, reply.raw), timeoutMs, (late) => {
-        // The real failure only surfaces here (after the watchdog already sent 503), so report it to
-        // Sentry too — otherwise a genuine hung-then-failed handler would be invisible beyond a warn.
-        Sentry.captureException(late, { tags: { requestId, correlationId } });
-        logger.warn(
-          { err: late, ...failure },
-          `Better Auth handler rejected after the ${timeoutMs}ms watchdog fired`,
-        );
-      });
+      await raceWithWatchdog(betterAuthHandler(req.raw, reply.raw), timeoutMs, (late) =>
+        reportLateFailure(late, { timeoutMs, failure, logger }),
+      );
       await settleAuthAttempt(req.raw, reply.raw.statusCode);
     } catch (err) {
       // After hijack(), Fastify's error handler won't run — close manually to prevent slowloris hang.
@@ -132,6 +126,37 @@ class HandlerTimeoutError extends Error {
   constructor() {
     super('BETTER_AUTH_HANDLER_TIMEOUT');
   }
+}
+
+interface LateFailureContext {
+  readonly timeoutMs: number;
+  readonly failure: { requestId: string; correlationId: string; url: string | undefined };
+  readonly logger: Logger;
+}
+
+// The real failure only surfaces here (after the watchdog already sent 503), so report it to
+// Sentry too — otherwise a genuine hung-then-failed handler would be invisible beyond a warn.
+function reportLateFailure(
+  late: unknown,
+  { timeoutMs, failure, logger }: LateFailureContext,
+): void {
+  const { requestId, correlationId } = failure;
+  if (isResponseAlreadySent(late)) {
+    logger.warn(
+      { err: late, ...failure },
+      `Better Auth handler finished after the ${timeoutMs}ms watchdog fired`,
+    );
+    return;
+  }
+  Sentry.captureException(late, { tags: { requestId, correlationId } });
+  logger.warn(
+    { err: late, ...failure },
+    `Better Auth handler rejected after the ${timeoutMs}ms watchdog fired`,
+  );
+}
+
+function isResponseAlreadySent(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'ERR_HTTP_HEADERS_SENT';
 }
 
 async function raceWithWatchdog(

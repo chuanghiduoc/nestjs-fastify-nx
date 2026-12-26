@@ -178,15 +178,49 @@ WS_NO=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$BASE/ws/?EIO=4&tr
 check_in "GET /ws/ (no cookie)" "200,400,401,403" "$WS_NO"
 
 echo "=== Cleanup ==="
+MAILPIT_BASE="http://127.0.0.1:${MAILPIT_HTTP_PORT:-8025}"
 # Better Auth `user.deleteUser.enabled: true` is wired in better-auth.config.ts;
 # the first route sends a verification email. Read that local-only message from
 # Mailpit and call Better Auth's callback so the throwaway account is removed.
+UNVERIFIED_DEL=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' -X POST "$BASE/api/auth/delete-user" \
+  -H "Content-Type: application/json" -H "Origin: $BASE" -H "Cookie: $COOKIE" \
+  -d "{\"password\":\"$NEW_PASS\"}")
+check_in "POST /api/auth/delete-user (address not verified)" "403" "$UNVERIFIED_DEL"
+
+SV=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' -X POST "$BASE/api/auth/send-verification-email" \
+  -H "Content-Type: application/json" -H "Origin: $BASE" -H "Cookie: $COOKIE" \
+  -d "{\"email\":\"$EMAIL\"}")
+check_in "POST /api/auth/send-verification-email (own address)" "200" "$SV"
+
+VERIFY_MESSAGE_ID=""
+for _ in $(seq 1 20); do
+  VERIFY_MESSAGE_ID=$(curl -fsS --max-time 5 "$MAILPIT_BASE/api/v1/messages" 2>/dev/null | \
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s);const email=process.argv[1];const m=r.messages?.find(x=>x.Subject==="Verify your email"&&x.To?.some(t=>t.Address===email));process.stdout.write(m?.ID??"")}catch{}})' "$EMAIL")
+  [[ -n "$VERIFY_MESSAGE_ID" ]] && break
+  sleep 1
+done
+
+VERIFY_TOKEN=""
+if [[ -n "$VERIFY_MESSAGE_ID" ]]; then
+  VERIFY_TOKEN=$(curl -fsS --max-time 5 "$MAILPIT_BASE/api/v1/message/$VERIFY_MESSAGE_ID" 2>/dev/null | \
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s);const m=r.Text?.match(/verify-email\?token=([^\s&]+)/);process.stdout.write(m?.[1]??"")}catch{}})')
+fi
+
+if [[ -n "$VERIFY_TOKEN" ]]; then
+  VERIFIED=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' \
+    -H "Origin: $BASE" -H "Cookie: $COOKIE" \
+    "$BASE/api/auth/verify-email?token=$VERIFY_TOKEN")
+else
+  sec::warn "No 'Verify your email' mail in Mailpit — is the worker running? (./scripts/dev.sh worker)"
+  VERIFIED="missing-token"
+fi
+check_in "GET /api/auth/verify-email (address verified)" "200" "$VERIFIED"
+
 DEL=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' -X POST "$BASE/api/auth/delete-user" \
   -H "Content-Type: application/json" -H "Origin: $BASE" -H "Cookie: $COOKIE" \
   -d "{\"password\":\"$NEW_PASS\"}")
 check_in "POST /api/auth/delete-user (verification email)" "200,202,204" "$DEL"
 
-MAILPIT_BASE="http://127.0.0.1:${MAILPIT_HTTP_PORT:-8025}"
 DELETE_MESSAGE_ID=""
 for _ in $(seq 1 20); do
   DELETE_MESSAGE_ID=$(curl -fsS --max-time 5 "$MAILPIT_BASE/api/v1/messages" 2>/dev/null | \

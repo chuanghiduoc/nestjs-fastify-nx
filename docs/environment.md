@@ -207,32 +207,47 @@ Optional. Each provider activates only when **both** its `*_CLIENT_ID` and `*_CL
 
 ## Rate Limiting & Request Body Limits
 
-Two-tier auth rate limit (Auth0/Cognito pattern). STRICT bucket guards
-credential endpoints (`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`)
-keyed by IP + email. `change-password`, `change-email`, `verify-password` and
-`delete-user` use the STRICT per-IP limit only. LOOSE bucket guards session ops (`sign-out`, `get-session`,
-`revoke-session`, …) keyed by IP only. Both are enforced by `@fastify/rate-limit`
-because `reply.hijack()` bypasses the NestJS ThrottlerGuard.
+Two-tier auth rate limit (Auth0/Cognito pattern). Every `/api/auth/*` route is limited by the
+client network (the IPv4 address, or the IPv6 /64 for IPv6). The STRICT routes
+(`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`,
+`send-verification-email`, `change-password`, `change-email`, `verify-password`, `delete-user`) allow
+`AUTH_IP_RATE_LIMIT_MAX` per `AUTH_RATE_LIMIT_WINDOW_MS`; the LOOSE limit covers every other route,
+including `sign-out`, `get-session`, `revoke-session` and `organization/invite-member`, and allows
+`AUTH_SESSION_RATE_LIMIT_MAX` per `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`.
 
-| Variable                                  | Default       | Required | Description                                                                                                       |
-| ----------------------------------------- | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `AUTH_RATE_LIMIT_MAX`                     | `5`           | No       | STRICT: max requests per window, per route, for one normalized email account; successful sign-in resets the count |
-| `AUTH_IP_RATE_LIMIT_MAX`                  | `50`          | No       | STRICT: max requests per window, per credential route, for one client network (IPv4 address or IPv6 /64)          |
-| `AUTH_RATE_LIMIT_WINDOW_MS`               | `900000`      | No       | STRICT window in milliseconds (15 min default)                                                                    |
-| `AUTH_SESSION_RATE_LIMIT_MAX`             | `60`          | No       | LOOSE: max requests per window on other `/api/auth/*` paths (per client network)                                  |
-| `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`       | `60000`       | No       | LOOSE window in milliseconds (60 sec default)                                                                     |
-| `AUTH_RATE_LIMIT_FAIL_OPEN`               | `false`       | No       | Allow credential requests when account-limit Redis is unavailable; default fails closed                           |
-| `HTTP_BODY_LIMIT_BYTES`                   | `1048576`     | No       | Max raw JSON request body size (1 MB default)                                                                     |
-| `UPLOAD_MAX_FILE_BYTES`                   | `10485760`    | No       | Max multipart file size (10 MB default); pinned in S3 presigned-POST policy                                       |
-| `UPLOAD_MAX_FILES`                        | `10`          | No       | Max files in one multipart request                                                                                |
-| `UPLOAD_MAX_TOTAL_BYTES`                  | `1073741824`  | No       | Max size of all files in one multipart request (1 GiB)                                                            |
-| `UPLOAD_MAX_ORGANIZATION_BYTES`           | `10737418240` | No       | Max size of all files of one organization (10 GiB). A deleted file counts until the purge removes it              |
-| `UPLOAD_MAX_CONCURRENT_REQUESTS`          | `4`           | No       | Multipart requests that one api process handles at the same time                                                  |
-| `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER` | `2`           | No       | The same limit for one user                                                                                       |
-| `UPLOAD_REQUEST_TIMEOUT_MS`               | `900000`      | No       | Maximum duration of one multipart request (15 min)                                                                |
-| `UPLOAD_SPOOL_DIR`                        | _(unset)_     | No       | Absolute directory multipart uploads are spooled to; unset uses the OS temp directory (see below)                 |
-| `UPLOAD_STALL_WINDOW_MS`                  | `30000`       | No       | Aborts a multipart upload that sends less than 64 KiB in one window (1000 to 900000)                              |
-| `HTTP_MAX_EVENT_LOOP_DELAY_MS`            | `1000`        | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503                                      |
+On top of that, the routes that name an address in the body (`sign-in/email`, `sign-up/email`,
+`request-password-reset`, `send-verification-email`, `organization/invite-member` and `change-email`)
+have a per-route account bucket: `AUTH_RATE_LIMIT_MAX` requests per `AUTH_RATE_LIMIT_WINDOW_MS` for
+one normalized address. The address is the `email` field, or `newEmail` on `change-email`, trimmed
+and lower-cased. The bucket counts every request that the network limit admitted and whose JSON body
+carries the field, whatever the endpoint then answers; only a successful sign-in clears its own
+bucket. An exhausted account bucket answers 429.
+When the Redis of the account bucket is unavailable the request answers 503 unless
+`AUTH_RATE_LIMIT_FAIL_OPEN` is set. The email change flow is described in
+[authentication-flow.md](./authentication-flow.md#an-email-change-link-is-accepted-once).
+
+Both network limits are enforced by `@fastify/rate-limit` because `reply.hijack()` bypasses the
+NestJS ThrottlerGuard.
+
+| Variable                                  | Default       | Required | Description                                                                                                                                                       |
+| ----------------------------------------- | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_RATE_LIMIT_MAX`                     | `5`           | No       | Account bucket: max requests per window, per route, for one normalized address (`email`; `newEmail` on `change-email`); a successful sign-in resets its own count |
+| `AUTH_IP_RATE_LIMIT_MAX`                  | `50`          | No       | STRICT: max requests per window, per STRICT route, for one client network (IPv4 address or IPv6 /64)                                                              |
+| `AUTH_RATE_LIMIT_WINDOW_MS`               | `900000`      | No       | Window in milliseconds of the STRICT network limit and of the account bucket (15 min default)                                                                     |
+| `AUTH_SESSION_RATE_LIMIT_MAX`             | `60`          | No       | LOOSE: max requests per window on every other `/api/auth/*` route, including `organization/invite-member` (per client network)                                    |
+| `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`       | `60000`       | No       | LOOSE window in milliseconds (60 sec default)                                                                                                                     |
+| `AUTH_RATE_LIMIT_FAIL_OPEN`               | `false`       | No       | Allow requests when the Redis of the account bucket is unavailable; default fails closed with 503                                                                 |
+| `HTTP_BODY_LIMIT_BYTES`                   | `1048576`     | No       | Max raw JSON request body size (1 MB default)                                                                                                                     |
+| `UPLOAD_MAX_FILE_BYTES`                   | `10485760`    | No       | Max multipart file size (10 MB default); pinned in S3 presigned-POST policy                                                                                       |
+| `UPLOAD_MAX_FILES`                        | `10`          | No       | Max files in one multipart request                                                                                                                                |
+| `UPLOAD_MAX_TOTAL_BYTES`                  | `1073741824`  | No       | Max size of all files in one multipart request (1 GiB)                                                                                                            |
+| `UPLOAD_MAX_ORGANIZATION_BYTES`           | `10737418240` | No       | Max size of all files of one organization (10 GiB). A deleted file counts until the purge removes it                                                              |
+| `UPLOAD_MAX_CONCURRENT_REQUESTS`          | `4`           | No       | Multipart requests that one api process handles at the same time                                                                                                  |
+| `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER` | `2`           | No       | The same limit for one user                                                                                                                                       |
+| `UPLOAD_REQUEST_TIMEOUT_MS`               | `900000`      | No       | Maximum duration of one multipart request (15 min)                                                                                                                |
+| `UPLOAD_SPOOL_DIR`                        | _(unset)_     | No       | Absolute directory multipart uploads are spooled to; unset uses the OS temp directory (see below)                                                                 |
+| `UPLOAD_STALL_WINDOW_MS`                  | `30000`       | No       | Aborts a multipart upload that sends less than 64 KiB in one window (1000 to 900000)                                                                              |
+| `HTTP_MAX_EVENT_LOOP_DELAY_MS`            | `1000`        | No       | `@fastify/under-pressure` load-shed threshold; over this the API replies 503                                                                                      |
 
 A JSON or form body can hold at most 1,000 fields, nested fields and list items included. A larger body
 gets a `413` before validation starts.

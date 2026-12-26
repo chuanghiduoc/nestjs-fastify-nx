@@ -167,10 +167,10 @@ pnpm install                    # generates Prisma client via postinstall
 When done:
 
 ```bash
-./scripts/teardown.sh           # stop stack + remove volumes
+./scripts/teardown.sh           # stop dev stack + remove volumes (refuses if a prod stack exists)
 ./scripts/teardown.sh --keep-volumes  # stop stack, keep data
 ./scripts/teardown.sh --prod         # stop prod stack, keep data
-./scripts/teardown.sh --prod --delete-volumes  # stop prod stack + remove volumes
+./scripts/teardown.sh --prod --delete-volumes  # stop prod stack + remove every volume
 ```
 
 Optional — local observability (Prometheus · Grafana · Jaeger · Loki · Alloy · OTel collector):

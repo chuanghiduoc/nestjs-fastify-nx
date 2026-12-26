@@ -66,7 +66,21 @@ To change the schema:
 
 **A database that already recorded `init` does not get the change.** `prisma migrate deploy` prints
 "No pending migrations to apply" and exits with code 0, although the file is different. Reset the
-database, or run the new statements by hand. Refer to
+database, or run the new statements by hand. For a deployed project, add any new index in a
+migration of its own. The single-use email change link relies on
+`verifications_used_email_change_link_idx`, which a database that recorded `init` before the index
+existed does not have. Run this statement outside a transaction on a live database. It builds the
+index without blocking writes:
+
+```sql
+CREATE UNIQUE INDEX CONCURRENTLY "verifications_used_email_change_link_idx"
+  ON "verifications"("identifier") WHERE "value" = 'used-email-change-link';
+```
+
+If the build fails, PostgreSQL leaves an INVALID index with this name. Drop it before you run the
+statement again.
+
+See [Email change links](./authentication-flow.md#an-email-change-link-is-accepted-once). Refer to
 [Checksum drift on an applied migration](./runbook.md#5a-checksum-drift-on-an-applied-migration).
 
 ### Before your project goes to production
