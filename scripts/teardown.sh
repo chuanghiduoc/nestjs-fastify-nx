@@ -112,4 +112,8 @@ if [[ $PROD -eq 1 && $DELETE_VOLUMES -eq 1 ]]; then
     | while IFS= read -r volume; do docker volume rm "$volume" >/dev/null; done
 fi
 
+if [[ $PROD -eq 0 && $REMOVE_VOLUMES -eq 1 ]]; then
+  docker volume rm -f "${PROJECT_NAME}_local_storage" >/dev/null
+fi
+
 sec::ok "Stack stopped and cleaned up."

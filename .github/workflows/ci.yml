@@ -149,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Validate the production, lite, malware-scan and Swarm overlays
+      - name: Validate the development, production, lite, malware-scan and Swarm overlays
         env:
           APP_IMAGE: example.invalid/app:ci
           MIGRATION_IMAGE: example.invalid/migration:ci
@@ -162,11 +162,15 @@ jobs:
           set -o pipefail
           cp .env.example .env
           touch .env.api .env.worker .env.scheduler .env.migration
+          development=(docker compose -p app --env-file .env -f docker/compose.yml -f docker/compose.dev.yml)
           production=(docker compose -p app --env-file .env -f docker/compose.yml -f docker/compose.prod.yml)
           lite=(-f docker/compose.lite.yml)
           malware_scan=(-f docker/compose.malware-scan.yml)
           swarm=(-f docker/compose.swarm.yml)
 
+          for key in API_DB_PASSWORD WORKER_DB_PASSWORD SCHEDULER_DB_PASSWORD; do export "$key=$GARAGE_RPC_SECRET"; done
+          "${development[@]}" config -q
+          "${development[@]}" -f docker/compose.dev-lite.yml config -q
           "${production[@]}" config -q
           "${production[@]}" "${lite[@]}" config -q
           "${production[@]}" "${malware_scan[@]}" config -q

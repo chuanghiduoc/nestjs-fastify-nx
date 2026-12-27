@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- Docker Desktop (required for PostgreSQL, Redis, Garage)
-- Node.js 26+ and pnpm 12.31+ (`npm install --global pnpm@12.31.0`)
+- Docker Desktop: it is enough to run the stack
+- Node.js 26+ and pnpm 12.31+ (`npm install --global pnpm@12.31.0`) to write code and run the tests
 
 ## Setup
 
@@ -16,8 +16,12 @@ cd nestjs-fastify-nx
 ./scripts/gen-env.sh             # creates .env and generates a real BETTER_AUTH_SECRET
 
 # 3. Start all services. For hot reload, use ./scripts/dev.sh api
-docker compose --env-file .env -f docker/compose.yml -f docker/compose.dev.yml up
+./scripts/build-dev.sh
 ```
+
+To start fewer containers, use `./scripts/build-dev.sh --lite`. One Redis does the work of two, and files go to a
+Docker volume in place of Garage. The API is the same. Do not use this mode to test a Redis that evicts keys or an
+S3 policy.
 
 ## Services
 
