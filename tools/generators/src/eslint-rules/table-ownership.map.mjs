@@ -5,6 +5,7 @@ export const TABLE_OWNERS = {
   Session: 'modules/sessions',
   Account: 'infra/auth',
   Verification: 'infra/auth',
+  TwoFactor: 'infra/auth',
   Organization: 'modules/organizations',
   Member: 'modules/organizations',
   Invitation: 'modules/organizations',

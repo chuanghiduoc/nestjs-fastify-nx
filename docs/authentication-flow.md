@@ -99,6 +99,41 @@ plugin endpoints stay with Better Auth, so there are two permission engines. A m
 engine must account for invitation verification, ownership transfer, role escalation, tenant
 isolation, client API contracts and the existing outbox triggers.
 
+## Two-factor sign-in
+
+Each user decides to use a second factor. It needs an authenticator app and an account with a
+password. The routes are the routes of the Better Auth `two-factor` plugin.
+
+| Step                 | Request                                                           | Result                                                        |
+| -------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------- |
+| Start                | `POST /api/auth/two-factor/enable` with `password`                | `totpURI` for the QR code and 10 backup codes, shown one time |
+| Confirm              | `POST /api/auth/two-factor/verify-totp` with `code`               | The second factor is on                                       |
+| Sign in              | `POST /api/auth/sign-in/email`                                    | `{ "twoFactorRedirect": true }` and no session                |
+| Send the code        | `POST /api/auth/two-factor/verify-totp` or `verify-backup-code`   | The session                                                   |
+| Get new backup codes | `POST /api/auth/two-factor/generate-backup-codes` with `password` | 10 new codes. The old codes do not work                       |
+| Turn it off          | `POST /api/auth/two-factor/disable` with `password`               | The next sign-in needs only the password                      |
+
+- One sign-in accepts 5 wrong codes. After 10 wrong codes in a row, the second factor of the account
+  is locked for 15 minutes. A person needs the correct password to cause this.
+- With `"trustDevice": true` in the code request, the browser does not ask for a code for 30 days.
+- A sign-in with Google, GitHub or Facebook does not ask for a code. The settings of the provider
+  account decide if a second factor is necessary, and this API does not check them.
+- Codes by email or SMS are not available. `send-otp` and `verify-otp` answer 404.
+- The database keeps the secret and the backup codes encrypted with `BETTER_AUTH_SECRET`. A change of
+  that secret makes them unreadable, and each user must set up the second factor again.
+- Better Auth makes a session for the password and deletes it before it asks for the code. Because of
+  this, the audit log can show `users.logged_in` and `users.logged_out` for a sign-in that did not
+  finish.
+- A user who lost the app and the backup codes cannot sign in. Check who the person is, then run this
+  SQL as the database admin:
+
+```sql
+BEGIN;
+DELETE FROM two_factors WHERE "userId" = '<user id>';
+UPDATE users SET "twoFactorEnabled" = false WHERE id = '<user id>';
+COMMIT;
+```
+
 ## Banned accounts
 
 A platform admin bans an account with `PUT /api/v1/users/{id}/ban` and removes the ban with

@@ -797,6 +797,55 @@
     ]
   },
   {
+    "id": "table.two_factors",
+    "label": "Create table \"two_factors\"",
+    "summary": "Creates table \"two_factors\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "two_factors"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"two_factors\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"two_factors\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"two_factors\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"two_factors\"",
+        "sql": "CREATE TABLE \"public\".\"two_factors\" (\n  \"backupCodes\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"failedVerificationCount\" int4 DEFAULT 0 NOT NULL,\n  \"id\" uuid DEFAULT (uuidv7()) NOT NULL,\n  \"lockedUntil\" timestamptz(3),\n  \"secret\" text NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  \"userId\" uuid NOT NULL,\n  \"verified\" bool DEFAULT false NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"two_factors\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"two_factors\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"two_factors\""
+        }
+      }
+    ]
+  },
+  {
     "id": "table.users",
     "label": "Create table \"users\"",
     "summary": "Creates table \"users\"",
@@ -825,7 +874,7 @@
     "execute": [
       {
         "description": "create table \"users\"",
-        "sql": "CREATE TABLE \"public\".\"users\" (\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"email\" text NOT NULL,\n  \"emailVerified\" bool DEFAULT false NOT NULL,\n  \"id\" uuid DEFAULT (uuidv7()) NOT NULL,\n  \"image\" text,\n  \"name\" text DEFAULT '' NOT NULL,\n  \"role\" text DEFAULT 'USER' NOT NULL,\n  \"status\" text DEFAULT 'ACTIVE' NOT NULL,\n  \"statusChangedAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"users_role_rule_7dd997ad\" CHECK ((role = ANY (ARRAY['ADMIN'::text, 'USER'::text]))),\n  CONSTRAINT \"users_status_rule_4c4d26c6\" CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'BANNED'::text])))\n)",
+        "sql": "CREATE TABLE \"public\".\"users\" (\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"email\" text NOT NULL,\n  \"emailVerified\" bool DEFAULT false NOT NULL,\n  \"id\" uuid DEFAULT (uuidv7()) NOT NULL,\n  \"image\" text,\n  \"name\" text DEFAULT '' NOT NULL,\n  \"role\" text DEFAULT 'USER' NOT NULL,\n  \"status\" text DEFAULT 'ACTIVE' NOT NULL,\n  \"statusChangedAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"twoFactorEnabled\" bool DEFAULT false NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"users_role_rule_7dd997ad\" CHECK ((role = ANY (ARRAY['ADMIN'::text, 'USER'::text]))),\n  CONSTRAINT \"users_status_rule_4c4d26c6\" CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'BANNED'::text])))\n)",
         "params": []
       }
     ],
@@ -1562,6 +1611,54 @@
           "\"public\".\"terms\"",
           "u",
           "[\"type\",\"version\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.two_factors.two_factors_userId_key",
+    "label": "Add unique constraint on \"two_factors\" (userId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "two_factors_userId_key",
+        "table": "two_factors"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"two_factors_userId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "two_factors_userId_key",
+          "public",
+          "\"public\".\"two_factors\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"two_factors_userId_key\" on \"two_factors\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"two_factors_userId_key\"",
+        "sql": "ALTER TABLE \"public\".\"two_factors\" ADD CONSTRAINT \"two_factors_userId_key\" UNIQUE (\"userId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"two_factors_userId_key\" exists on (userId)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "two_factors_userId_key",
+          "public",
+          "\"public\".\"two_factors\"",
+          "u",
+          "[\"userId\"]"
         ]
       }
     ]
@@ -4217,6 +4314,58 @@
           "\"public\".\"users\"",
           "[\"id\"]",
           "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.two_factors.two_factors_userId_fkey",
+    "label": "Add foreign key \"two_factors_userId_fkey\" on \"two_factors\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "two_factors_userId_fkey",
+        "table": "two_factors"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"two_factors_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "two_factors_userId_fkey",
+          "public",
+          "\"public\".\"two_factors\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"two_factors_userId_fkey\" on \"two_factors\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"two_factors_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"two_factors\"\nADD CONSTRAINT \"two_factors_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"users\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"two_factors_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "two_factors_userId_fkey",
+          "public",
+          "\"public\".\"two_factors\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"users\"",
+          "[\"id\"]",
+          "c",
           "c"
         ]
       }

@@ -316,6 +316,8 @@ describe('Auth rate-limit parity', () => {
     '/api/auth/change-email',
     '/api/auth/verify-password',
     '/api/auth/delete-user',
+    '/api/auth/two-factor/verify-totp',
+    '/api/auth/two-factor/verify-backup-code',
   ])('applies the strict per-address limit to %s', async (path) => {
     const res = await request(ctx.app.getHttpServer()).post(path).send({});
 

@@ -78,7 +78,7 @@ export function createBetterAuthRouteHandler(
         requestId,
         correlationId,
       });
-      knownDevices.remember(req, request, response);
+      await knownDevices.remember(request, response);
       return response;
     });
     const failure = { requestId, correlationId, url: sanitizeUrlForLogging(req.url) };

@@ -927,6 +927,7 @@ export interface User {
   image?: string;
   createdAt: string;
   updatedAt: string;
+  readonly twoFactorEnabled?: boolean;
   readonly role?: string;
   readonly status?: string;
 }
@@ -967,6 +968,16 @@ export interface Verification {
   expiresAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TwoFactor {
+  readonly id: string;
+  secret?: string;
+  backupCodes?: string;
+  userId?: string;
+  readonly verified?: boolean;
+  readonly failedVerificationCount?: number;
+  readonly lockedUntil?: string;
 }
 
 export interface Organization {
@@ -2329,6 +2340,243 @@ export type Error403 = {
 };
 
 export type Error404 = {
+  message?: string;
+};
+
+export type TwoFactorGetTotpUriBody = {
+  /** User password */
+  password: string;
+};
+
+export type TwoFactorGetTotpUri200 = {
+  totpURI?: string;
+};
+
+export type TwoFactorGetTotpUri400 = {
+  message: string;
+};
+
+export type TwoFactorGetTotpUri401 = {
+  message: string;
+};
+
+export type TwoFactorGetTotpUri403 = {
+  message?: string;
+};
+
+export type TwoFactorGetTotpUri404 = {
+  message?: string;
+};
+
+export type TwoFactorVerifyTotpBody = {
+  /** The otp code to verify. Eg: "012345" */
+  code: string;
+  /** If true, the device will be trusted for 30 days. It'll be refreshed on every sign in request within this time. Eg: true */
+  trustDevice?: boolean;
+};
+
+export type TwoFactorVerifyTotp200 = {
+  status?: boolean;
+};
+
+export type TwoFactorVerifyTotp400 = {
+  message: string;
+};
+
+export type TwoFactorVerifyTotp401 = {
+  message: string;
+};
+
+export type TwoFactorVerifyTotp403 = {
+  message?: string;
+};
+
+export type TwoFactorVerifyTotp404 = {
+  message?: string;
+};
+
+export type TwoFactorVerifyBackupCodeBody = {
+  /** A backup code to verify. Eg: "123456" */
+  code: string;
+  /** If true, the session cookie will not be set. */
+  disableSession?: boolean;
+  /** If true, the device will be trusted for 30 days. It'll be refreshed on every sign in request within this time. Eg: true */
+  trustDevice?: boolean;
+};
+
+/**
+ * The authenticated user object with two-factor details
+ */
+export type TwoFactorVerifyBackupCode200User = {
+  /** Unique identifier of the user */
+  id: string;
+  /**
+   * User's email address
+   * @nullable
+   */
+  email?: string | null;
+  /**
+   * Whether the email is verified
+   * @nullable
+   */
+  emailVerified?: boolean | null;
+  /**
+   * User's name
+   * @nullable
+   */
+  name?: string | null;
+  /**
+   * User's profile image URL
+   * @nullable
+   */
+  image?: string | null;
+  /** Whether two-factor authentication is enabled for the user */
+  twoFactorEnabled: boolean;
+  /** Timestamp when the user was created */
+  createdAt: string;
+  /** Timestamp when the user was last updated */
+  updatedAt: string;
+};
+
+/**
+ * The current session object, included unless disableSession is true
+ */
+export type TwoFactorVerifyBackupCode200Session = {
+  /** Session token */
+  token: string;
+  /** ID of the user associated with the session */
+  userId: string;
+  /** Timestamp when the session was created */
+  createdAt: string;
+  /** Timestamp when the session expires */
+  expiresAt: string;
+};
+
+export type TwoFactorVerifyBackupCode200 = {
+  /** The authenticated user object with two-factor details */
+  user: TwoFactorVerifyBackupCode200User;
+  /** The current session object, included unless disableSession is true */
+  session: TwoFactorVerifyBackupCode200Session;
+};
+
+export type TwoFactorVerifyBackupCode400 = {
+  message: string;
+};
+
+export type TwoFactorVerifyBackupCode401 = {
+  message: string;
+};
+
+export type TwoFactorVerifyBackupCode403 = {
+  message?: string;
+};
+
+export type TwoFactorVerifyBackupCode404 = {
+  message?: string;
+};
+
+export type TwoFactorGenerateBackupCodesBody = {
+  /** The users password. */
+  password: string;
+};
+
+export type TwoFactorGenerateBackupCodes200 = {
+  /** Indicates if the backup codes were generated successfully */
+  status: true;
+  /** Array of generated backup codes in plain text */
+  backupCodes: string[];
+};
+
+export type TwoFactorGenerateBackupCodes400 = {
+  message: string;
+};
+
+export type TwoFactorGenerateBackupCodes401 = {
+  message: string;
+};
+
+export type TwoFactorGenerateBackupCodes403 = {
+  message?: string;
+};
+
+export type TwoFactorGenerateBackupCodes404 = {
+  message?: string;
+};
+
+export type TwoFactorEnableBodyMethod =
+  (typeof TwoFactorEnableBodyMethod)[keyof typeof TwoFactorEnableBodyMethod];
+
+export const TwoFactorEnableBodyMethod = {
+  otp: 'otp',
+  totp: 'totp',
+} as const;
+
+export type TwoFactorEnableBody = {
+  /** User password */
+  password: string;
+  method?: TwoFactorEnableBodyMethod;
+  /** Custom issuer for the TOTP URI */
+  issuer?: string;
+};
+
+/**
+ * The 2FA method that was enabled.
+ */
+export type TwoFactorEnable200Method =
+  (typeof TwoFactorEnable200Method)[keyof typeof TwoFactorEnable200Method];
+
+export const TwoFactorEnable200Method = {
+  otp: 'otp',
+  totp: 'totp',
+} as const;
+
+export type TwoFactorEnable200 = {
+  /** The 2FA method that was enabled. */
+  method: TwoFactorEnable200Method;
+  /** TOTP URI for authenticator app setup. Only present when method is 'totp'. */
+  totpURI?: string;
+  /** Recovery backup codes. Only present when method is 'totp'. */
+  backupCodes?: string[];
+};
+
+export type TwoFactorEnable400 = {
+  message: string;
+};
+
+export type TwoFactorEnable401 = {
+  message: string;
+};
+
+export type TwoFactorEnable403 = {
+  message?: string;
+};
+
+export type TwoFactorEnable404 = {
+  message?: string;
+};
+
+export type TwoFactorDisableBody = {
+  /** User password */
+  password: string;
+};
+
+export type TwoFactorDisable200 = {
+  status?: boolean;
+};
+
+export type TwoFactorDisable400 = {
+  message: string;
+};
+
+export type TwoFactorDisable401 = {
+  message: string;
+};
+
+export type TwoFactorDisable403 = {
+  message?: string;
+};
+
+export type TwoFactorDisable404 = {
   message?: string;
 };
 

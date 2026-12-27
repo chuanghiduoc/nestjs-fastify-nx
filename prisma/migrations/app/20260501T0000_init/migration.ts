@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node
 import { readFileSync } from 'node:fs';
-import type { Contract as End } from '../../snapshots/ef7151baccb48d36334105c9d273385ec9f87f8ee41601b988846695b4d7bbe6/contract';
-import endContract from '../../snapshots/ef7151baccb48d36334105c9d273385ec9f87f8ee41601b988846695b4d7bbe6/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/e183c7971c27e06c93453de2f83ecc6ffe47b4bd35276aa8df7d4b608d923967/contract';
+import endContract from '../../snapshots/e183c7971c27e06c93453de2f83ecc6ffe47b4bd35276aa8df7d4b608d923967/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -502,6 +502,43 @@ export default class M extends Migration<never, End> {
       }),
       this.createTable({
         schema: 'public',
+        table: 'two_factors',
+        columns: [
+          col('backupCodes', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('createdAt', 'timestamptz(3)', {
+            notNull: true,
+            default: fn(sql`now()`),
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('failedVerificationCount', 'int4', {
+            notNull: true,
+            default: lit(0),
+            codecRef: { codecId: 'pg/int4@1' },
+          }),
+          col('id', 'uuid', {
+            notNull: true,
+            default: fn(sql`uuidv7()`),
+            codecRef: { codecId: 'pg/uuid@1' },
+          }),
+          col('lockedUntil', 'timestamptz(3)', {
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('secret', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('updatedAt', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('userId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
+          col('verified', 'bool', {
+            notNull: true,
+            default: lit(false),
+            codecRef: { codecId: 'pg/bool@1' },
+          }),
+        ],
+        constraints: [primaryKey(['id'])],
+      }),
+      this.createTable({
+        schema: 'public',
         table: 'users',
         columns: [
           col('createdAt', 'timestamptz(3)', {
@@ -540,6 +577,11 @@ export default class M extends Migration<never, End> {
             notNull: true,
             default: fn(sql`now()`),
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('twoFactorEnabled', 'bool', {
+            notNull: true,
+            default: lit(false),
+            codecRef: { codecId: 'pg/bool@1' },
           }),
           col('updatedAt', 'timestamptz(3)', {
             notNull: true,
@@ -666,6 +708,12 @@ export default class M extends Migration<never, End> {
         table: 'terms',
         constraint: 'terms_type_version_key',
         columns: ['type', 'version'],
+      }),
+      this.addUnique({
+        schema: 'public',
+        table: 'two_factors',
+        constraint: 'two_factors_userId_key',
+        columns: ['userId'],
       }),
       this.addUnique({
         schema: 'public',
@@ -1120,6 +1168,17 @@ export default class M extends Migration<never, End> {
           columns: ['userId'],
           references: { schema: 'public', table: 'users', columns: ['id'] },
           onDelete: 'setNull',
+          onUpdate: 'cascade',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'two_factors',
+        foreignKey: {
+          name: 'two_factors_userId_fkey',
+          columns: ['userId'],
+          references: { schema: 'public', table: 'users', columns: ['id'] },
+          onDelete: 'cascade',
           onUpdate: 'cascade',
         },
       }),

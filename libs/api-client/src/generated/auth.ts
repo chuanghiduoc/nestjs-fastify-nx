@@ -125,6 +125,18 @@ import type {
   SocialSignIn200,
   SocialSignInBody,
   Team,
+  TwoFactorDisable200,
+  TwoFactorDisableBody,
+  TwoFactorEnable200,
+  TwoFactorEnableBody,
+  TwoFactorGenerateBackupCodes200,
+  TwoFactorGenerateBackupCodesBody,
+  TwoFactorGetTotpUri200,
+  TwoFactorGetTotpUriBody,
+  TwoFactorVerifyBackupCode200,
+  TwoFactorVerifyBackupCodeBody,
+  TwoFactorVerifyTotp200,
+  TwoFactorVerifyTotpBody,
   UnlinkAccount200,
   UnlinkAccountBody,
   UpdateOrganizationMemberRole200,
@@ -448,6 +460,76 @@ export const getAuth = () => {
    */
   const error = () => {
     return customAxiosInstance<string>({ url: `/api/auth/error`, method: 'GET' });
+  };
+  /**
+   * Use this endpoint to get the TOTP URI
+   */
+  const twoFactorGetTotpUri = (twoFactorGetTotpUriBody: TwoFactorGetTotpUriBody) => {
+    return customAxiosInstance<TwoFactorGetTotpUri200>({
+      url: `/api/auth/two-factor/get-totp-uri`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: twoFactorGetTotpUriBody,
+    });
+  };
+  /**
+   * Verify two factor TOTP
+   */
+  const twoFactorVerifyTotp = (twoFactorVerifyTotpBody: TwoFactorVerifyTotpBody) => {
+    return customAxiosInstance<TwoFactorVerifyTotp200>({
+      url: `/api/auth/two-factor/verify-totp`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: twoFactorVerifyTotpBody,
+    });
+  };
+  /**
+   * Verify a backup code for two-factor authentication
+   */
+  const twoFactorVerifyBackupCode = (
+    twoFactorVerifyBackupCodeBody: TwoFactorVerifyBackupCodeBody,
+  ) => {
+    return customAxiosInstance<TwoFactorVerifyBackupCode200>({
+      url: `/api/auth/two-factor/verify-backup-code`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: twoFactorVerifyBackupCodeBody,
+    });
+  };
+  /**
+   * Generate new backup codes for two-factor authentication
+   */
+  const twoFactorGenerateBackupCodes = (
+    twoFactorGenerateBackupCodesBody: TwoFactorGenerateBackupCodesBody,
+  ) => {
+    return customAxiosInstance<TwoFactorGenerateBackupCodes200>({
+      url: `/api/auth/two-factor/generate-backup-codes`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: twoFactorGenerateBackupCodesBody,
+    });
+  };
+  /**
+   * Enable two factor authentication. Pass method 'totp' (default) to set up an authenticator app (returns TOTP URI and backup codes), or 'otp' to enable email/SMS-based codes immediately.
+   */
+  const twoFactorEnable = (twoFactorEnableBody: TwoFactorEnableBody) => {
+    return customAxiosInstance<TwoFactorEnable200>({
+      url: `/api/auth/two-factor/enable`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: twoFactorEnableBody,
+    });
+  };
+  /**
+   * Use this endpoint to disable two factor authentication.
+   */
+  const twoFactorDisable = (twoFactorDisableBody: TwoFactorDisableBody) => {
+    return customAxiosInstance<TwoFactorDisable200>({
+      url: `/api/auth/two-factor/disable`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: twoFactorDisableBody,
+    });
   };
   /**
    * Create an organization
@@ -835,6 +917,12 @@ export const getAuth = () => {
     accountInfo,
     ok,
     error,
+    twoFactorGetTotpUri,
+    twoFactorVerifyTotp,
+    twoFactorVerifyBackupCode,
+    twoFactorGenerateBackupCodes,
+    twoFactorEnable,
+    twoFactorDisable,
     organizationCreate,
     organizationUpdate,
     organizationDelete,
@@ -956,6 +1044,24 @@ export type AccountInfoResult = NonNullable<
 >;
 export type OkResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getAuth>['ok']>>>;
 export type ErrorResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getAuth>['error']>>>;
+export type TwoFactorGetTotpUriResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getAuth>['twoFactorGetTotpUri']>>
+>;
+export type TwoFactorVerifyTotpResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getAuth>['twoFactorVerifyTotp']>>
+>;
+export type TwoFactorVerifyBackupCodeResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getAuth>['twoFactorVerifyBackupCode']>>
+>;
+export type TwoFactorGenerateBackupCodesResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getAuth>['twoFactorGenerateBackupCodes']>>
+>;
+export type TwoFactorEnableResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getAuth>['twoFactorEnable']>>
+>;
+export type TwoFactorDisableResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getAuth>['twoFactorDisable']>>
+>;
 export type OrganizationCreateResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['organizationCreate']>>
 >;
