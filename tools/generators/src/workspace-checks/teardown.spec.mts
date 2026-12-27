@@ -66,7 +66,10 @@ describe.skipIf(process.platform === 'win32')('teardown.sh', () => {
     const run = teardown([]);
 
     expect(run.status).toBe(0);
-    expect(run.calls.at(-1)).toMatch(/ compose .* down --remove-orphans -v$/);
+    expect(run.calls.slice(-2)).toEqual([
+      expect.stringMatching(/ compose .* down --remove-orphans -v$/),
+      `docker volume rm -f ${PROJECT}_local_storage`,
+    ]);
   });
 
   it('keeps the volumes when a production volume is left and no production container is', () => {
