@@ -1,5 +1,5 @@
 import { SYSTEM_ROLE_PERMISSIONS, isSystemRole, type Permission } from '@nestjs-fastify-nx/shared';
-import type { AuthorizationCapabilities, Principal } from '@nestjs-fastify-nx/core';
+import type { Principal } from '@nestjs-fastify-nx/core';
 import type { PolicyContext } from './access-policy';
 import {
   BaseAuthorizationAdapter,
@@ -18,12 +18,6 @@ function membershipKey(organizationId: string, userId: string): string {
 export class InMemoryAuthorizationAdapter extends BaseAuthorizationAdapter {
   private readonly roles = new Map<string, string[]>();
   private readonly customRoles = new Map<string, readonly Permission[]>();
-
-  readonly capabilities: AuthorizationCapabilities = {
-    predicateFilter: true,
-    hierarchy: false,
-    consistency: 'strong',
-  };
 
   setMemberRoles(organizationId: string, userId: string, roles: readonly string[]): void {
     this.roles.set(membershipKey(organizationId, userId), [...roles]);

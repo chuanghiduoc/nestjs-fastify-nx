@@ -121,7 +121,6 @@ services:
       # Presigned upload/download URLs are signed against the host-reachable
       # address so a browser outside the compose network can resolve them.
       STORAGE_PUBLIC_ENDPOINT: http://localhost:${GARAGE_PORT:-9000}
-      MAIL_HOST: mailpit
     depends_on:
       postgres:
         condition: service_healthy
@@ -137,8 +136,6 @@ services:
         condition: service_healthy
       garage-init:
         condition: service_completed_successfully
-      mailpit:
-        condition: service_healthy
     healthcheck:
       test:
         [
@@ -223,7 +220,6 @@ services:
       REDIS_QUEUE_HOST: redis-queue
       REDIS_QUEUE_PORT: '6380'
       STORAGE_ENDPOINT: http://garage:3900
-      MAIL_HOST: mailpit
     depends_on:
       postgres:
         condition: service_healthy
@@ -237,8 +233,6 @@ services:
         condition: service_healthy
       garage-init:
         condition: service_completed_successfully
-      mailpit:
-        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test:

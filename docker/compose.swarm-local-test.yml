@@ -42,9 +42,6 @@ services:
       STORAGE_SECRET_KEY: 10ca17e510ca17e510ca17e510ca17e510ca17e510ca17e510ca17e510ca17e5
       STORAGE_ENDPOINT: http://garage:3900
       STORAGE_BUCKET: uploads
-      MAIL_HOST: mailpit
-      MAIL_PORT: '1025'
-      MAIL_DEFAULT_EMAIL: test@localtest.local
       BETTER_AUTH_URL: http://localhost:3000
       BETTER_AUTH_SECRET: localtest-better-auth-secret-min-32-chars
       FRONTEND_BASE_URL: http://localhost:3000
@@ -76,9 +73,6 @@ services:
       STORAGE_SECRET_KEY: 10ca17e510ca17e510ca17e510ca17e510ca17e510ca17e510ca17e510ca17e5
       STORAGE_ENDPOINT: http://garage:3900
       STORAGE_BUCKET: uploads
-      MAIL_HOST: mailpit
-      MAIL_PORT: '1025'
-      MAIL_DEFAULT_EMAIL: test@localtest.local
     depends_on:
       garage-init:
         condition: service_completed_successfully

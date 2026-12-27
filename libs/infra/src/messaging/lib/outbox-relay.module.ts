@@ -8,9 +8,7 @@ import { OutboxRetentionService } from './outbox-retention.service';
  * should drain the `outbox_events` table — typically the scheduler app.
  *
  * The relay depends on `EventBusService` from `MessagingModule` and on
- * `PrismaService` from the globally-available `DatabaseModule`. It does NOT
- * provide an `EVENT_PUBLISHER_PORT` adapter — that decision is made by
- * `MessagingModule` based on `EVENT_PUBLISHER_DRIVER`.
+ * `PrismaService` from the globally-available `DatabaseModule`.
  */
 @Module({
   imports: [MessagingModule],

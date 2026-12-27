@@ -588,10 +588,7 @@ The upload context does not use the outbox to start a file scan. The confirm com
 command add the verification job through a dispatcher.
 
 Either the state change and the outbox row commit together, or both roll back.
-`EVENT_PUBLISHER_DRIVER=outbox` is mandatory in production for the api and the scheduler: env
-validation refuses to boot without it. The `inprocess` driver publishes directly to in-process
-listeners. Use it only in local development and tests, because it loses events on a crash or a
-rollback.
+Without the scheduler, no listener receives an event.
 
 ```mermaid
 flowchart LR

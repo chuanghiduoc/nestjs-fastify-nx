@@ -67,7 +67,6 @@ async function connectedTo<R>(url: string, replicaUrl: string, run: () => Promis
   const environment = {
     DATABASE_URL: url,
     DATABASE_REPLICA_URL: replicaUrl,
-    EVENT_PUBLISHER_DRIVER: 'outbox',
   };
   const previous = Object.fromEntries(
     Object.keys(environment).map((name) => [name, process.env[name]]),

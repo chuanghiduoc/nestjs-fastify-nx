@@ -68,8 +68,6 @@ const schedulerEnvSchema = z
 
     STORAGE_ORPHAN_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(1),
 
-    EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('outbox'),
-
     ...sentryEnvShape(0.01),
   })
   .superRefine((data, ctx) => {
@@ -90,17 +88,6 @@ const schedulerEnvSchema = z
     refineStorageProd(data, ctx);
     refineRedisQueuePasswordProd(data, ctx);
     refineDatabaseUrlProd(data, ctx);
-
-    // The scheduler drains the outbox; in production it must run in outbox mode so relayed events are
-    // durable. In-process publishing would silently drop events on crash/rollback.
-    if (data.EVENT_PUBLISHER_DRIVER !== 'outbox') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['EVENT_PUBLISHER_DRIVER'],
-        message:
-          'EVENT_PUBLISHER_DRIVER must be "outbox" in production for durable, crash-safe event delivery',
-      });
-    }
   });
 
 export type SchedulerEnvConfig = z.infer<typeof schedulerEnvSchema>;

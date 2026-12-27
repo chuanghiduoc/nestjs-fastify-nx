@@ -25,18 +25,11 @@ rows. `OUTBOX_RELAY_LEADERSHIP` is the token `OutboxRelayModule` resolves to dec
 replica may drain the outbox — the scheduler binds its `SchedulerLeaderService` to it, which is why
 only one replica relays at a time.
 
-## Two drivers, one port
+## The publisher port
 
 Domain code publishes through the `EVENT_PUBLISHER_PORT` token (defined in
-`@nestjs-fastify-nx/core`). The implementation behind it is selected at
-bootstrap by `EVENT_PUBLISHER_DRIVER` (default `outbox`):
-
-| Driver      | Implementation    | Durability                     | Use when                    |
-| ----------- | ----------------- | ------------------------------ | --------------------------- |
-| `inprocess` | `EventBusService` | None (in-memory EventEmitter2) | Local development and tests |
-| `outbox`    | `OutboxPublisher` | Postgres `outbox_events` table | Production                  |
-
-Switching drivers changes where the event is delivered. For atomic aggregate + event commits, call
+`@nestjs-fastify-nx/core`). `OutboxPublisher` implements it and writes to the Postgres table
+`outbox_events`. For atomic aggregate + event commits, call
 the publisher from `PrismaService.transaction(...)`; its async transaction context automatically
 routes the outbox write through the same Prisma client. Database triggers remain appropriate for
 writers such as Better Auth that own their transaction outside the application service.

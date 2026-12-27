@@ -1,10 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  isDomainException,
-  type DomainEvent,
-  type EventPublisherPort,
-} from '@nestjs-fastify-nx/core';
+import { isDomainException, type DomainEvent } from '@nestjs-fastify-nx/core';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 
 function isRejected(outcome: PromiseSettledResult<unknown>): outcome is PromiseRejectedResult {
@@ -24,7 +20,7 @@ export class MissingListenerError extends Error {
 }
 
 @Injectable()
-export class EventBusService implements EventPublisherPort {
+export class EventBusService {
   constructor(
     private readonly emitter: EventEmitter2,
     private readonly prisma: PrismaService,
@@ -50,11 +46,5 @@ export class EventBusService implements EventPublisherPort {
 
   hasListener(eventType: string): boolean {
     return this.emitter.listeners(eventType).length > 0;
-  }
-
-  async publishAll(events: DomainEvent[]): Promise<void> {
-    for (const event of events) {
-      await this.publish(event);
-    }
   }
 }

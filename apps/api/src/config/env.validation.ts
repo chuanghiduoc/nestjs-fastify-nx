@@ -4,17 +4,13 @@ import {
   databaseEnvShape,
   envFlag,
   isPublishedExampleCredential,
-  mailEnvShape,
   nodeEnvShape,
   otelEnvShape,
-  outboxPurgeEnvShape,
   outboxRelayEnvShape,
   parseEnvOrThrow,
   redisQueueEnvShape,
   refineDatabasePoolBounds,
   refineDatabaseUrlProd,
-  refineMailProd,
-  refineOutboxRetryBounds,
   refineRedisQueuePasswordProd,
   refineStorageProd,
   refineLocalStorageSigningProd,
@@ -104,8 +100,6 @@ const envShape = z.object({
   THROTTLER_LIMIT: z.coerce.number().int().min(1).default(100),
   THROTTLER_TTL: z.coerce.number().int().min(1).default(60),
 
-  ...mailEnvShape(),
-
   ...nodeEnvShape(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   // Defaults to every interface because a container must bind that way to be reachable through a
@@ -143,12 +137,7 @@ const envShape = z.object({
   // Only a trusted gateway should be allowed to assign the support/log lookup id.
   TRUST_INBOUND_REQUEST_ID: envFlag('false'),
 
-  EVENT_PUBLISHER_DRIVER: z.enum(['inprocess', 'outbox']).default('outbox'),
-  ...outboxRelayEnvShape(),
-  ...outboxPurgeEnvShape(),
-
-  // Monthly partitions kept; min=1 prevents zero-retention misconfiguration from purging the active partition.
-  AUDIT_LOG_RETENTION_MONTHS: z.coerce.number().int().min(1).max(120).default(12),
+  OUTBOX_MAX_ATTEMPTS: outboxRelayEnvShape().OUTBOX_MAX_ATTEMPTS,
 
   // Two-tier auth rate limit (bypasses NestJS ThrottlerGuard via reply.hijack). See main.ts.
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(5),
@@ -182,10 +171,6 @@ const envShape = z.object({
   BULL_BOARD_ENABLED: envFlag('true'),
   BULL_BOARD_USER: z.string().default('admin'),
   BULL_BOARD_PASSWORD: z.string().default('admin'),
-
-  // Validated here for .env.example parity; the worker process is the runtime consumer.
-  WORKER_EMAIL_CONCURRENCY: z.coerce.number().int().min(1).max(500).default(5),
-  WORKER_UPLOAD_CONCURRENCY: z.coerce.number().int().min(1).max(500).default(5),
 
   // 0.01 (1%) default — 0.1 at 1k RPS burns 26M traces/day, exceeding most Business-plan quotas.
   ...sentryEnvShape(0.01),
@@ -228,14 +213,6 @@ const PRODUCTION_REQUIREMENTS: readonly ProductionRequirement[] = [
     isMet: (env) => Boolean(env.FRONTEND_BASE_URL),
   },
   {
-    // In-process publishing (EventEmitter2) loses domain events on crash/rollback. Production must use
-    // the transactional outbox so events survive process death — matches the documented architecture.
-    path: 'EVENT_PUBLISHER_DRIVER',
-    message:
-      'EVENT_PUBLISHER_DRIVER must be "outbox" in production for durable, crash-safe event delivery',
-    isMet: (env) => env.EVENT_PUBLISHER_DRIVER === 'outbox',
-  },
-  {
     path: 'CORS_ORIGINS',
     message: 'CORS_ORIGINS must list at least one allowed origin in production',
     isMet: (env) => env.CORS_ORIGINS.length > 0,
@@ -260,10 +237,6 @@ function refineIdempotencyLock(data: EnvValues, ctx: z.RefinementCtx): void {
 }
 
 const envSchema = envShape.superRefine((data, ctx) => {
-  // Mirrors the scheduler validator. The relay only runs there, but api and scheduler share one
-  // .env in production — so without this check the same file boots green here and is rejected
-  // there, which reads as an api/scheduler discrepancy rather than the config error it is.
-  refineOutboxRetryBounds(data, ctx);
   refineDatabasePoolBounds(data, ctx);
   refineIdempotencyLock(data, ctx);
 
@@ -273,7 +246,6 @@ const envSchema = envShape.superRefine((data, ctx) => {
   refineLocalStorageSigningProd(data, ctx);
   refineRedisQueuePasswordProd(data, ctx);
   refineDatabaseUrlProd(data, ctx);
-  refineMailProd(data, ctx);
   for (const { path, message, isMet } of PRODUCTION_REQUIREMENTS) {
     if (!isMet(data)) ctx.addIssue({ code: 'custom', path: [path], message });
   }

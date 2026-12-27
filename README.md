@@ -1,5 +1,5 @@
 <div align="center">
-  <img src=".github/assets/banner.webp" alt="nestjs-fastify-nx — Production-grade NestJS monorepo" width="100%" />
+  <img src="docs/assets/banner.webp" alt="nestjs-fastify-nx — Production-grade NestJS monorepo" width="100%" />
 </div>
 
 <h1 align="center">nestjs-fastify-nx</h1>
@@ -286,7 +286,7 @@ Production images are signed with **keyless OIDC via Sigstore Fulcio**, ship wit
 
 Container hardening: pinned base by SHA256 digest, non-root UID 1001, `STOPSIGNAL SIGTERM`, tini PID 1, healthchecks via Node `http` (no wget), npm CLI vendored stripped from the runtime layer. See [docs/security.md](docs/security.md) for the full inventory.
 
-Found a vulnerability? Please report it privately via [GitHub Security Advisories](https://github.com/chuanghiduoc/nestjs-fastify-nx/security/advisories/new) — see [SECURITY.md](.github/SECURITY.md).
+Found a vulnerability? Please report it privately via [GitHub Security Advisories](https://github.com/chuanghiduoc/nestjs-fastify-nx/security/advisories/new) — see [SECURITY.md](SECURITY.md).
 
 ## Observability
 
@@ -367,7 +367,7 @@ Contributions are very welcome — bug reports, feature requests, and pull reque
 4. CI must be green: lint, typecheck, unit tests, build, secret + dep scans.
 5. Open a PR — describe the _why_, link the issue, include a test plan.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and [SECURITY.md](.github/SECURITY.md) for vulnerability disclosure.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, and [SECURITY.md](SECURITY.md) for vulnerability disclosure.
 
 ## Acknowledgements
 

@@ -22,7 +22,7 @@ export class AuditLogListener {
   async handleUserEvent(event: DomainEvent): Promise<void> {
     const { ip, userAgent, ...metadata } = event.payload;
 
-    // Errors propagate to EventBusService.publish; outbox relay marks lastError, in-process aborts the handler.
+    // Errors propagate to EventBusService.publish; the outbox relay marks lastError.
     await this.commandBus.execute(
       new RecordAuditLogCommand({
         eventId: event.eventId,

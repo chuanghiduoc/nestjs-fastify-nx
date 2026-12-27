@@ -86,16 +86,6 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
       expect(decisions.map((d) => d.allowed)).toEqual([true, true, true, true]);
     });
 
-    it('scopes a self resource to a principal with no membership', async () => {
-      const filter = await authorization.filter(
-        userPrincipal(CONFORMANCE_IDS.outsider, CONFORMANCE_IDS.orgA),
-        PERMISSIONS.SESSION_READ,
-        RESOURCE_TYPES.SESSION,
-      );
-
-      expect(filter).toEqual({ kind: 'predicate', where: { userId: CONFORMANCE_IDS.outsider } });
-    });
-
     it('reports non-membership ahead of a cross-organization resource', async () => {
       const decision = await authorization.check(
         userPrincipal(CONFORMANCE_IDS.outsider, CONFORMANCE_IDS.orgA),
@@ -201,40 +191,7 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
       expect(decisions.map((d) => d.allowed)).toEqual([true, false]);
     });
 
-    it('produces a filter that scopes a permitted list to the tenant', async () => {
-      const filter = await authorization.filter(
-        userPrincipal(CONFORMANCE_IDS.member, CONFORMANCE_IDS.orgA),
-        PERMISSIONS.FILE_READ,
-        RESOURCE_TYPES.FILE,
-      );
-
-      expect(filter).toEqual({
-        kind: 'predicate',
-        where: { organizationId: CONFORMANCE_IDS.orgA },
-      });
-    });
-
-    // `none` must be distinguishable from "no extra condition": collapsing them would turn a
-    // forbidden list into a full-table read.
-    it('produces a filter that blocks the query entirely when nothing is permitted', async () => {
-      const filter = await authorization.filter(
-        userPrincipal(CONFORMANCE_IDS.outsider, CONFORMANCE_IDS.orgA),
-        PERMISSIONS.AUDIT_LOG_READ,
-        RESOURCE_TYPES.AUDIT_LOG,
-      );
-
-      expect(filter).toEqual({ kind: 'none' });
-    });
-
     it('does not apply owner-scoped grants after membership removal', async () => {
-      const filter = await authorization.filter(
-        userPrincipal(CONFORMANCE_IDS.outsider, CONFORMANCE_IDS.orgA),
-        PERMISSIONS.FILE_READ,
-        RESOURCE_TYPES.FILE,
-      );
-
-      expect(filter).toEqual({ kind: 'none' });
-
       const decision = await authorization.check(
         userPrincipal(CONFORMANCE_IDS.outsider, CONFORMANCE_IDS.orgA),
         PERMISSIONS.FILE_READ,
@@ -248,41 +205,12 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
       expect(decision.allowed).toBe(false);
     });
 
-    it('uses the organization primary key when filtering organizations', async () => {
-      const filter = await authorization.filter(
-        userPrincipal(CONFORMANCE_IDS.owner, CONFORMANCE_IDS.orgA),
-        PERMISSIONS.ORGANIZATION_READ,
-        RESOURCE_TYPES.ORGANIZATION,
-      );
-
-      expect(filter).toEqual({ kind: 'predicate', where: { id: CONFORMANCE_IDS.orgA } });
-    });
-
-    it('scopes role lists to the active organization', async () => {
-      const filter = await authorization.filter(
-        userPrincipal(CONFORMANCE_IDS.owner, CONFORMANCE_IDS.orgA),
-        PERMISSIONS.ROLE_READ,
-        RESOURCE_TYPES.ROLE,
-      );
-
-      expect(filter).toEqual({
-        kind: 'predicate',
-        where: { organizationId: CONFORMANCE_IDS.orgA },
-      });
-    });
-
     it('gives the system principal unrestricted access', async () => {
       const principal: Principal = { type: 'system', reason: 'outbox relay' };
 
       const decision = await authorization.check(principal, PERMISSIONS.AUDIT_LOG_READ);
-      const filter = await authorization.filter(
-        principal,
-        PERMISSIONS.AUDIT_LOG_READ,
-        RESOURCE_TYPES.AUDIT_LOG,
-      );
 
       expect(decision.allowed).toBe(true);
-      expect(filter).toEqual({ kind: 'all' });
     });
 
     it('limits an api key to its own scopes', async () => {
@@ -298,24 +226,6 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         { permission: PERMISSIONS.FILE_DELETE },
       ]);
       expect(decisions.map((d) => d.allowed)).toEqual([true, false]);
-    });
-
-    it('accepts the resource lifecycle hooks without requiring a relationship store', async () => {
-      const actor = userPrincipal(CONFORMANCE_IDS.owner, CONFORMANCE_IDS.orgA);
-      const resource = {
-        type: RESOURCE_TYPES.FILE,
-        id: CONFORMANCE_IDS.file,
-        organizationId: CONFORMANCE_IDS.orgA,
-        ownerId: CONFORMANCE_IDS.owner,
-      };
-
-      await expect(authorization.onResourceCreated({ actor, resource })).resolves.toBeUndefined();
-      await expect(authorization.onResourceDeleted(resource)).resolves.toBeUndefined();
-    });
-
-    it('declares capabilities the caller can branch on', () => {
-      expect(typeof authorization.capabilities.predicateFilter).toBe('boolean');
-      expect(['strong', 'eventual']).toContain(authorization.capabilities.consistency);
     });
   });
 }

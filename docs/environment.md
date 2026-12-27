@@ -311,6 +311,8 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 
 ## Mail (SMTP)
 
+Only the worker sends mail, so only the worker reads these variables.
+
 | Variable             | Default               | Required                   | Description                                          |
 | -------------------- | --------------------- | -------------------------- | ---------------------------------------------------- |
 | `MAIL_HOST`          | `localhost`           | Yes (real host in prod)    | SMTP host; must point at a real server in production |
@@ -342,7 +344,6 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 
 | Variable                       | Default  | Required | Description                                                                                                                                                                                  |
 | ------------------------------ | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EVENT_PUBLISHER_DRIVER`       | `outbox` | No       | `outbox` (Postgres outbox + scheduler relay) or `inprocess` (EventEmitter2). With `outbox`, the scheduler must run or no listener receives an event                                          |
 | `OUTBOX_TX_TIMEOUT_MS`         | `30000`  | No       | Outbox interactive tx timeout (30 sec). Keep it below the 40 s limit that `provision-runtime-roles.sh` sets                                                                                  |
 | `OUTBOX_POLL_INTERVAL_MS`      | `1000`   | No       | Relay polling cadence                                                                                                                                                                        |
 | `OUTBOX_BATCH_SIZE`            | `50`     | No       | Max events claimed per batch. A full batch makes the relay claim the next batch in the same poll                                                                                             |

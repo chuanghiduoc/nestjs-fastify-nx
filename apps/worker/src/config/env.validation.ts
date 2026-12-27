@@ -4,7 +4,6 @@ import {
   mailEnvShape,
   nodeEnvShape,
   otelEnvShape,
-  outboxPurgeEnvShape,
   parseEnvOrThrow,
   redisQueueEnvShape,
   refineDatabasePoolBounds,
@@ -70,10 +69,6 @@ const workerEnvSchema = z
     // completeness and so misconfiguration surfaces at boot rather than at first span)
     ...otelEnvShape('nestjs-fastify-worker'),
 
-    // Outbox event retention (validated here for .env.example parity; only the
-    // scheduler's purge cron is the runtime consumer).
-    ...outboxPurgeEnvShape(),
-
     // Sentry. Default 0.1 here vs 0.01 in the api validator on purpose: a transaction is one BullMQ
     // job, and job throughput is orders of magnitude below API request rate — 1% would leave the
     // worker with too few traces to diagnose anything.
@@ -87,7 +82,7 @@ const workerEnvSchema = z
     refineStorageProd(data, ctx);
     refineDatabaseUrlProd(data, ctx);
     // The worker is the process that actually sends mail, so it must fail loudly at boot on a default
-    // SMTP host rather than let every email job fail at runtime (mirrors the api validator).
+    // SMTP host rather than let every email job fail at runtime.
     refineMailProd(data, ctx);
   });
 

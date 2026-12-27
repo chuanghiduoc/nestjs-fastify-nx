@@ -218,8 +218,6 @@ services:
       REDIS_CACHE_HOST: redis-cache
       REDIS_QUEUE_HOST: redis-queue
       REDIS_QUEUE_PORT: '6380'
-      # Durable, crash-safe domain events (required in production — enforced by env validation).
-      EVENT_PUBLISHER_DRIVER: outbox
       UPLOAD_SPOOL_DIR: /var/lib/app/upload-spool
     volumes:
       - upload_spool:/var/lib/app/upload-spool
@@ -348,8 +346,6 @@ services:
       REDIS_CACHE_HOST: redis-cache
       REDIS_QUEUE_HOST: redis-queue
       REDIS_QUEUE_PORT: '6380'
-      # Durable, crash-safe domain events (required in production — enforced by env validation).
-      EVENT_PUBLISHER_DRIVER: outbox
     # Every cron and the outbox relay are guarded by a Redis ownership lease.
     # Multiple replicas provide failover; only the elected instance executes.
     # 30s grace period: VACUUM and partition DDL jobs can run up to ~20s;

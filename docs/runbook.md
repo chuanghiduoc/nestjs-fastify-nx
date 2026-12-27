@@ -142,8 +142,7 @@ redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
 
 ```bash
 # Check audit-log listener logs for subscription errors.
-# With EVENT_PUBLISHER_DRIVER=outbox the listener runs in the SCHEDULER — that is where the relay
-# republishes events. Check api only when running the inprocess driver.
+# The listener runs in the SCHEDULER, because the relay publishes the events there.
 docker compose logs scheduler --tail=500 | grep -i "audit"
 
 # Check if outbox relay is delivering the events
