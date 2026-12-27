@@ -115,7 +115,7 @@ Domain files, handlers, listeners and controllers do not know Prisma. Keep them,
 
 Rules from the trial, for each ORM on `pg`:
 
-- Build it on the `Pool` of `database-client.ts`. The timeouts, the roles and the shutdown then stay the same.
+- Build it on the `Pool` of `database-client.ts`. The connection, statement and query timeouts, the roles and the shutdown then stay the same. The pool does not limit a transaction: after `BEGIN`, set `transaction_timeout` to `DATABASE_TX_TIMEOUT_MS`.
 - Give the Better Auth adapter a client that finds the open transaction on each call, as `scopedClient` does. With the root client, the writes of an organization mutation do not roll back.
 - Read the SQLSTATE and the constraint from the `DatabaseError` of `pg` in `database-errors.ts`.
 - Move the fake of `outbox-relay.service.spec.ts` from the Prisma client to the `pg` connection.
