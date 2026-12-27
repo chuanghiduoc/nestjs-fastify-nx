@@ -1,25 +1,25 @@
-# Runbook — nestjs-fastify-nx
+# Runbook
 
-Operational runbook for on-call engineers. Each section follows the pattern:
-**Symptom → Diagnostic → Action → Escalation**.
+For on-call engineers. In each section: symptom, diagnostic, action, escalation.
 
----
+- `docker compose` means `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml`.
+- Run the SQL as the schema owner. The app roles cannot update `outbox_events`, and row-level security
+  hides `audit_logs` from them:
+  `docker compose exec postgres psql -U <POSTGRES_ADMIN_USER> -d nestjs_db`.
+- Column names are camelCase. Without double quotes, PostgreSQL answers `column "eventtype" does not exist`.
+- Both Redis instances need a password: set `REDISCLI_AUTH` for `redis-cli`.
 
 ## 1. Outbox stuck
 
-**Symptom:** Domain events stop flowing. Downstream listeners (audit-log, notifications) are silent. `outbox_events` rows accumulate with `"processedAt" IS NULL`.
+**Symptom:** Listeners (audit log, notifications) are silent. `outbox_events` rows with
+`"processedAt" IS NULL` accumulate.
 
-Two alerts lead here. `OutboxLagHigh` (critical) means the oldest event still inside its retry
-budget is more than 60 s old: the relay is behind or down, so start with the scheduler logs.
-`OutboxEventsParked` (warning) means `outbox_parked_events` is above zero: the relay gave up on
-those rows and will not retry them, so start with the first query and read `lastError`. Parked rows
-do not count towards `outbox_lag_seconds`.
+| Alert                          | Meaning                                                                                                | Start with                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| `OutboxLagHigh` (critical)     | The oldest event inside its retry budget is older than 60 s. The relay is behind or down               | The scheduler logs                  |
+| `OutboxEventsParked` (warning) | `outbox_parked_events` is above zero. The relay gave up on these rows. `outbox_lag_seconds` omits them | The first query. Read `"lastError"` |
 
 **Diagnostic:**
-
-Prisma maps the table to snake_case but leaves column names camelCase, so every column here must
-stay double-quoted — unquoted, Postgres folds it to lowercase and answers
-`column "event_type" does not exist`.
 
 ```sql
 -- Find events that have exhausted retry attempts (10 is the default OUTBOX_MAX_ATTEMPTS)
@@ -40,130 +40,101 @@ GROUP BY 1;
 ```
 
 ```bash
-# Check scheduler logs for relay errors
 docker compose logs scheduler --tail=200 | grep -i "outbox\|error\|failed"
 ```
 
+A row with `"nextAttemptAt"` in the future is in backoff, not stuck. Do not reset it.
+
 **Action:**
 
-1. Fix the root cause (broken listener, downstream service down, schema mismatch).
-2. Reset `attempts` to allow a replay — do this only after the root cause is fixed:
+1. Correct the root cause first: a broken listener, a downstream service or a schema mismatch.
+2. Reset the parked rows. Clear `"nextAttemptAt"` too: the relay does not claim a row before that time.
 
-```sql
--- Reset specific event types for replay
-UPDATE outbox_events
-SET attempts = 0, "lastError" = NULL, "nextAttemptAt" = NULL
-WHERE "processedAt" IS NULL
-  AND "eventType" = 'users.registered'
-  AND attempts >= 10;
-```
+   ```sql
+   UPDATE outbox_events
+   SET attempts = 0, "lastError" = NULL, "nextAttemptAt" = NULL
+   WHERE "processedAt" IS NULL
+     AND "eventType" = 'users.registered'
+     AND attempts >= 10;
+   ```
 
-Clearing `nextAttemptAt` matters: the relay only claims rows whose backoff window has elapsed, so
-resetting `attempts` alone still leaves the row invisible until the last-stamped deadline passes.
+3. Check that `"processedAt"` fills in the next minute. The relay polls each `OUTBOX_POLL_INTERVAL_MS`
+   (1 s).
 
-Rows whose `lastError` starts with `Unsupported outbox schemaVersion` need no manual reset. The
-relay that holds the lease revives the ones it can read when it takes over and once a minute while
-it leads. A row that stays parked is newer than the relay that is leading: finish the scheduler
-rollout instead of resetting it.
+**Rows that need no reset.** The relay revives these rows when it takes the lease and once a minute. If a
+row stays parked, deploy the correct scheduler version:
 
-The same is true for rows whose `lastError` starts with `No listener registered for domain event`.
-The relay revives them when it has a listener for the event type. If a row stays parked, deploy the
-scheduler version that has the listener.
+| `"lastError"` starts with                 | The leader needs                |
+| ----------------------------------------- | ------------------------------- |
+| `Unsupported outbox schemaVersion`        | A version that can read the row |
+| `No listener registered for domain event` | A version that has the listener |
 
-3. The scheduler's outbox relay picks up rows with `attempts < OUTBOX_MAX_ATTEMPTS` whose
-   `nextAttemptAt` is null or already past, on the next poll cycle (`OUTBOX_POLL_INTERVAL_MS`,
-   default 1 s). A row that is merely backing off is **not** stuck — check
-   `SELECT "nextAttemptAt" FROM outbox_events WHERE id = …` before resetting anything.
-4. Monitor `"processedAt"` population over the next minute.
-
-**Escalation:** If events are still stuck after the reset, read the scheduler logs for `Outbox dispatch` errors. `OUTBOX_DISPATCH_TIMEOUT_MS` (default 30 s) bounds each listener dispatch. `OUTBOX_TX_TIMEOUT_MS` (default 30 s) bounds only the claim transaction. If the claim times out , reduce `OUTBOX_BATCH_SIZE` or increase `OUTBOX_TX_TIMEOUT_MS`, then redeploy.
-
----
+**Escalation:** Read the scheduler logs for `Outbox dispatch` errors.
+See [Domain events hang or time out](./troubleshooting.md#domain-events-hang-or-time-out).
 
 ## 2. DLQ full (BullMQ)
 
-**Symptom:** `QueueNotConsumed` fires (the oldest waiting job is older than 5 minutes), `DeadLetterQueueNotEmpty` fires (`bullmq_dlq_depth` above zero for 5 minutes), or the worker stops processing jobs. Bull Board (`/api/admin/queues`) shows a large failed job count. New jobs queue but never complete.
+**Symptom:** Bull Board (`/api/admin/queues`) shows many failed jobs, or one of these alerts fires:
 
-**Diagnostic:**
+| Alert                     | Condition                                          |
+| ------------------------- | -------------------------------------------------- |
+| `QueueNotConsumed`        | The oldest waiting job is older than 5 minutes     |
+| `QueueBacklogHigh`        | More than 1000 jobs wait for 10 minutes            |
+| `QueueFailuresRising`     | More than 0.1 failed jobs per second for 5 minutes |
+| `DeadLetterQueueNotEmpty` | `bullmq_dlq_depth` is above zero for 5 minutes     |
+
+**Diagnostic:** The keys start with `REDIS_QUEUE_PREFIX` (default `bull`).
 
 ```bash
-# List failed jobs via Bull Board UI
-open http://localhost:3000/api/admin/queues
-
-# Or inspect via Redis CLI (failed jobs are a sorted set; dead letters wait in a list).
-# Keys start with REDIS_QUEUE_PREFIX; replace `bull` below if you changed it.
+export REDISCLI_AUTH=$REDIS_QUEUE_PASSWORD
 redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
 > ZCARD bull:email-notification:failed
 > ZRANGE bull:email-notification:failed 0 9
 > LLEN bull:email-notification.dlq:wait
-```
 
-```bash
-# Worker logs for the failure reason
 docker compose logs worker --tail=200 | grep -E "failed|error|exception"
 ```
 
 **Action:**
 
-1. Identify the failure pattern (all same job type? started after a deploy?).
-2. Fix the root cause in the worker handler.
-3. Redeploy the worker: `docker compose up -d --no-deps worker`.
-4. Replay failed jobs from Bull Board → select failed jobs → "Retry all" button.
-   Or via Redis CLI — move jobs back to waiting:
+1. Find the pattern: one job type, or the start of a deploy.
+2. Correct the worker and redeploy it: `docker compose up -d --no-deps worker`.
+3. Replay the failed jobs: Bull Board → select the failed jobs → "Retry all".
+4. Purge the jobs that you cannot recover: Bull Board → "Clean" → "failed".
+5. Then clear the triaged dead letters in `<queue>.dlq`: remove single jobs, or use "Empty", which removes
+   every waiting job. Do step 4 first: every five minutes the scheduler adds a dead letter again while its
+   job is still in `failed`.
 
-```bash
-# Retry all failed jobs in a queue (Bull Board preferred; CLI for automation).
-# Replace `bull` with REDIS_QUEUE_PREFIX if you changed it.
-redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT
-> ZRANGE bull:email-notification:failed 0 -1
-# Pipe each job ID through `bull:email-notification:retry <id>` using bullmq CLI if installed
-```
+A dead letter never expires. The scheduler removes it only when a later run of the same job succeeds.
 
-5. Purge genuinely unrecoverable jobs (data from a bad deploy) after confirming replay is safe:
-   Bull Board → "Clean" → select "failed" state → confirm.
-6. Do step 5 for a job before you clear its dead letter. The scheduler compares the two queues every five minutes, and it adds the dead letter again while the original job is in the `failed` state.
-   Clear the dead letters you have triaged: Bull Board lists `<queue>.dlq` next to each queue; remove single jobs there, or use the queue's "Empty" action, which removes every waiting job. `DeadLetterQueueNotEmpty` resolves once `bullmq_dlq_depth` is back to zero. A dead letter never expires on its own, and the scheduler only drops one whose original job later completed, so an entry whose original you purged in step 5 or that BullMQ already removed stays until you clean it here.
+- **Emails with a secret link** (verification, reset, deletion, invitation): the dead letter does not hold
+  the body. The failed job keeps it for 48 hours. After that, the user must request a new email.
+- **`Email delivered but sent-marker persistence failed`** in the worker log: the worker could not write
+  `<REDIS_QUEUE_PREFIX>:email:sent:<jobId>` in ten minutes. A replay of that job can send a duplicate.
 
-**Entries that clear themselves:** the scheduler removes a DLQ entry when a later run of the same job succeeds.
-
-**Emails with a secret link:** the DLQ entry of a verification, reset, deletion or invitation email does not hold the body. The failed job keeps it for 48 hours, the longest lifetime of a link. After that, the user must request a new email.
-
-**Redis outage right after delivery:** the worker keeps retrying the `<REDIS_QUEUE_PREFIX>:email:sent:<jobId>` marker for up to ten minutes, so a job replayed after its lock expired does not send the email again. `Email delivered but sent-marker persistence failed` in the log means the window ran out and a replay of that job can send a duplicate.
-
-**Escalation:** If the queue fills faster than the worker can drain (sustained spike), scale the worker replicas via your orchestrator or raise the per-queue concurrency: `WORKER_EMAIL_CONCURRENCY` for the email queue, `WORKER_UPLOAD_CONCURRENCY` for upload verification. There is no `BULLMQ_CONCURRENCY` variable. Alert the team if a runaway job producer is suspected.
-
----
+**Escalation:** If the queue fills faster than it drains, add worker replicas or increase
+`WORKER_EMAIL_CONCURRENCY` or `WORKER_UPLOAD_CONCURRENCY`. Look for a producer that adds jobs without limit.
 
 ## 3. Audit log missing events
 
-**Symptom:** Compliance query returns fewer audit records than expected. Users report actions not appearing in the audit trail.
+**Symptom:** Actions do not appear in the audit trail.
 
-**Diagnostic:**
+**Diagnostic:** The listener runs in the **scheduler**, where the relay publishes the events.
 
 ```bash
-# Check audit-log listener logs for subscription errors.
-# The listener runs in the SCHEDULER, because the relay publishes the events there.
-docker compose logs scheduler --tail=500 | grep -i "audit"
-
-# Check if outbox relay is delivering the events
-docker compose logs scheduler --tail=200 | grep "outbox"
+docker compose logs scheduler --tail=500 | grep -i "audit\|outbox"
 ```
 
 ```sql
--- Check if outbox has the event but audit_logs does not.
--- AuditLogListener writes the event's aggregateId to "userId" and its eventType to action, so those
--- are what the two tables join on — audit_logs has no entity/aggregate column of its own.
--- This is correct for users.* only. For organizations.* the column is NULL, because the triggers do
--- not know the actor; metadata->>'memberUserId' holds the affected member. Rows written before this
--- rule hold the affected member in both places.
+-- Events without an audit row. Correct for users.* only: an organizations.* row has "userId" NULL and
+-- keeps the affected member in metadata->>'memberUserId'.
 SELECT o."eventType", o."aggregateId", o."processedAt", o."lastError"
 FROM outbox_events o
 WHERE o."eventType" LIKE 'users.%'
   AND o."createdAt" > NOW() - INTERVAL '1 hour'
   AND NOT EXISTS (
     SELECT 1 FROM audit_logs a
-    -- audit_logs."userId" is uuid, outbox_events."aggregateId" is text; cast the uuid side, since
-    -- casting the text side throws outright on any aggregate id that is not a uuid.
+    -- Cast the uuid side: a cast of "aggregateId" throws on an id that is not a uuid.
     WHERE a."userId"::text = o."aggregateId"
       AND a.action = o."eventType"
       AND a."createdAt" > o."createdAt" - INTERVAL '5 seconds'
@@ -174,17 +145,20 @@ LIMIT 20;
 
 **Action:**
 
-1. If outbox rows show `"processedAt" IS NOT NULL` but audit rows are absent: the audit listener did not run. It cannot fail silently, because it subscribes with `suppressErrors: false`, and an error keeps the row unprocessed. Check that `AuditLogListenersModule` is in `apps/scheduler/src/app/app.module.ts`, redeploy the scheduler, then replay the event with step 3.
-2. If outbox rows show `"processedAt" IS NULL` and a `"lastError"`: a listener failed. Correct the cause that `"lastError"` names, then replay the event with step 3. If `"lastError"` is empty, the relay is stuck — follow the **Outbox stuck** runbook section above.
-3. To replay a specific event, reset its `attempts` and `"processedAt"`:
+1. `"processedAt"` is set, but the audit row is absent: the listener did not run. Check that
+   `AuditLogListenersModule` is in `apps/scheduler/src/app/app.module.ts`, redeploy, then replay.
+2. `"processedAt"` is null with a `"lastError"`: a listener failed. Correct the cause, then replay. If
+   `"lastError"` is empty, the relay is stuck: go to section 1.
+3. Replay one event:
 
-```sql
-UPDATE outbox_events
-SET attempts = 0, "processedAt" = NULL, "lastError" = NULL
-WHERE id = '<event-uuid>';
-```
+   ```sql
+   UPDATE outbox_events
+   SET attempts = 0, "processedAt" = NULL, "lastError" = NULL, "nextAttemptAt" = NULL
+   WHERE id = '<event-uuid>';
+   ```
 
-**Escalation:** If missing audit records span a time window matching a deployment, check whether a migration altered the `audit_logs` partition for that month. Verify partition existence:
+**Escalation:** If the gap matches a deployment or a restore, check that the partition of the month exists.
+If it is missing, restart the scheduler: the leader creates it at startup.
 
 ```sql
 SELECT inhrelid::regclass FROM pg_inherits
@@ -192,73 +166,43 @@ WHERE inhparent = 'audit_logs'::regclass
 ORDER BY 1;
 ```
 
-If the partition of the current month is missing, for example after a restore, restart the scheduler. The leader creates the missing partitions at startup.
-
----
-
 ## 4. Redis down
 
-**Symptom:** API returns 503 on health check (`/api/v1/health/ready`). BullMQ job processing halted. Rate-limited sign-in routes answer 503.
+**Symptom:** `/api/v1/health/ready` returns 503. Jobs stop. Rate-limited sign-in routes answer 503.
 
 **Diagnostic:**
 
 ```bash
-# Check Redis container status
 docker compose ps redis-cache redis-queue
-
-# Ping Redis directly
-redis-cli -h $REDIS_CACHE_HOST -p $REDIS_CACHE_PORT ping
-redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT ping
-
-# Check Redis logs
-docker compose logs redis-cache --tail=100
-docker compose logs redis-queue --tail=100
+REDISCLI_AUTH=$REDIS_CACHE_PASSWORD redis-cli -h $REDIS_CACHE_HOST -p $REDIS_CACHE_PORT ping
+REDISCLI_AUTH=$REDIS_QUEUE_PASSWORD redis-cli -h $REDIS_QUEUE_HOST -p $REDIS_QUEUE_PORT ping
+docker compose logs redis-cache redis-queue --tail=100
 ```
 
-**Fallback behavior while Redis is down:**
+**While Redis is down:**
 
-- **Session auth**: unaffected. Better Auth is not configured with `secondaryStorage`, so sessions
-  always resolve against Postgres — there is no Redis path to lose.
-- **BullMQ**: A new job is refused immediately. Nothing waits in memory.
-  The queue client retries reconnecting indefinitely with a 3 s cap, so it recovers on its own once
-  Redis is back — no restart needed.
-- **Cache (redis-cache)**: Cache misses — all reads go to DB. Expect elevated DB CPU.
-- **Socket.io pub/sub**: Open sockets stay connected. Only the delivery between api replicas stops until Redis is back.
+- **Sessions** work. They are in PostgreSQL.
+- **BullMQ** refuses a new job immediately. The client reconnects without a restart.
+- **Socket.io** keeps open sockets. Delivery between api replicas stops.
 
 **Action:**
 
-1. Restart the affected Redis container:
+1. `docker compose restart redis-cache` or `docker compose restart redis-queue`. Before you recreate
+   `redis-queue`, check that its volume `redis_queue_data` is intact: it holds the jobs. `redis-cache` has
+   no volume.
+2. If the container does not start, check the host: `df -h`, `free -m`, `docker stats`.
+3. Check the result: `curl -s http://localhost:3000/api/v1/health/ready | jq .`
 
-```bash
-docker compose restart redis-cache
-# or
-docker compose restart redis-queue
-```
-
-2. If the container won't start (OOM, disk full), check host resources:
-
-```bash
-df -h        # disk usage
-free -m      # memory
-docker stats # per-container resource use
-```
-
-3. If data persistence is needed (RDB/AOF): verify the volume is intact before restart.
-4. After restart, confirm health endpoint returns 200:
-
-```bash
-curl -s http://localhost:3000/api/v1/health/ready | jq .
-```
-
-**Escalation:** If Redis stops again because of memory (OOM killer), increase the memory limit of that container. Do not set an eviction policy on `redis-queue`: BullMQ needs `noeviction`, and an evicted key is a lost job. You can set `maxmemory-policy allkeys-lru` on `redis-cache` only. An evicted key there resets a rate limit or removes an idempotency record. Engage infrastructure team if running on managed Redis (ElastiCache, Upstash, Redis Cloud).
-
----
+**Escalation:** If the OOM killer stops Redis again, increase the memory limit of the container. Never set
+an eviction policy on `redis-queue`: BullMQ needs `noeviction`, and an evicted key is a lost job.
+`redis-cache` already uses `allkeys-lru`: an evicted key resets a rate limit or removes an idempotency record.
 
 ## 5. Migration fail
 
-**Symptom:** Deployment pipeline fails at the migration step. The `migration` container exits non-zero. API/worker containers hang in "Created" state because `service_completed_successfully` is not satisfied.
+**Symptom:** The `migration` container exits non-zero. The api and worker containers stay in "Created".
 
-**Restore service first.** `docker compose up -d` already removed the containers of the previous release. Set `APP_IMAGE` to the digest of that release. Then start the apps without the migration:
+**Restore service first.** `up -d` already removed the containers of the previous release. Set `APP_IMAGE`
+to the digest of that release, then start the apps without the migration:
 
 ```bash
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d --no-deps api worker scheduler
@@ -269,60 +213,54 @@ Do not use a plain `up -d` with the older images: it runs the older migration im
 **Diagnostic:**
 
 ```bash
-# See the exact migration error: the operation that failed, the reason and the way forward
 docker compose logs migration
-
-# See the migrations that ran
-docker compose exec postgres psql -U postgres -d nestjs_db \
+docker compose exec postgres psql -U <POSTGRES_ADMIN_USER> -d nestjs_db \
   -c "SELECT migration_name, created_at FROM prisma.ledger ORDER BY id DESC LIMIT 5;"
 ```
 
 **Action:**
 
-1. A failed run changes nothing: Prisma runs all pending migrations in one transaction. You do not
-   need to reverse a statement or to mark a migration as resolved.
-2. Correct the cause. If the migration itself is wrong, correct it: a migration that failed did not
-   apply, so you can edit it. In production, never edit a migration that applied successfully: write a
-   new migration instead.
-3. Run the migration again:
-
-```bash
-docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
-```
+1. A failed run changes nothing: all pending migrations run in one transaction. There is nothing to reverse
+   or to mark as resolved.
+2. Correct the cause. You can edit a migration that failed. Never edit one that applied in production: write
+   a new migration.
+3. Run it again: `docker compose run --rm migration`.
 
 **Prevention:**
 
-- Always use additive-only migrations in production (add columns nullable first, backfill, then add NOT NULL constraint in a second migration).
-- Test migrations against a production-sized DB snapshot in staging before merging.
-- Take a backup immediately before any migration run: `./scripts/pg-backup.sh backup` (see **Backups** below).
+- Make additive changes only: add a nullable column, backfill, then add `NOT NULL` in a second migration.
+- Test the migration on a production-sized snapshot.
+- Take a [backup](#12-backups) immediately before each run.
 
-**Escalation:** If the schema is in an unknown state and the DB cannot be brought back online, restore the backup taken before the migration run with `./scripts/pg-backup.sh restore <dump-file>`. This assumes such a backup exists — the repo ships the script but does NOT schedule it; if your deployment has no pre-migration backup, there is nothing to restore from, so wire the backup into your rollout before relying on this step. Engage the DBA team and document the incident timeline.
+**Escalation:** If the schema is in an unknown state, restore the backup from before the run:
+`./scripts/pg-backup.sh restore <dump-file>`.
 
 ### 5a. The database has a different contract
 
-**Symptom:** The migration stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, an app stops with `CONTRACT.SIGNATURE_MISMATCH`, or an object of the current `init.sql` is absent from the database.
+**Symptom:** The migration stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, an app stops with
+`CONTRACT.SIGNATURE_MISMATCH`, or an object of the current `init.sql` is absent.
 
-**Root cause:** Someone edited a migration after a database applied it, or the project took an update from the boilerplate. The boilerplate changes `20260501T0000_init` in place ([Database Migrations](./deployment.md#database-migrations)).
+**Cause:** Someone edited a migration that a database had applied, or the project took a boilerplate update.
+The boilerplate changes `20260501T0000_init` in place
+([Database Migrations](./deployment.md#database-migrations)).
 
-**Do not run `prisma db update`**, although the error message suggests it. It deletes the partitions of `audit_logs`.
+**Do not run `prisma db update`**, although the error message suggests it. It deletes the partitions of
+`audit_logs`.
 
-**Diagnostic:**
-
-```bash
-# Compare the tables, columns, indexes, checks and policies with the contract
-pnpm prisma db verify --db "$DATABASE_DIRECT_URL"
-```
-
-**The three `extra: …/system_access` lines are normal.** `db-grants` creates this policy for the scheduler role on `feature_flags`, `notifications` and `stored_files`, and the contract does not declare it. Look only at the other lines.
+**Diagnostic:** `pnpm prisma db verify --db "$DATABASE_DIRECT_URL"` compares tables, columns, indexes, checks
+and policies. Ignore the three `extra: …/system_access` lines (`feature_flags`, `notifications`,
+`stored_files`): `db-grants` creates this policy, and the contract does not declare it.
 
 **Action:**
 
-1. Restore the edited migration to the content of the release that the database applied.
-2. Write the intended change as a new migration: `pnpm db:plan --name <slug>`.
-3. Build and publish a migration image that contains both migrations, and set `MIGRATION_IMAGE` to its digest.
-4. Run the migration again: `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration`.
+1. Restore the edited migration to the content that the database applied.
+2. Write the change as a new migration: `pnpm db:plan --name <slug>`.
+3. Publish a migration image with both migrations, and set `MIGRATION_IMAGE` to its digest.
+4. Run `docker compose run --rm migration`.
 
-**Functions and triggers.** `prisma db verify` does not see the objects of `init.sql`. A release can change the body of a function without changing its name, so compare them by definition. Run this query on the live database, and on a scratch database of the same PostgreSQL major version that applied the current migrations, then `diff` the two outputs. The first line makes both sessions print names the same way:
+**Functions and triggers.** `prisma db verify` does not see the objects of `init.sql`. Run this query on the
+live database and on a scratch database of the same PostgreSQL major version with the current migrations.
+Then `diff` the outputs:
 
 ```sql
 SET search_path TO public, pg_catalog;
@@ -362,7 +300,9 @@ SELECT 'check', c.relname || '.' || con.conname, md5(pg_get_constraintdef(con.oi
 ORDER BY 1, 2;
 ```
 
-The query leaves the monthly `audit_logs` partitions out, because the two databases hold different months. On the live database this query must return no rows; run `ALTER TABLE public."<name>" ENABLE ROW LEVEL SECURITY` for each partition it lists:
+The query omits the `audit_logs` partitions, because the months differ. On the live database, this query must
+return no rows. For each partition that it lists, run
+`ALTER TABLE public."<name>" ENABLE ROW LEVEL SECURITY`:
 
 ```sql
 SELECT c.relname
@@ -370,77 +310,79 @@ SELECT c.relname
  WHERE i.inhparent = 'public.audit_logs'::regclass AND NOT c.relrowsecurity;
 ```
 
-Read the diff row by row:
+**A row is missing in the live output, or its fingerprint differs.** Run the matching statements of the
+current `init.sql`. Put the statements of each object in one `BEGIN … COMMIT`, so that no session sees the
+object missing or executable by `PUBLIC`:
 
-- **A row is missing from the live output, or its fingerprint differs.** Run the matching statements from the current `init.sql`, each object's statements inside one `BEGIN … COMMIT`, so that no session sees the object missing, without its trigger or policy, or executable by `PUBLIC`:
-  - A function: its `CREATE OR REPLACE FUNCTION` together with the `REVOKE` that follows it. Replacing a function keeps its old privileges, and a new function is executable by `PUBLIC` until it is revoked, which is what the `public execute` row shows. If PostgreSQL refuses the replacement because the return type or a parameter name changed, drop the function first.
-  - A trigger or a policy: drop it and create it again in the same transaction. The letter before the slash in a trigger row is its enabled state: `O` is restored with `ENABLE TRIGGER`, `R` with `ENABLE REPLICA TRIGGER`, `A` with `ENABLE ALWAYS TRIGGER`.
-  - Row security: the two flags are `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`; set both to match the scratch output (`DISABLE` and `NO FORCE` are the opposites).
-  - A check constraint: look for rows that break the new rule first, then swap it in one statement (`ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT …`) so that a failure leaves the old constraint in place. The statement locks the table while it validates every row.
-- **A row exists only in the live output.** It is either an object of a migration the scratch database did not apply, or one the current `init` no longer creates. Drop the second kind.
-- **After any of these,** run the runtime grants again (`docker compose -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants`): a function that was dropped and created again has lost the `EXECUTE` grant the scheduler role needs.
+| Object           | Statements                                                                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Function         | `CREATE OR REPLACE FUNCTION` and the `REVOKE` after it: `PUBLIC` can execute a new function. If the return type or a parameter name changed, drop the function first          |
+| Trigger, policy  | Drop it and create it again. The letter before the slash in a trigger row is its state: `O` = `ENABLE TRIGGER`, `R` = `ENABLE REPLICA TRIGGER`, `A` = `ENABLE ALWAYS TRIGGER` |
+| Row security     | `ENABLE` / `DISABLE ROW LEVEL SECURITY`, then `FORCE` / `NO FORCE ROW LEVEL SECURITY`. Match both flags                                                                       |
+| Check constraint | Find the rows that break the new rule first. Then `ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT …` in one statement. It locks the table while it validates                 |
 
-**Escalation:** If `prisma db verify` still shows a difference other than `system_access`, do not sign the database. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first.
+**A row exists only in the live output.** The scratch database did not apply its migration, or the current
+`init` no longer creates it. Drop the second kind.
 
----
+**After each change,** run the grants again. A function that you dropped lost the `EXECUTE` grant of the
+scheduler: `docker compose run --rm --no-deps db-grants`.
+
+**Escalation:** If `prisma db verify` still shows another difference, do not sign the database. Restore a
+backup from before the change, or apply the missing DDL first.
 
 ## 6. Metrics endpoint unreachable or leaking
 
-**Symptom:** Prometheus scrape jobs return 403 or connection refused. Or, conversely, `/metrics` is accidentally reachable from the public internet.
+**Symptom:** The scrape returns 403 or connection refused, or `/metrics` is reachable from the internet.
 
 **Diagnostic:**
 
 ```bash
-# Confirm ENABLE_METRICS=true in the running container
-docker compose exec api env | grep METRICS
-
-# Check what IP the Prometheus pod sees as the source
-# (must match a CIDR in METRICS_ALLOW_CIDRS or loopback)
+docker compose exec api env | grep METRICS   # ENABLE_METRICS must be true
 curl -v http://<api-host>:3000/metrics 2>&1 | grep "< HTTP"
 ```
 
-**IP allow-list gotcha:** The guard uses `socket.remoteAddress` (the TCP peer), **not** `X-Forwarded-For`. With `TRUST_PROXY_CIDRS` set, `req.ip` resolves from that header, so the guard does not use it. Configure `METRICS_ALLOW_CIDRS` with the direct peer IPs reaching the API process:
-
-- In Kubernetes: the Prometheus pod CIDR (e.g. `10.244.0.0/16`), not the node external IP.
-- Do not add the address of a load balancer that also serves public traffic. The guard then accepts each of its clients, for `/metrics` and for `/api/v1/health/dependencies`. Block these two paths at the proxy.
+The guard reads the TCP peer (`socket.remoteAddress`), not `X-Forwarded-For`. Loopback is always allowed.
 
 **Action:**
 
-1. Set `METRICS_ALLOW_CIDRS` to the Prometheus scraper's pod CIDR or IP.
-2. Preferred: bind `/metrics` on a separate internal port via reverse proxy (nginx `location /metrics { deny all; }` on the public vhost, separate internal vhost for Prometheus).
-3. Restart the API container for env changes to take effect.
+1. Set `METRICS_ALLOW_CIDRS` to the address of the scraper. In Kubernetes, use the pod CIDR (for example
+   `10.244.0.0/16`), not the node address. For the Docker bridge, use `172.16.0.0/12`.
+2. Do not add a load balancer that also serves public traffic: the guard then accepts each of its clients.
+   Block `/metrics` and `/api/v1/health/dependencies` at the public proxy.
+3. Recreate the api container: `docker compose up -d api`. A restart does not read the new value.
 
-**Escalation:** If metrics are confirmed reachable from the public internet, treat as a security incident — Prometheus metrics expose internal labels, queue depths, and memory usage that aid attackers in profiling the system. Rotate any secrets that may appear in metric labels, restrict access immediately, and review ingress firewall rules.
+**Escalation:** If `/metrics` was public, treat it as a security incident. Restrict access immediately and
+review the ingress rules.
 
 ### 6a. BullMQ counters and the leader-elected collector
 
-`bullmq_jobs_total` and `bullmq_queue_depth` are written by a leader-elected collector: only the
-process holding the `bull:*:leader` Redis lease updates them, and it resets its gauges when
-leadership is lost. A scrape of one instance therefore reports the true cluster value — **sum the
-series, never divide by the replica count.** Dividing under-counts real failures by N and SLO
-alerts silently under-fire.
+One leader writes `bullmq_jobs_total` and the queue gauges. **Sum the series. Never divide by the number of
+replicas**: the alerts then fire too late. `bullmq_job_duration_seconds` is per instance.
 
 ```promql
-# Correct: one writer per cluster
 sum(rate(bullmq_jobs_total{status="failed"}[5m]))
 ```
 
-The `bullmq_job_duration_seconds` histogram records per-instance observations and is not
-leader-gated; quantile queries across replicas are fine.
-
----
+See [Global-state metrics](./observability.md#global-state-metrics).
 
 ## 7. Upload bucket fills up with orphan objects
 
-**Symptom:** S3 bucket size grows beyond what active users justify; many objects under `uploads/` were never referenced from any domain entity.
+**Symptom:** The bucket grows, with many objects under `uploads/` that no entity references.
 
-**Root cause:** The upload flow is presign -> browser POST -> confirm. A client can abandon staging, or the API can crash between S3 finalization and its HTTP response. Final objects can also outlive a user unless ownership is tracked durably.
+**Cause:** The flow is presign → browser POST to `uploads/` → confirm, which copies the object to `files/`. A
+client can leave it after the POST.
 
-**Mitigation in code:** presign writes staging under `uploads/`. Confirm creates a `stored_files` row before copying the exact ETag-checked version to a fresh `files/` key; with `MALWARE_SCANNER_ENABLED=true` the row advances to `VERIFYING` and then a verification job is added. If the queue refuses the job, a scheduled command adds it again within a minute. The default `false` verifies magic bytes inline and returns `READY`. Retrying after a lost response recovers the same database record and final object. The hourly file cleanup (`ReclaimStaleUploadsHandler` in `modules/upload`) claims stale/rejected rows with optimistic concurrency before deleting S3 data. The daily orphan sweep (`ReclaimOrphanedUploadsHandler`) removes the files of a deleted organization and all files of a deleted user, also the files that this user added to an organization that still exists. The sweep reads up to `STORED_FILE_PURGE_MAX_BATCHES` pages in each run. It steps over a file that still waits for its malware scan, and the next run continues at the last position. Abandoned staging remains bounded by the lifecycle rule below.
+**Cleanup jobs** (scheduler, UTC):
 
-A copy timeout does not prove that the write failed. Keep the reserved row even when the destination cannot be checked: the lifecycle rule does not cover `files/`. A retry checks the reserved object's size and content type (its ETag can change under encryption). If missing, it refreshes the reservation and repeats the conditional copy to the same key only for the original staging ETag. If the staged object was replaced, the retry returns a permanent 409 `upload_source_changed`, and the client must request a new presigned upload. Stale cleanup leaves soft-deleted pending files for the retention purge, while rejected files still follow quarantine cleanup.
+| Job                 | Time   | Removes                                                                                                                                                   |
+| ------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stored-file cleanup | Hourly | Stale and rejected files                                                                                                                                  |
+| Orphan purge        | 03:50  | The files of a deleted organization or user, up to `STORED_FILE_PURGE_MAX_BATCHES` pages. The next run continues, and tries files in a malware scan again |
+| Retention purge     | 04:20  | Soft-deleted files                                                                                                                                        |
 
-**Required bucket lifecycle rule (apply at infra time, NOT in code):**
+The bucket lifecycle rule removes abandoned objects in `uploads/`. `garage-init` applies it on each boot
+(`docker/garage/provision.sh`). On another provider, apply it yourself:
+`aws s3api put-bucket-lifecycle-configuration --bucket <name> --lifecycle-configuration file://lifecycle.json`
 
 ```json
 {
@@ -455,51 +397,64 @@ A copy timeout does not prove that the write failed. Keep the reserved row even 
 }
 ```
 
-No code path tags objects; the rule is prefix-filtered only. Presign never sets a `tagging` field,
-and there is no `committed=false` tag to filter on — a tag-filtered rule matches zero objects and
-abandoned staging grows forever (apply via `aws s3api put-bucket-lifecycle-configuration --bucket <name> --lifecycle-configuration file://lifecycle.json`).
+Do not filter by a tag. No code tags an object, so such a rule matches nothing.
 
-**Bundled Garage:** `garage-init` applies the same prefix-filtered expiry rule on every boot (`docker/garage/provision.sh`).
+**Action:** List old objects with `aws s3api list-objects-v2 --prefix uploads/`, then bulk delete them.
 
-**Action when bucket already bloated:** list objects under `uploads/` older than the retention window via `aws s3api list-objects-v2 --prefix uploads/`, then bulk delete. Cost-wise the lifecycle rule is the right long-term fix; manual cleanup is one-time.
+- Do not delete the `stored_files` row after a copy timeout: the copy can still have succeeded, and the
+  lifecycle rule does not cover `files/`. A retry of confirm uses the same row and key.
+- 409 `upload_source_changed`: the client replaced the staged object. It must request a new presigned upload.
 
-**Escalation:** If orphan rate is high (>10% of total uploads), investigate whether legitimate clients are failing to call `/confirm` (network errors, FE bug, mobile background suspend). There is no `s3_bucket_object_count` metric; compare the bucket's object count from the provider console with the confirmed-upload counter.
-
----
+**Escalation:** If more than 10% of the uploads are orphans, check whether clients fail to call `/confirm`.
+No metric exists: compare the object count in the provider console with the rows in `stored_files`.
 
 ## 8. Outbox cleanup (retention purge)
 
-**Symptom:** `outbox_events` table keeps growing even though events are being processed normally. `processedAt IS NOT NULL` row count climbs unbounded.
+**Symptom:** `outbox_events` grows although the relay processes the events.
 
-**Root cause:** The outbox relay sets `processedAt` but never deletes rows. The daily purge cron (03:15 UTC, `OutboxRetentionService` in `infra/messaging`) removes processed rows older than `OUTBOX_RETENTION_DAYS` (default 7). If the scheduler is down or the cron keeps erroring, rows accumulate.
+**Cause:** The purge does not run, or it reaches its limit. Two crons delete rows:
+
+| Cron (UTC) | Deletes                                                                          |
+| ---------- | -------------------------------------------------------------------------------- |
+| 03:15      | Processed rows older than `OUTBOX_RETENTION_DAYS` (7)                            |
+| 03:50      | Parked rows older than `OUTBOX_PARKED_RETENTION_DAYS` (30). It logs each of them |
 
 **Diagnostic:**
 
+```bash
+docker compose ps scheduler
+docker compose logs scheduler --tail=500 | grep -i "outbox purge"
+```
+
 ```sql
--- How many processed rows are older than the retention window?
+-- Processed rows past the retention window
 SELECT count(*)
 FROM outbox_events
 WHERE "processedAt" IS NOT NULL
   AND "createdAt" < NOW() - INTERVAL '7 days';
+```
 
--- How many unprocessed rows exist? (the 03:15 cron never deletes them; the 03:50 UTC cron deletes a
--- parked row after OUTBOX_PARKED_RETENTION_DAYS, 30 by default, and logs it)
-SELECT count(*)
+```sql
+SELECT date_trunc('day', "createdAt") AS day,
+       count(*) FILTER (WHERE "processedAt" IS NOT NULL) AS processed,
+       count(*) FILTER (WHERE "processedAt" IS NULL)     AS pending
 FROM outbox_events
-WHERE "processedAt" IS NULL;
+GROUP BY 1
+ORDER BY 1 DESC
+LIMIT 14;
 ```
 
-Check if the purge cron ran recently:
+**Action:**
+
+1. If the log shows an error (for example `permission denied for table outbox_events`), correct the cause and
+   redeploy the scheduler.
+2. If it shows `Outbox purge reached its batch limit; rows may remain`, one run (200 × 1000 rows) is not
+   enough. Set `OUTBOX_PURGE_MAX_BATCHES` to at least `ceil(daily_event_volume / OUTBOX_PURGE_BATCH_SIZE)` and
+   redeploy. For a one-time backlog, use 5000, then revert.
+3. To purge now, without a restart:
 
 ```bash
-docker compose logs scheduler --tail=500 | grep -i "outbox purge"
-```
-
-**Manually trigger a purge run** (without restarting the container):
-
-```bash
-# Connect a psql session and run the equivalent batched DELETE directly
-docker compose exec postgres psql -U postgres -d nestjs_db <<'SQL'
+docker compose exec -T postgres psql -U postgres -d nestjs_db <<'SQL'
 DO $$
 DECLARE
   deleted int;
@@ -523,178 +478,107 @@ $$;
 SQL
 ```
 
-**Action:**
-
-1. Confirm the scheduler container is running: `docker compose ps scheduler`.
-2. Check logs for purge errors: `docker compose logs scheduler --tail=200 | grep -E "purge|error"`.
-3. If the cron has been silently failing (for example `permission denied for table outbox_events`), fix the root cause and redeploy the scheduler.
-4. If the backlog is very large (millions of rows), raise `OUTBOX_PURGE_MAX_BATCHES` temporarily — the default cap of `200 × 1000 = 200k rows/run` may not drain the backlog in a single nightly run. Set `OUTBOX_PURGE_MAX_BATCHES=5000` and redeploy the scheduler, then revert after the backlog is clear.
-
-**Monitoring:**
-
-```sql
--- Daily trend: rows purged vs rows inserted (proxy for event rate)
-SELECT date_trunc('day', "createdAt") AS day,
-       count(*) FILTER (WHERE "processedAt" IS NOT NULL) AS processed,
-       count(*) FILTER (WHERE "processedAt" IS NULL)     AS pending
-FROM outbox_events
-GROUP BY 1
-ORDER BY 1 DESC
-LIMIT 14;
-```
-
-If `ENABLE_METRICS=true`, the `outbox_lag_seconds` gauge reflects the age of the oldest event still inside its retry budget in real time — alert when it trends upward after the relay is healthy. Parked rows are reported separately by `outbox_parked_events`.
-
-**Escalation:** If processed rows accumulate despite the purge running successfully (i.e. the cron completes but `count(*)` still climbs), the event volume exceeds `OUTBOX_PURGE_MAX_BATCHES × OUTBOX_PURGE_BATCH_SIZE`. The log then shows `Outbox purge reached its batch limit; rows may remain`. Calculate the required cap:
-
-```text
-required_max_batches = ceil(daily_event_volume / OUTBOX_PURGE_BATCH_SIZE)
-```
-
-Set `OUTBOX_PURGE_MAX_BATCHES` to at least that value and redeploy.
-
----
-
 ## 9. Tampered upload (declared MIME ≠ actual binary)
 
-**Symptom:** Worker log entry like `upload-verification: signature rejected — deleting object`. The object disappears without a `/confirm` follow-through visible to the client.
+**Symptom:** The log shows `upload-verification: signature rejected — deleting object`, or a confirm is
+rejected and the object is gone.
 
-**Cause:** Magic-byte verification runs in one of two places depending on `MALWARE_SCANNER_ENABLED`:
+**Cause:** The first bytes of the file contradict the MIME type from presign. `MALWARE_SCANNER_ENABLED`
+selects where the check runs, and thus which logs to read:
 
-- **`false` (default):** `confirm` reads the first 16 bytes inline in the API, runs `detectFileType()` from `libs/modules/src/upload/domain/file-signature.ts`, and returns `READY` (or deletes the object and rejects the confirm) in the same request. There is no worker job and no `VERIFYING` state.
-- **`true`:** `confirm` advances the row to `VERIFYING`, enqueues an `UploadVerificationProcessor` job in the worker, and the worker reads the object via S3 `GetObject Range` and deletes it if the signature contradicts the MIME declared at presign time.
-
-Both paths catch `.exe` renamed to `.png`. Check `MALWARE_SCANNER_ENABLED` first: with the default you will find the deletion in the **API** logs, not the worker.
-
-**Diagnostic:**
-
-- `false`: API logs around the confirm request (`docker compose logs api | grep "<key>"`).
-- `true`: Bull Board `http://localhost:3000/api/admin/queues` → `upload-verification` queue; worker logs for the key.
+| Value             | Check                           | Look in                                                        |
+| ----------------- | ------------------------------- | -------------------------------------------------------------- |
+| `false` (default) | Inline in the confirm request   | `docker compose logs api \| grep "<key>"`                      |
+| `true`            | A worker job, state `VERIFYING` | Worker logs, and the `upload-verification` queue in Bull Board |
 
 **Action:**
 
-1. Genuine tampering — no action needed beyond noting the source IP in audit logs.
-2. False positive on a legitimate format — extend `SIGNATURES` in `libs/modules/src/upload/domain/file-signature.ts` to recognize the binary header, add a unit test, redeploy worker.
-3. Repeated false positives from a single user — review whether the allow-list in the `presign` DTO is too narrow for the use case.
+1. Real tampering: note the source IP from the audit log.
+2. A legitimate format: add its header to `SIGNATURES` in
+   `libs/modules/src/upload/domain/file-signature.ts`, add a unit test, and redeploy the api and the worker.
 
-**Escalation:** Surge of deletions correlated with a single IP range may indicate an automated probe. Tighten `/upload/presign` rate-limit (currently 10/min per client IP address — see `PRESIGN_LIMIT` in `upload.controller.ts`) or add a global ban list.
+**Escalation:** Many deletions from one IP range can be a probe. Reduce `PRESIGN_LIMIT` in
+`upload.controller.ts` (10 per minute per client IP).
 
 ## 10. Compromised or leaked API key
 
-**Symptom:** a key appears in a paste site, a client log, or an audit trail shows calls from an
-unexpected source.
+**Symptom:** A key appears in public, or the audit trail shows calls from an unknown source. The server stores
+only a SHA-256 digest, so the leak is on the side of the holder.
 
-**Cause:** the raw key was captured somewhere after issuance. Only a SHA-256 digest is stored
-server-side, so the leak is always on the holder's side — a CI log, an env dump, a shared file.
+**Diagnostic:** Match the first characters of the leaked value with `prefix`. `"lastUsedAt"` is correct to one
+minute.
 
-**Diagnostic:**
-
-```bash
-# Which keys exist for the tenant, and when each was last used
-psql "$DATABASE_URL" -c "SELECT id, name, prefix, \"lastUsedAt\", \"expiresAt\", \"revokedAt\"
-  FROM api_keys WHERE \"organizationId\" = '<org-uuid>' ORDER BY \"createdAt\" DESC;"
+```sql
+SELECT id, name, prefix, scopes, "lastUsedAt", "expiresAt", "revokedAt"
+FROM api_keys WHERE "organizationId" = '<org-uuid>' ORDER BY "createdAt" DESC;
 ```
-
-`lastUsedAt` is correct to one minute: the server writes it at most once a minute for each key.
-
-The `prefix` column is the non-secret leading fragment shown in the UI — match the leaked value's
-first characters against it to identify the key without ever handling the secret.
 
 **Action:**
 
-1. Revoke immediately — takes effect on the next request, there is no cache to invalidate:
-   `DELETE /api/v1/api-keys/{id}` (needs `api_key:revoke`), or as a break-glass measure
-   `UPDATE api_keys SET "revokedAt" = NOW() WHERE id = '<uuid>';`
-2. Issue a replacement and hand it to the integration owner. The raw value appears once, in the
-   creation response.
-3. Review what the key could reach: `SELECT scopes FROM api_keys WHERE id = '<uuid>';` — the blast
-   radius is exactly those scopes, and never more than the issuer held.
-4. Check `audit_logs` for the window between leak and revocation.
+1. Revoke the key. It takes effect on the next request. Use `DELETE /api/v1/api-keys/{id}` (needs
+   `api_key:revoke`), or `UPDATE api_keys SET "revokedAt" = NOW() WHERE id = '<uuid>';`
+2. Issue a replacement with an `expiresAt`. The raw value appears once, in the response.
+3. The `scopes` column is the full reach of the key. Check `audit_logs` between the leak and the revocation.
 
-**Escalation:** if several keys of one tenant leak together, the leak is upstream of any single key
-— treat the tenant's credential handling as compromised rather than rotating one at a time.
-
-**Prevention:** set `expiresAt` when issuing. An unbounded key is a credential nobody will ever
-remember to rotate.
+**Escalation:** If several keys of one tenant leak, treat its credential storage as compromised.
 
 ## 11. Notifications are not appearing
 
-**Symptom:** `GET /api/v1/notifications` stays empty although members are being added or their
-roles changed.
+**Symptom:** `GET /api/v1/notifications` stays empty although members are added or their roles change.
 
-**Cause:** notifications are written by `MembershipNotificationListener`, which subscribes to
-`organizations.member_added` / `organizations.member_role_updated`. Those events reach a listener
-only in the process the **outbox relay** runs in — the scheduler. If the scheduler is not running
-`NotificationsListenersModule`, nothing is ever written, and no error appears anywhere: the events
-are delivered to a process with no subscriber.
+**Cause:** `MembershipNotificationListener` receives `organizations.member_added` and
+`organizations.member_role_updated` only in the scheduler. If the scheduler does not import
+`NotificationsListenersModule`, no row is written.
 
 **Diagnostic:**
 
+```sql
+SELECT "eventType", COUNT(*), COUNT(*) FILTER (WHERE "processedAt" IS NULL) AS pending, MAX("createdAt")
+FROM outbox_events WHERE "eventType" LIKE 'organizations.%' GROUP BY 1;
+```
+
 ```bash
-# 1. Are the events being produced at all?
-psql "$DATABASE_URL" -c "SELECT \"eventType\", COUNT(*), MAX(\"createdAt\")
-  FROM outbox_events WHERE \"eventType\" LIKE 'organizations.%' GROUP BY 1;"
-
-# 2. Is the relay draining them? (processedAt NULL = still pending)
-psql "$DATABASE_URL" -c "SELECT COUNT(*) FROM outbox_events
-  WHERE \"processedAt\" IS NULL AND \"eventType\" LIKE 'organizations.%';"
-
-# 3. Is the scheduler loading the listener slice?
 docker compose logs scheduler | grep -i "NotificationsListenersModule\|MembershipNotificationListener"
 ```
 
 **Action:**
 
-1. Events missing entirely → the Postgres triggers are the producer; see section 1 (outbox stuck)
-   and confirm the trigger exists on `members`.
-2. Events present but unprocessed → outbox relay problem, section 1.
-3. Events processed but no rows in `notifications` → the scheduler is not importing
-   `NotificationsListenersModule` (`apps/scheduler/src/app/app.module.ts`). This is the failure mode
-   that shipped once already: the listener lived only in `api`, where no relay runs.
+1. No events: PostgreSQL triggers produce them. Check that the trigger on `members` exists.
+2. Pending events: go to section 1.
+3. Processed events, but no rows in `notifications`: import `NotificationsListenersModule` in
+   `apps/scheduler/src/app/app.module.ts`.
 
-**Note:** a redelivered event is a no-op, not a duplicate — the notification id is derived from the
-outbox `eventId` and the repository treats the resulting primary-key collision as the idempotency
-signal. An event whose recipient or organization was deleted before delivery is a no-op too: the
-insert fails on the `notifications_userId_fkey` or `notifications_organizationId_fkey` foreign key,
-nothing is left to deliver, and the event is marked processed without a row. Any other insert error
-still fails the dispatch and is retried.
+A redelivered event writes no duplicate. An event whose recipient or organization was deleted is marked
+processed without a row.
 
 ## 12. Backups
 
-**Reality check:** this repo does NOT schedule database backups. It ships `scripts/pg-backup.sh` (on-demand `pg_dump` in custom format) so the restore steps elsewhere in this runbook have something to restore from — but scheduling and off-host retention are the operator's responsibility. A backup on the same volume/host as the database it protects is not a backup.
-
-**On-demand backup:**
-
-```bash
-./scripts/pg-backup.sh backup ./backups        # writes ./backups/<db>-<UTC-timestamp>.dump
-# then copy the artifact OFF-HOST (object storage that is NOT the app's own Garage/S3)
-```
-
-Only the account that runs the script can read a new dump. Restrict the older ones once:
-`chmod 700 ./backups && chmod 600 ./backups/*.dump`.
-
-**Restore (destructive — overwrites the target DB):**
+**Nothing in this repository schedules a backup.** `scripts/pg-backup.sh` makes one on demand. A backup on the
+host of the database is not a backup.
 
 ```bash
-./scripts/pg-backup.sh restore ./backups/<db>-<timestamp>.dump
+./scripts/pg-backup.sh backup ./backups                         # ./backups/<db>-<UTC-timestamp>.dump
+./scripts/pg-backup.sh restore ./backups/<db>-<timestamp>.dump  # DESTRUCTIVE: overwrites the database
 ```
 
-The restore replaces the `public` schema in one transaction, so a damaged dump leaves the current data
-in place. It first writes the decompressed SQL to `/tmp` in the PostgreSQL container: leave room for it.
-On a new server, start the stack once before the restore. The migration and `db-grants` create the three
-runtime roles that the dump refers to.
+- The restore replaces the `public` schema in one transaction: a damaged dump leaves the current data in
+  place.
+- The restore writes the decompressed SQL to `/tmp` in the PostgreSQL container. Leave room for it.
+- On a new server, start the stack once before the restore. The migration and `db-grants` create the runtime
+  roles that the dump refers to.
+- Only the account that runs the script can read a new dump. Restrict older ones once:
+  `chmod 700 ./backups && chmod 600 ./backups/*.dump`.
 
-**In production**, the script needs the production compose files and the schema owner. Its defaults
-point at the dev stack. This cron entry makes one backup each day at 02:15 (host time). Replace the
-values in angle brackets. The script uses `docker compose exec`, so it does not work on a Swarm stack:
+**In production**, set the compose files and the schema owner: the defaults point at the dev stack. The script
+does not work on a Swarm stack. This entry makes a backup each day at 02:15 host time:
 
 ```cron
 15 2 * * * cd <repo-dir> && COMPOSE_FILES="docker/compose.yml -f docker/compose.prod.yml" POSTGRES_USER=<POSTGRES_ADMIN_USER> ./scripts/pg-backup.sh backup <backup-dir> && <copy-off-host-command>
 ```
 
-**Before going to production, wire this in:**
+**Before production:**
 
-- Schedule it (cron / systemd timer / CI job) at a cadence that matches your RPO.
-- Push each dump to durable, off-host storage with its own retention policy.
-- Periodically test a restore into a scratch DB — an untested backup is a guess.
-- For low-RPO needs, graduate from logical dumps to continuous WAL archiving (pgBackRest / wal-g) against a managed Postgres or a replica; `pg_dump` alone cannot give point-in-time recovery.
+- Schedule it to match your RPO. `pg_dump` cannot give point-in-time recovery: for a low RPO, use WAL
+  archiving (pgBackRest, wal-g).
+- Copy each dump off-host, with its own retention. Do not use the storage of the app.
+- Test a restore into a scratch database regularly.

@@ -1,55 +1,24 @@
 # contracts
 
-Shared types and DTOs that cross bounded-context boundaries: pagination envelopes, error
-problems and public response shapes. The payload schema of an event does not go here. It goes in the
-`contract/` folder of the context that publishes it.
+DTOs, error contracts and Swagger decorators that all contexts share. An event payload schema does not go here:
+it goes in the `contract/` folder of the context that publishes it.
 
-**Tag**: `scope:contracts` — may only depend on `scope:shared`.
+**Tag**: `scope:contracts`. It can depend only on `scope:shared`.
 
-## Public API
+| Export                                               | Purpose                                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------- |
+| `CursorPaginationDto`                                | List request: `limit`, `startingAfter`                           |
+| `ListResponseDto<T>`                                 | List response                                                    |
+| `toCursorListResponse`, `toUnpaginatedListResponse`  | Build a list response from a cursor page, or from a bounded list |
+| `ApiPaginatedResponse`, `ApiUnpaginatedListResponse` | Document these list responses                                    |
+| `ApiCommonErrors`                                    | Documents the errors of a route                                  |
+| `IsStorableTime`                                     | Accepts only the years 0001 to 9999, which PostgreSQL can store  |
+| `IdempotentReplay`                                   | Sets the policy of a route for a repeated `Idempotency-Key`      |
+| `ProblemDetailsDto`, `ValidationProblemDetailsDto`   | RFC 9457 error bodies                                            |
+| `fieldProblem`, `invalidCursorProblem`               | Build the options of a `DomainException`                         |
+| `ERROR_CODES`, `ERROR_CATALOG_ENTRIES`               | Stable `code` values and their documentation                     |
+| `errorTypeUrl(code)`                                 | The `type` URI of a code                                         |
+| `I18N_KEYS`, `VALIDATOR_CODES`                       | Translation keys, and the codes of `class-validator` rules       |
 
-```ts
-import {
-  ListResponseDto,
-  CursorPaginationDto,
-  toCursorListResponse,
-  toUnpaginatedListResponse,
-  invalidCursorProblem,
-  fieldProblem,
-  ProblemDetailsDto,
-  ValidationProblemDetailsDto,
-  ValidationErrorItemDto,
-  ERROR_CODES,
-  ERROR_CATALOG_ENTRIES,
-  errorTypeUrl,
-  type ErrorCode,
-  I18N_KEYS,
-  VALIDATOR_CODES,
-  ApiCommonErrors,
-  type CommonErrorsOptions,
-  ApiPaginatedResponse,
-  ApiUnpaginatedListResponse,
-} from '@nestjs-fastify-nx/contracts';
-```
-
-Cursor pagination is the default for resource lists. No endpoint uses offset pagination, so this
-lib has no offset request DTO.
-
-| Export                                                | Purpose                                                                                   |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `CursorPaginationDto`                                 | Cursor request DTO (`limit`, `startingAfter`) — the default for lists                     |
-| `ListResponseDto<T>`                                  | Stripe-style flat envelope (`object: 'list'`, `url`, `data`, `hasMore`, `lastCursor?`, …) |
-| `toCursorListResponse`                                | Build that envelope from a cursor page                                                    |
-| `toUnpaginatedListResponse`                           | Flat envelope for bounded, non-paginated lists (`hasMore: false`, no offset members)      |
-| `IsStorableTime`                                      | Accepts a request time only in the years 0001 to 9999, which PostgreSQL can store         |
-| `ProblemDetailsDto` / `ValidationProblemDetailsDto`   | RFC 9457 error bodies — the shape the global filter emits                                 |
-| `ValidationErrorItemDto`                              | One entry of the flat `errors[]` array                                                    |
-| `invalidCursorProblem` / `fieldProblem`               | Builders for `malformed` cursors and field-level domain violations                        |
-| `ERROR_CODES` / `ErrorCode` / `ERROR_CATALOG_ENTRIES` | Stable snake_case `code` values + the served documentation catalog                        |
-| `errorTypeUrl(code)`                                  | RFC 9457 `type` URI for a code (`/errors/<kebab-code>`)                                   |
-| `I18N_KEYS` / `VALIDATOR_CODES`                       | Translation keys and class-validator code mapping                                         |
-| `ApiCommonErrors` / `CommonErrorsOptions`             | Documents the error responses a route can emit                                            |
-| `ApiPaginatedResponse` / `ApiUnpaginatedListResponse` | Documents a typed 200 for cursor or bounded lists                                         |
-
-Use this lib when you need a serializable contract. Use
-[`@nestjs-fastify-nx/shared`](../shared/README.md) when you need a pure function.
+For pagination, read [Pagination Strategy](../../docs/architecture.md#pagination-strategy). For errors, read
+[Error handling](../../docs/error-handling.md). For pure functions, use [shared](../shared/README.md).

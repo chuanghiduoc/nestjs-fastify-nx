@@ -1,59 +1,36 @@
 # database
 
-Prisma 8 integration for the workspace. Owns `PrismaService` (the single
-Prisma client, transaction propagation through AsyncLocalStorage) and
-the `DatabaseModule` that wires it globally.
+`PrismaService` (the Prisma clients and the transaction context) and the global `DatabaseModule`. The module also
+binds `TRANSACTION_PORT` of `libs/core` to `PrismaService`.
 
-**Tag**: `scope:infra` — consumed by feature modules' repository adapters in
-`libs/modules/src/*/infrastructure/`.
+**Tag**: `scope:infra`. Only a repository injects `PrismaService`. A handler opens a transaction through
+`TRANSACTION_PORT`.
 
 ## Repository accessors
 
-Lint refuses a query through `prisma.db` / `prisma.dbRead` outside this folder. Use:
+Lint refuses a query through `prisma.db` or `prisma.dbRead` outside this folder.
 
-- `prisma.writeTarget()` — primary, or the ambient interactive transaction when
-  one is open. Use it for every write and for point reads a request may perform
-  immediately after its own write.
-- `prisma.readTarget()` — replica when `DATABASE_REPLICA_URL` is configured,
-  otherwise the primary. Use it for list/aggregate reads that tolerate lag.
-- `prisma.transaction(fn)` — opens an interactive transaction and propagates it;
-  nested calls throw. Inside a transaction, use `prisma.writeTarget()` or
-  `prisma.runTenantScoped()`. They join the open transaction.
-- `prisma.withTenantContext(fn, { readOnly? })` — binds `app.current_org_id` for
-  RLS-guarded tables; fails closed when no organization is in scope.
-- `prisma.runTenantScoped(fn, { readOnly })` — the accessor for a repository on
-  an RLS-guarded table. It binds the organization in scope. It throws
-  `organization_context_required` when the caller has no organization and did
-  not declare system work.
-- `prisma.runInOrganization(organizationId, fn)` — declares the organization
-  for work that has no request, such as a job or an event listener. It has
-  priority over the organization of the request.
-- `prisma.runAsSystem(fn)` — declares work that belongs to no organization. It
-  does not bypass row-level security: under a `NOBYPASSRLS` role the database
-  still hides tenant rows.
+| Accessor                                | Use                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `writeTarget()`                         | Writes, and reads that can follow a write of the same request. Primary                |
+| `readTarget()`                          | Lists that tolerate lag. The replica, or the primary without `DATABASE_REPLICA_URL`   |
+| `runTenantScoped(fn, { readOnly })`     | A table with row-level security. Binds the organization in scope                      |
+| `withTenantContext(fn, { readOnly? })`  | The same, but it also refuses system work                                             |
+| `transaction(fn)`                       | Opens a transaction. The accessors above join it. A nested call throws                |
+| `runInOrganization(organizationId, fn)` | Declares the organization of a job or a listener. It overrides the one of the request |
+| `runAsSystem(fn)`                       | Declares work of no organization                                                      |
 
-A transaction belongs to one organization. Work for a different organization
-inside that transaction throws.
-
-## Public API
-
-```ts
-import {
-  DatabaseModule,
-  PrismaService,
-  type TransactionClient,
-  PrismaReplicationLagHealthIndicator,
-} from '@nestjs-fastify-nx/infra/database';
-```
+- `runTenantScoped` throws `organization_context_required` if there is no organization and no declared system
+  work.
+- `runAsSystem` does not bypass row-level security. Under a `NOBYPASSRLS` role, the database hides tenant rows.
+- A transaction belongs to one organization. Work for another organization inside it throws.
 
 ## Lifecycle
 
-`PrismaService` connects in `onModuleInit` and disconnects in
-`onApplicationShutdown` — after the HTTP/WS servers stop accepting work. Moving
-the disconnect back to `onModuleDestroy` reintroduces in-flight 500s on every
-rolling deploy.
+`PrismaService` disconnects in `onApplicationShutdown`, after the servers stop. Do not move this to
+`onModuleDestroy`: requests in progress would then fail with 500 at each deploy.
 
 ## Contract
 
-`pnpm db:generate` writes `prisma/contract.prisma` as `contract.json` and `contract.d.ts` into
+`pnpm db:generate` writes `contract.json` and `contract.d.ts` from `prisma/contract.prisma` to
 `libs/infra/src/database/generated/prisma`. `pnpm install` also does this. Git ignores the folder.

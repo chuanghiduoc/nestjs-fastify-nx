@@ -1,789 +1,316 @@
 # Domain Module Anatomy
 
-> See [`architecture.md`](./architecture.md) for the system-wide picture (boundary
-> rules, eventing, pagination, API contract) and
-> [`creating-a-module.md`](./creating-a-module.md) for the generator that
-> scaffolds everything described here. This doc explains **what each file in a
-> context folder is for**, using the real `libs/modules/src/users`,
-> `sessions`, and `api-keys` folders as the examples.
+What each file in a context folder is for. For the generator, read
+[Creating a module](./creating-a-module.md). For the rules that lint applies, read
+[Code standards](./code-standards.md).
 
 ## 1. The tier ladder
 
-A bounded context is a **folder** under `libs/modules/src/<context>/`. The whole
-group is ONE Nx project (`modules`) and ONE workspace package; `libs/modules/package.json`
-maps `./<ctx>` → `./src/<ctx>/index.ts`, so consumers import
-`@nestjs-fastify-nx/modules/<ctx>`. The one other entry is
-`./<ctx>/contract` for a context that publishes event payload schemas or ports (see
-[`contract/`](#contract--the-published-contract-optional)). There is no
-per-context project, package, or tsconfig.
+A context is a folder `libs/modules/src/<context>/`. The `modules` group is one Nx project and one
+package, so a context has no project, package or tsconfig of its own. Consumers import
+`@nestjs-fastify-nx/modules/<ctx>`, or `<ctx>/contract` for its
+[published contract](#contract--the-published-contract-optional).
 
-Contexts grow along a **tier ladder**: the leaf tier stays flat; promoting to engine **may** add DDD subfolders inside the same context folder (the group project, exports map, and barrels never change).
+- **Leaf**: a flat folder, the default. `pnpm gen:module` makes one.
+- **Engine**: the same folder with the DDD subfolders that it needs. The current engines are `users`,
+  `organizations`, `api-keys`, `feature-flags`, `upload` and `audit-log`.
+- **Composition**: an orchestrator project in `libs/composition/`. Read
+  [Why `scope:composition`?](./architecture.md#why-scopecomposition).
 
-- **Leaf** (the default, and what `pnpm gen:module` scaffolds): a flat folder
-  of ~10-20 files. One colocated operation file per command/query,
-  `<ctx>.dto.ts`, `<ctx>.controller.ts`, `<ctx>-repository.port.ts`,
-  `prisma-<ctx>.repository.ts`, and the behaviour suite `<ctx>.integration.spec.ts`.
-- **Engine** (promoted when invariants or listener count force it): the same
-  context folder **may** grow the DDD subfolders —
-  `domain/{entities,value-objects,ports}/` (optional),
-  `application/{commands,queries,listeners,ports,dto}/` (optional),
-  `infrastructure/{repositories,dispatchers}/` (optional),
-  `presentation/{controllers,dto}/` (optional, plus context-specific subfolders
-  such as `upload`'s `presentation/multipart/`, which ships the Fastify
-  multipart hook), `testing/` (optional) — while command/query files
-  stay **colocated** (one file per operation holding both the class and its
-  handler), specs sit next to sources, and `<ctx>.module.ts` /
-  `<ctx>-listeners.module.ts` / `index.ts` stay at the context-folder root.
-  A context creates only the folders it needs: `upload` has `application/ports/`
-  - `infrastructure/dispatchers/`, `users` has `domain/value-objects/`, and
-    several engines have no `application/dto/`. Current engines: `users`,
-    `organizations`, `api-keys`, `feature-flags`, `upload`, `audit-log`.
-- **Composition**: `libs/composition/*` — orchestrator-only, still one Nx
-  project each. Not part of the group; see [`architecture.md`](./architecture.md).
+Start as a leaf. Promote only when invariants or the number of listeners force it. Only relative import
+paths change: the barrel and the package stay the same.
 
-**Promotion rule**: start a context as a leaf; promote to engine only when
-invariants or listener count force it — never preemptively. The leaf keeps
-**layers as file roles** (a flat `<ctx>.entity.ts` is "domain", a flat
-`create-<ctx>.ts` is "application"); the engine makes those roles explicit
-folders, so the same code keeps compiling with only import paths changing.
+| Role           | Leaf file                                           | Engine folder                                               |
+| -------------- | --------------------------------------------------- | ----------------------------------------------------------- |
+| Domain         | `<ctx>.entity.ts`, `*.vo.ts`                        | `domain/{entities,value-objects,ports}/`                    |
+| Application    | `create-<ctx>.ts`, `list-<ctx>.ts`, `*.listener.ts` | `application/{commands,queries,listeners,ports,dto}/`       |
+| Infrastructure | `prisma-<ctx>.repository.ts`                        | `infrastructure/{repositories,dispatchers}/`                |
+| Presentation   | `<ctx>.controller.ts`, `<ctx>.dto.ts`               | `presentation/{controllers,dto}/`                           |
+| Root           | `<ctx>.module.ts`, `index.ts`                       | The same, at the context root, with `*-listeners.module.ts` |
+
+Each engine folder is optional. The repository port of a leaf is the flat file
+`<ctx>-repository.port.ts`. The behaviour suites (`*.integration.spec.ts`) stay at the context root, and
+unit specs stay next to their source.
 
 ## 2. What DDD + Hexagonal + CQRS mean here
 
-The four layers map to **file roles** (leaf) or **subfolders** (engine):
-
-- **domain** — `<ctx>.entity.ts`, `*.vo.ts`, `<ctx>-repository.port.ts`:
-  business rules and the ports that define persistence contracts. Never
-  imports Prisma, Fastify, or `@nestjs/swagger`.
-- **application** — colocated operation files (`create-<ctx>.ts`,
-  `list-<ctx>.ts`, …) and `*.dispatcher.ts` ports: use cases orchestrated via
-  CQRS commands/queries. Framework-agnostic result types live here.
-- **infrastructure** — `prisma-<ctx>.repository.ts`, `*.dispatcher.ts`
-  implementations: Prisma/BullMQ adapters implementing the ports.
-- **presentation** — `<ctx>.controller.ts` and `<ctx>.dto.ts`: HTTP controllers
-  and request/response DTOs.
-
-It's "hexagonal" because domain defines **ports** (interfaces) and
-infrastructure supplies **adapters**. CQRS (`@nestjs/cqrs`) wires presentation
-to application: controllers never call a handler directly, they dispatch a
-`Command`/`Query` through a bus, and a colocated `@CommandHandler`/
-`@QueryHandler` picks it up.
-
-**Dependency rule**: domain files depend only on framework-agnostic
-`core`/`shared` primitives (`ValueObject<T>`, `DomainEvent`, `generateId`) —
-never on a framework or infrastructure; operation files depend on domain
-(ports, entities, VOs); adapters implement ports; controllers depend on
-application and map results to HTTP DTOs. Never sideways from a domain file
-into an adapter.
+- The domain defines **ports** (interfaces). Infrastructure supplies **adapters**.
+- A controller dispatches a `Command` or a `Query` through a bus. It never calls a handler.
+- Domain files import only `core` and `shared` primitives. Application files import the domain.
+  Adapters implement ports. Controllers import the application and map results to HTTP DTOs.
 
 ## 3. Request flow
 
-**Read path** — HTTP → QueryBus → handler → repository port → Prisma → DB:
-
 ```text
-Client → GET /api/v1/users/me
-  ▼
-UsersController.getProfile()
-  │ queryBus.execute(new GetUserProfileQuery(userId))
-  ▼
-QueryBus (@nestjs/cqrs) ── routes by query class ──┐
-  ▼                                                 │
-GetUserProfileHandler (@QueryHandler, application/queries/get-user-profile.ts)
-  │ @Inject(USER_REPOSITORY_PORT) users              │
-  ▼                                                 │
-UserRepositoryPort (domain/ports/user-repository.port.ts)  ◄─────┘
-  ▲ implements
-PrismaUserRepository (infrastructure/repositories/prisma-user.repository.ts)
-  │ this.prisma.writeTarget().orm.public.User.where(...).first()
-  ▼
-Postgres
+GET /api/v1/users/me
+  → UsersController.getProfile()      presentation, dispatches GetUserProfileQuery
+  → GetUserProfileHandler             application, injects USER_REPOSITORY_PORT
+  → PrismaUserRepository.findById()   infrastructure, implements the port
+  → PostgreSQL
 ```
 
-Commands are identical, with `CommandBus` / `@CommandHandler` instead.
-
-**Event path** — domain event → outbox → relay → listener (NOT the in-memory
-`EventBus`):
-
-```text
-Postgres AFTER INSERT trigger (same tx as source row)
-  ▼
-outbox_events table
-  ▼
-OutboxRelayService (scheduler) polls the table and calls EventBusService.publish()
-  ▼
-UserRegisteredListener.handle()  (@OnEvent('users.registered'))
-  │ enqueues a BullMQ job (jobId uses '__' separator, never ':')
-  ▼
-worker process consumes the job → sends email
-```
-
-Domain events never flow through `@nestjs/cqrs`'s in-memory `EventBus` /
-`AggregateRoot` — see [`architecture.md#eventing`](./architecture.md) for the
-full trigger/outbox/relay contract.
+A command uses `CommandBus` in the same way. Events do not use the in-memory `EventBus` of
+`@nestjs/cqrs`: they go through the [outbox](./architecture.md#eventing).
 
 ## 4. File types, one by one
 
 ### `<ctx>.entity.ts` — aggregate roots
 
-A plain class owning identity and invariants — no decorators, no framework
-imports. It's the single place business rules live. Create one per aggregate,
-only when invariants demand it (a leaf can start with a plain record type on
-the port).
+A plain class with the identity and the business rules. Make one only when there is an invariant: a leaf
+can start with a record type on its port.
 
-```typescript
-// libs/modules/src/users/domain/entities/user.entity.ts
-export class User {
-  private constructor(private readonly props: UserProps) {}
-
-  static reconstitute(raw: { id: string; email: string; ... }): User {
-    return new User({ ...raw, email: Email.fromPersistence(raw.email) });
-  }
-
-  get email(): Email { return this.props.email; }
-}
-```
-
-The private constructor forces every caller through `reconstitute()` — the
-repository is the only caller — rather than exposing raw field writes.
-`users` has only this one factory: account creation is owned entirely by
-Better Auth, so nothing in this module ever mints a brand-new `User`. A
-context whose command handlers DO create a new aggregate pairs
-`reconstitute()` with a `create()` factory the same way; see
-`Team.create()` / `OrganizationRole.create()` in `organizations` for that
-shape. No public setters — state changes go through methods, not raw field
-writes.
-
-**Rules**: never import Prisma, `@nestjs/swagger`, or `class-validator` here.
-Domain enums (`UserRole`, `UserStatus`) live next to the entity and are
-re-exported through the barrel for DTOs/GraphQL to reuse.
+- The constructor is private. `reconstitute()` builds the entity from a stored row, and only the
+  repository calls it. `create()` makes a new aggregate and checks its rules, for example
+  `Team.create()`. `User` has no `create()`, because Better Auth creates accounts.
+- No public setters. A method changes the state, or throws a `DomainException`.
+- Never import Prisma, `@nestjs/swagger` or `class-validator`.
+- An enum such as `UserStatus` lives next to the entity. The barrel exports it for DTOs and GraphQL.
 
 ### `*.vo.ts` — immutable value objects
 
-A wrapper around a primitive that can only exist validly, extending the
-shared `ValueObject<T>` base (`libs/core/src/lib/domain/value-object.ts`). It
-moves validation out of the entity/DTOs into one place. Create one per domain
-concept with its own rule (email, money, slug) — `email.vo.ts` in `users` is
-the live example.
+A wrapper for a primitive with its own rule, such as `Email`. It extends `ValueObject<T>` from
+`libs/core`, whose `equals()` compares by value.
 
-```typescript
-// libs/modules/src/users/domain/value-objects/email.vo.ts
-export class Email extends ValueObject<string> {
-  private constructor(value: string) {
-    super(value);
-  }
-
-  static fromPersistence(raw: string): Email {
-    return new Email(raw);
-  }
-
-  override toString(): string {
-    return this.value;
-  }
-}
-```
-
-`fromPersistence()` trusts a value already stored in the DB. `Email` has no `create()`,
-because Better Auth validates the address and writes the row. A concept that your own
-context writes needs a `create()` that validates the untrusted input and throws a
-`DomainException`.
-
-**Rules**: `ValueObject<T>.equals()` compares by value — `isDeepStrictEqual` from
-`node:util`, after checking the constructors match — not `===`. Keep VOs
-immutable: no mutator methods.
+- `fromPersistence()` trusts a stored value. If your context writes the value, add a `create()` that
+  validates the input and throws a `DomainException`.
+- No method changes the value.
 
 ### `<ctx>-repository.port.ts` — repository interfaces
 
-A TypeScript interface plus a DI token (`Symbol`) that infrastructure
-implements and application depends on — the hexagonal boundary. Create one
-per aggregate needing persistence (or any capability domain must not
-implement directly, e.g. `StoragePort`).
+An interface and a `Symbol` token, because an interface does not exist at runtime. Make one for each
+aggregate that needs persistence.
 
-```typescript
-// libs/modules/src/users/domain/ports/user-repository.port.ts
-export const USER_REPOSITORY_PORT = Symbol('USER_REPOSITORY_PORT');
-
-export interface UserRepositoryPort {
-  findById(id: string): Promise<User | null>;
-}
-```
-
-Handlers inject it via `@Inject(USER_REPOSITORY_PORT) private readonly users:
-UserRepositoryPort` — a `Symbol` token because interfaces don't exist at
-runtime. Outbound capabilities with no domain meaning (queue dispatchers,
-mailers) get their own port file instead: `upload-verification.dispatcher.ts`
-in `upload` is the pattern.
-
-**Rules**: the module binds the token via `{ provide: USER_REPOSITORY_PORT,
-useClass: PrismaUserRepository }`. Never inject `PrismaUserRepository` by
-class in a handler.
+- The module binds it: `{ provide: USER_REPOSITORY_PORT, useClass: PrismaUserRepository }`.
+- A handler injects the token, never the class.
+- A capability without a domain meaning, such as a queue, gets its own port:
+  `upload-verification.dispatcher.ts` in `upload`.
 
 ### `create-<ctx>.ts` / `<verb>-<ctx>.ts` — colocated command + handler
 
-A `Command<TResult>` subclass (input) and its `@CommandHandler` (the use case
-that mutates state) in ONE file — a single, explicit, named write operation.
-Create one file per state-changing use case. `users` has none today (creation
-and session lifecycle are fully owned by Better Auth); the shape below is the
-scaffold's hypothetical leaf file — `orders` is not a real context — and is
-structurally identical to `audit-log`'s
-`application/commands/record-audit-log.ts`:
+One file for each operation that changes state, with the `Command<TResult>` and its handler. This
+short form of `users/application/commands/ban-user.ts` leaves out the permission checks and the session
+revocation:
 
 ```typescript
-// hypothetical leaf scaffold: libs/modules/src/orders/create-orders.ts
-export class CreateOrdersCommand extends Command<OrdersDto> {
-  constructor(readonly input: CreateOrdersInput) {
-    super();
-  }
-}
+@CommandHandler(BanUserCommand)
+export class BanUserHandler implements ICommandHandler<BanUserCommand, void> {
+  constructor(
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
+    @Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort,
+    @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
+  ) {}
 
-@CommandHandler(CreateOrdersCommand)
-export class CreateOrdersHandler implements ICommandHandler<CreateOrdersCommand, OrdersDto> {
-  constructor(@Inject(ORDERS_REPOSITORY) private readonly orders: OrdersRepositoryPort) {}
-
-  async execute(command: CreateOrdersCommand): Promise<OrdersDto> {
-    const record = {
-      id: generateId(),
-      ...command.input,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    await this.orders.create(record);
-    return record;
+  async execute({ actorId, userId }: BanUserCommand): Promise<void> {
+    await this.database.transaction(async () => {
+      await this.users.lock([actorId, userId]);
+      if (!(await this.users.ban(userId))) return;
+      await this.events.publish({
+        eventId: generateId(),
+        eventType: DOMAIN_EVENTS.USERS_BANNED,
+        aggregateId: userId,
+        occurredAt: new Date(),
+        organizationId: null,
+        payload: { actorId },
+      });
+    });
   }
 }
 ```
 
-`Command<TResult>` lets `commandBus.execute()` infer the return type
-end-to-end. **Why colocated**: the command and its handler change together,
-are reviewed together, and are registered together — a separate
-`commands/<name>/.command.ts` + `.handler.ts` pair doubles the files without
-adding a seam.
-
-**Rules**: handlers are registered with the global bus by
-`CqrsModule.forRoot()`'s explorer and must be listed in `providers` — but
-**never exported**, and consumers **never inject a handler directly**. Only
-`CommandBus`/`QueryBus` cross context boundaries.
+- A handler opens a transaction through `TRANSACTION_PORT`, never `PrismaService`. It is necessary when
+  the command publishes an event or has more than one write. Read
+  [Lock, decide, write](./code-standards.md#lock-decide-write).
+- List the handler in `providers`. Never export it, and never inject it: `CqrsModule.forRoot()` finds it.
+- `Command<TResult>` gives `commandBus.execute()` its return type.
 
 ### `list-<ctx>.ts` / `get-<ctx>.ts` — colocated query + handler
 
-Same shape as commands, for reads: a `Query<TResult>` subclass plus its
-`@QueryHandler`, colocated in one file. Separates read models from write
-models. Create one per distinct read use case.
+The same shape with `Query<TResult>` and `@QueryHandler`, one file for each read.
 
-Single-item read (`users/application/queries/get-user-profile.ts`):
-
-```typescript
-export interface UserProfileResult {
-  id: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  status: UserStatus;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export class GetUserProfileQuery extends Query<UserProfileResult> {
-  constructor(readonly userId: string) {
-    super();
-  }
-}
-
-@QueryHandler(GetUserProfileQuery)
-export class GetUserProfileHandler implements IQueryHandler<
-  GetUserProfileQuery,
-  UserProfileResult
-> {
-  constructor(@Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort) {}
-
-  async execute(query: GetUserProfileQuery): Promise<UserProfileResult> {
-    const user = await this.users.findById(query.userId);
-    if (!user) throw userNotFound();
-    return {
-      id: user.id,
-      email: user.email.toString(),
-      name: user.name,
-      role: user.role,
-      status: user.status,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    };
-  }
-}
-```
-
-Build the exception in a factory (`users/application/user-errors.ts`) with
-`fieldProblem(...)`. The function sets the `title` that matches the `kind`. The
-default title is correct for `validation` only.
-
-Cursor-paginated list (`organizations/application/queries/list-members.ts`):
-
-```typescript
-export interface ListMembersResult {
-  data: MemberListItemDto[];
-  hasMore: boolean;
-  lastCursor: string | null;
-}
-
-export class ListMembersQuery extends Query<ListMembersResult> {
-  constructor(organizationId: string, limit: number, filters: ListMembersFilters = {}) {
-    super();
-    // assigns organizationId, limit, startingAfter, role, status and search
-  }
-}
-```
-
-The handler calls `members.findAllCursor(...)`, maps records to
-`MemberListItemDto`, and computes `lastCursor` via `lastCursorOf(items)` — see
-[`architecture.md`](./architecture.md) for the cursor contract.
-
-**Rules**: domain-not-found is a `DomainException({ kind: 'not_found' })`, never a
-raw NestJS `NotFoundException` — the global exception filter maps `kind` to the
-status and renders RFC 9457 Problem Details. See [error-handling.md](./error-handling.md).
+- A list calls `findAllCursor()` and returns `{ data, hasMore, lastCursor }`, with `lastCursor` from
+  `lastCursorOf(items)`. Read [Pagination Strategy](./architecture.md#pagination-strategy).
+- An absent resource is a `DomainException` of kind `not_found`, never a `NotFoundException`. Build it in
+  an errors file with `fieldProblem(...)`, as `users/application/user-errors.ts` does. That function sets
+  the `title` of the `kind`. The default title fits only `validation`.
 
 ### Application result types — pure TS (leaf: operation file; engine: `application/dto/`)
 
-A **pure TypeScript interface, no decorators**, declared in the operation
-file that produces it (leaf) or in `application/dto/<name>.dto.ts` when
-several engine operations share it (`organizations`'
-`application/dto/organization-role-application.dto.ts` and
-`application/dto/member-list-item.dto.ts`). Application code must stay
-framework-agnostic — the same handler could run from REST, GraphQL, or a
-queue consumer.
+An interface without decorators, so the handler also works for GraphQL and jobs. Declare it in the file of
+the operation. When several operations of an engine share it, put it in `application/dto/`.
+
+### `<name>.listener.ts` — domain-event subscribers
+
+An `@Injectable()` class with an `@OnEvent()` method that starts the reaction to one event. Example:
+`users/application/listeners/user-registered.listener.ts`.
 
 ```typescript
-// organizations/application/dto/member-list-item.dto.ts
-export interface MemberListItemDto {
-  id: string;
-  email: string;
-  name: string;
-  role: string;
-  status: UserStatusValue;
-  createdAt: Date;
-  updatedAt: Date;
-}
+@OnEvent(DOMAIN_EVENTS.USERS_REGISTERED, { async: true, promisify: true, suppressErrors: false })
+async handle(event: DomainEvent): Promise<void> { /* parse the payload, add the job */ }
 ```
 
-**Rules**: never reuse an application DTO as a controller's response type —
-see the placement table under `<ctx>.dto.ts` below.
-
-### `<ctx>-registered.listener.ts` — domain-event subscribers
-
-An `@Injectable()` class with an `@OnEvent(eventType)` method — a NestJS
-event-emitter subscriber, not a CQRS handler. It's where a domain event turns
-into a side effect. Create one per event type needing a reaction in this
-process.
-
-```typescript
-// libs/modules/src/users/application/listeners/user-registered.listener.ts
-@Injectable()
-export class UserRegisteredListener {
-  constructor(@InjectQueue(QUEUE_NAMES.EMAIL_NOTIFICATION) private readonly emailQueue: Queue) {}
-
-  // promisify + suppressErrors:false so a throw propagates to EventBusService.publish — the outbox
-  // relay then records lastError and retries. Swallowed here, the event would look delivered.
-  @OnEvent('users.registered', { async: true, promisify: true, suppressErrors: false })
-  async handle(event: DomainEvent): Promise<void> {
-    const jobId = `welcome-email__${event.eventId}`; // BullMQ rejects ':' — use '__'
-    await this.emailQueue.add(
-      'welcome-email',
-      {
-        to: event.payload.email,
-        subject: 'Welcome to the platform!',
-        body: 'Your account is ready.',
-        templateId: 'welcome',
-        variables: { userId: event.aggregateId, email: event.payload.email },
-      },
-      { jobId, attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
-    );
-  }
-}
-```
-
-Using `event.eventId` in the `jobId` makes enqueueing idempotent — BullMQ
-dedupes on `jobId`, so outbox redelivery never sends a second email.
-
-**Rules**: `@OnEvent` is driven by `EventBusService`/the outbox relay, unrelated
-to `@nestjs/cqrs`'s `EventBus`/`AggregateRoot` (not used for domain events
-here). BullMQ custom `jobId`s must never contain `:`.
+- Keep these three options. Without them, Nest hides an error and the relay marks the event as delivered.
+- Parse `event.payload` with the schema of the contract. The relay rebuilds the event from a row, so the
+  type proves nothing.
+- Delivery is at least once. Put `event.eventId` in the `jobId`, because BullMQ ignores a second job with
+  the same id. A `jobId` must not contain `:`. Use `__`.
 
 ### `prisma-<ctx>.repository.ts` — the Prisma adapter
 
-An `@Injectable()` implementing a repository port, talking to Prisma — the
-only kind of file in the context that reads or writes a table. A command
-handler never imports `PrismaService`: it opens a transaction through `TRANSACTION_PORT`. The row types
-come from that same barrel. Create one per repository port.
+The only kind of file in a context that reads or writes a table. It implements one repository port and
+injects `PrismaService`.
 
-```typescript
-// libs/modules/src/users/infrastructure/repositories/prisma-user.repository.ts
-@Injectable()
-export class PrismaUserRepository implements UserRepositoryPort {
-  constructor(private readonly prisma: PrismaService) {}
-
-  private mapToEntity(raw: UserRow): User {
-    return User.reconstitute({
-      id: raw.id,
-      name: raw.name,
-      email: raw.email,
-      role: raw.role as UserRole,
-      status: raw.status as UserStatus,
-      createdAt: raw.createdAt,
-      updatedAt: raw.updatedAt,
-    });
-  }
-
-  // writeTarget(), not readTarget() — /users/me reads immediately after sign-up; replica lag would return null.
-  async findById(id: string): Promise<User | null> {
-    const raw = await this.prisma.writeTarget().orm.public.User.where({ id }).first();
-    return raw ? this.mapToEntity(raw) : null;
-  }
-}
-```
-
-`this.prisma.writeTarget()` serves `findById` and every write — the
-primary client, or the ambient transaction when `transaction(...)` is
-open. `this.prisma.readTarget()` serves the `findAllCursor` lists that tolerate lag — the replica when
-`DATABASE_REPLICA_URL` is set, falling back to the primary. Lint refuses a query
-through `prisma.db` / `prisma.dbRead`: those bypass the AsyncLocalStorage
-transaction and silently lose outbox atomicity. See
-[`architecture.md`](./architecture.md) for the read-your-writes rule and
-`docs/contributor-gotchas.md` for the transaction accessor contract.
-
-**Rules**: translate database errors here (`isUniqueViolation(error)` → `DomainException` with
-`kind: 'conflict'` and the domain `code`; every other database error is re-thrown
-for the global filter to mask) so callers never see a raw database
-error. This is the only place `User.reconstitute()` runs outside a test
-factory.
+- Use `writeTarget()`, `readTarget()` or, for a table with row-level security, `runTenantScoped()`. Read
+  the [accessors](../libs/infra/src/database/README.md#repository-accessors). Lint refuses `prisma.db` and
+  `prisma.dbRead`, which lose the open transaction.
+- Translate database errors here: `isUniqueViolation(error)` becomes a `DomainException` of kind
+  `conflict`. Throw each other database error again, and the global filter masks it.
+- An adapter has no spec. The behaviour suite runs it with real PostgreSQL.
 
 #### Concurrent writes
 
-Three aggregates have compare-and-set protection: feature flags, organization
-roles and teams. Each of them carries a `version` column. Other aggregates, for
-example `User`, have no `version` column, and their updates use
-last-write-wins. Add a `version` column before you rely on this protection for
-a new aggregate. The entity holds the
-`version` it was read with, and the repository uses that value as the expected
-version. An update is a compare-and-set: the `where` clause matches the row
-key, the tenant column and `version` together. Never expose `version` in a DTO, an
-application result or an event payload.
+Feature flags, organization roles and teams have a `version` column, and their updates are a
+compare-and-set. Other aggregates use last-write-wins. Add a `version` column before you rely on this
+protection.
 
-- If only Nest writes the table (`feature_flags`), increment the version in the
-  same statement: `data: { ..., version: { increment: 1 } }`.
-- If Better Auth also writes the table (`organization_roles`, `teams`), do not
-  increment in Nest. A `BEFORE UPDATE` trigger in the init migration increments
-  the version when a business column changes. A change to a counter that Better
-  Auth keeps, for example `teams.memberCount`, does not increment it.
-
-When the compare-and-set matches zero rows, the repository reads the row again
-with the same tenant predicate. It returns `'not_found'` if the row is absent,
-and `'stale'` if the row exists. The handler maps the result with an exhaustive
-`switch`. It maps `'stale'` to a `DomainException` with `kind: 'conflict'`,
-`code: ERROR_CODES.CONFLICT` and `permanent: false`, because a retry on fresh
-data can succeed.
-
-**Testing**: an adapter has no spec of its own. The behaviour suite of the
-context runs it through the commands and queries, with real PostgreSQL. Read
-[Testing](./code-standards.md#testing).
+- The `where` clause matches the key, the tenant column and the `version` that the entity was read with.
+- If only Nest writes the table (`feature_flags`), increment the version in the same statement.
+- If Better Auth also writes the table (`organization_roles`, `teams`), do not increment in Nest. A
+  `BEFORE UPDATE` trigger does it when a business column changes, but not for `teams.memberCount`.
+- If no row matches, the repository reads again with the same tenant predicate and returns `'not_found'`
+  or `'stale'`. The handler maps the result with an exhaustive `switch`. `'stale'` becomes `conflict`,
+  `ERROR_CODES.CONFLICT` and `permanent: false`, because a retry on fresh data can succeed.
+- Never expose `version` in a DTO, a result or an event payload.
 
 ### `<ctx>.controller.ts` — HTTP handlers
 
-A `@Controller()` with route methods — the **only** file allowed to inject
-`QueryBus`/`CommandBus` and map HTTP concerns onto a dispatch call. Create one
-per resource/route group.
+Routes that map HTTP to a dispatch through `CommandBus` or `QueryBus`:
 
 ```typescript
-// libs/modules/src/users/presentation/controllers/users.controller.ts
-// No @UseGuards here: BetterAuthGuard and RolesGuard are registered globally as APP_GUARD in
-// apps/api. Routes are authenticated by default — @Public() opts out, @Roles() narrows.
-// @ApiCookieAuth only documents that; it enforces nothing.
-@ApiTags('users')
-@Controller('users')
-@ApiCookieAuth('session')
-export class UsersController {
-  constructor(private readonly queryBus: QueryBus) {}
-
-  @Get('me')
-  @AnySignedInCaller()
-  @ApiOkResponse({ type: UserProfileResponseDto, description: 'The current user profile.' })
-  @ApiCommonErrors({ validation: false, notFound: true })
-  getProfile(@CurrentUser() user: AuthenticatedSession): Promise<UserProfileResponseDto> {
-    return this.queryBus.execute(new GetUserProfileQuery(user.userId));
-  }
+@Get('me')
+@AnySignedInCaller()
+@ApiOkResponse({ type: UserProfileResponseDto, description: 'The current user profile.' })
+@ApiCommonErrors({ validation: false, notFound: true })
+getProfile(@CurrentUser() user: AuthenticatedSession): Promise<UserProfileResponseDto> {
+  return this.queryBus.execute(new GetUserProfileQuery(user.userId));
 }
 ```
 
-`ListMembersQuery` of `organizations` is dispatched the same way, but from
-`AdminUsersController` in the `admin` **composition** lib — the admin surface
-groups routes of several contexts, while `/users/me` is self-service. This is the
-concrete instance of "composition orchestrates, modules own the rule" (see
-[`architecture.md`](./architecture.md)).
-
-**Rules**: never inject a handler directly, always the bus. Decorate with
-`@ApiCommonErrors` for RFC 9457 Swagger docs. Return the presentation
-response DTO, not the application result type. Route-scoped param decorators
-belong in a shared lib, not the context: use `@CurrentUser()` from
-`@nestjs-fastify-nx/infra/auth`, which returns `AuthenticatedSession` and
-works for both REST and GraphQL — a per-context copy would duplicate the type
-and force every module to re-cast `@Req() req: FastifyRequest & { user } }`.
-`AuthenticatedSession` is what `BetterAuthGuard` attaches to the request —
-don't confuse it with the `User` entity, and don't redefine it per context.
+- The guards are global, so do not add `@UseGuards`. Each route declares `@RequirePermission()`,
+  `@Roles()`, `@Public()` or `@AnySignedInCaller()`. `@ApiCookieAuth` only documents.
+- Read the caller with `@CurrentUser()` from `@nestjs-fastify-nx/infra/auth`. It works for REST and
+  GraphQL. Do not copy it or its type `AuthenticatedSession` into a context.
+- Return the presentation DTO, and document errors with `@ApiCommonErrors`.
+- A route that combines contexts goes in a composition lib, such as `AdminUsersController` in `admin`.
 
 ### `<ctx>.dto.ts` — request/response DTOs
 
-A class with `class-validator` decorators for requests and
-`@nestjs/swagger`'s `@ApiProperty` for responses. `class-validator` belongs
-only in DTO files; `@nestjs/swagger` only in presentation DTOs and controllers
-(`<ctx>.dto.ts` / `<ctx>.controller.ts` in a leaf, `presentation/**` in an
-engine) — the files that carry `@ApiTags`/`@ApiOkResponse`. Operation files
-and ports stay framework-agnostic (enforced by ESLint). Create one per
-request/response shape.
+Classes with `class-validator` for requests and `@ApiProperty` for responses. A list filter extends
+`CursorPaginationDto`, which adds `limit` and `startingAfter`.
 
-```typescript
-// in sessions.dto.ts
-export class ListSessionsFilterDto extends CursorPaginationDto {
-  @ApiPropertyOptional({
-    description: 'Hide sessions that have already expired. Defaults to true.',
-    type: Boolean,
-    default: true,
-  })
-  @IsOptional()
-  @IsBoolean()
-  activeOnly?: boolean;
-}
-```
+| Type                                     | Role         | Decorators                                 |
+| ---------------------------------------- | ------------ | ------------------------------------------ |
+| `UserProfileResult`, `MemberListItemDto` | Application  | None                                       |
+| `UserProfileResponseDto`                 | Presentation | `@ApiProperty`                             |
+| `ListMembersFilterDto`                   | Presentation | `class-validator` + `@ApiPropertyOptional` |
 
-Extending `CursorPaginationDto` picks up shared `limit`/`startingAfter` query
-fields without redeclaring them.
-
-**Which DTO lives where, and why**:
-
-| DTO                       | File role    | Decorators                                 | Reason                                                      |
-| ------------------------- | ------------ | ------------------------------------------ | ----------------------------------------------------------- |
-| `UserProfileResult`       | application  | none                                       | pure use-case output, reusable from GraphQL/queue consumers |
-| `MemberListItemDto`       | application  | none                                       | shaped for the query handler, not HTTP                      |
-| `UserProfileResponseDto`  | presentation | `@ApiProperty`                             | Swagger contract for `GET /users/me`                        |
-| `UserListItemResponseDto` | presentation | `@ApiProperty`                             | Swagger contract for the admin list item                    |
-| `ListMembersFilterDto`    | presentation | `class-validator` + `@ApiPropertyOptional` | validates + documents the incoming query string             |
-
-**Rules**: never let `@nestjs/swagger` or `class-validator` leak into an
-operation file, a port, or a module. In a leaf the presentation DTO lives in
-`<ctx>.dto.ts`; in an engine it lives under `presentation/dto/`. If you're
-importing an application type into a controller's `@ApiOkResponse`, create the
-presentation counterpart under `presentation/` instead.
+- Never use an application type in `@ApiOkResponse`. Make the presentation class.
+- For the permitted imports of each file, read [DTOs](./code-standards.md#dtos).
 
 ### `<ctx>.module.ts` — the module wiring
 
-The `@Module({...})` registering controllers, providers (including the
-port→adapter binding), and imports.
+Registers the controllers, the handlers and the port bindings.
 
-```typescript
-// libs/modules/src/users/users.module.ts
-// @Global() because the module exports a port that its contract/ publishes.
-@Global()
-@Module({
-  imports: [UsersListenersModule],
-  controllers: [UsersController],
-  providers: [
-    { provide: USER_REPOSITORY_PORT, useClass: PrismaUserRepository },
-    // Query handlers registered with the global QueryBus by CqrsModule's explorer;
-    // consumers dispatch via QueryBus, so they aren't exported for direct DI.
-    GetUserProfileHandler,
-    { provide: USER_DIRECTORY_PORT, useClass: UserDirectory },
-  ],
-  exports: [USER_DIRECTORY_PORT],
-})
-export class UsersModule {}
-```
-
-Importing `UsersListenersModule` (rather than re-declaring `MessagingModule`
-/ `RedisQueueModule` / the Bull queue registration here too) pulls in
-`UserRegisteredListener` without registering it twice. Never export a
-repository token: a repository is private to its context, and lint rejects the
-export. A module exports only the token of a port that its `contract/`
-publishes. Never export a handler, they're found by the CQRS bus explorer purely
-because they're in `providers`.
-
-**The `*-listeners.module.ts` split** (`users-listeners.module.ts`) is not a tier marker. A context
-with a listener must have one, because only `apps/scheduler` runs the outbox relay. Import it in
-`apps/scheduler/src/app/app.module.ts`. `pnpm check:workspace` reports a listener that the scheduler
-does not provide.
-`users` and `audit-log` keep it in its own file, and `notifications` declares
-`NotificationsListenersModule` in `notifications.module.ts`:
-
-```typescript
-// Listeners-only slice for hosts that should not load the HTTP controller
-// (e.g. scheduler/worker). Pulls in the same EventEmitter2 instance
-// MessagingModule wires up so @OnEvent('users.*') subscriptions receive
-// deliveries published by the outbox relay.
-@Module({
-  imports: [
-    MessagingModule,
-    RedisQueueModule,
-    BullModule.registerQueue({ name: QUEUE_NAMES.EMAIL_NOTIFICATION }),
-  ],
-  providers: [UserRegisteredListener],
-})
-export class UsersListenersModule {}
-```
-
-The scheduler does not need `UsersController` or its Swagger metadata, but it needs
-`UserRegisteredListener` to receive `users.registered` events. Thus it imports this slice and not
-the full module.
-
-**Rules**: one context folder can never import another (`libs-groups/no-cross-context-imports`).
-Cross-context data sharing goes through `scope:composition` or a domain
-event, or through a declared edge to the `contract/` of another context
-(see below).
+- Export only the token of a port that `contract/` publishes, and mark that module `@Global()`. Never
+  export a handler or a repository token.
+- **A context with a listener needs a listeners module**, because only `apps/scheduler` runs the outbox
+  relay. It holds the listener and its queues, without the controllers. Import it in
+  `apps/scheduler/src/app/app.module.ts`. `pnpm check:workspace` reports a listener that the scheduler
+  does not provide.
+- If the main module also needs the listener, import the listeners module, as `UsersModule` does. Do not
+  declare the listener again.
 
 ### `index.ts` — the public barrel
 
-The only file other libs may import from, apart from `contract/index.ts` — the
-group package's exports map resolves `@nestjs-fastify-nx/modules/users` to it.
-
-```typescript
-// libs/modules/src/users/index.ts
-export { UsersModule } from './users.module';
-export { UsersListenersModule } from './users-listeners.module';
-export { UserRole, UserStatus } from './domain/entities/user.entity';
-
-// Queries + result types for cross-cutting consumers (GraphQL, admin composition)
-// to dispatch through the QueryBus. Handlers stay internal.
-export {
-  GetUserProfileQuery,
-  type UserProfileResult,
-} from './application/queries/get-user-profile';
-
-export { UserProfileResponseDto } from './presentation/dto/auth-response.dto';
-```
-
-**Rules**: export only what a consumer genuinely needs — handlers, the entity
-class, and adapter internals stay unexported. Adding to the barrel is
-a deliberate API decision.
+The only entry for other libs, apart from `contract/index.ts`. Export the module, the commands, the
+queries, their result types and the enums that a consumer needs. Handlers, entities and adapters stay
+private.
 
 ### `contract/` — the published contract (optional)
 
-A context that publishes domain events, or a port for other contexts, may add
-`contract/index.ts`. The
-exports map resolves `@nestjs-fastify-nx/modules/<ctx>/contract` to it. Add the
-`./<ctx>/contract` entry to `libs/modules/package.json`. The `./*` entry is not
-sufficient, because `@nx/enforce-module-boundaries` compares only literal
-entries, and then refuses the import from another context. A
-contract holds only what other contexts may depend on: one zod payload
-schema per event with its inferred type, and the ports that other contexts call. `organizations`, `users`,
-`feature-flags` and `api-keys` publish one.
+What other contexts can depend on: one zod schema for each event payload with its inferred type, and the
+ports that other contexts call. Example: `organizations/contract/organization-events.ts`.
 
-```typescript
-// libs/modules/src/organizations/contract/organization-events.ts
-export const organizationMemberAddedPayloadSchema = z.object({
-  userId: z.uuid(),
-  role: z.string(),
-});
-export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAddedPayloadSchema>;
-```
-
-- The publisher types its payload as the inferred type, so a missing field is
-  a compile error. A schema for a trigger-produced event matches the trigger
-  SQL, and an integration spec parses the stored row with it.
-- The owning context imports its contract by a relative path. Apps and
-  `libs/composition/*` import the package subpath freely. Another context
-  imports it only along an edge in `CONTRACT_EDGES`
-  (`tools/generators/src/eslint-rules/context-edges.map.mjs`) or in `contractEdges`
-  (`project.map.mjs` in the same folder), and the
-  edges must stay acyclic. Today the edges are `notifications → organizations`,
+- Add the `./<ctx>/contract` entry to `libs/modules/package.json`. The `./*` entry is not sufficient,
+  because `@nx/enforce-module-boundaries` compares only literal entries.
+- A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files of its own `contract/`.
+- The owner imports its contract by a relative path. Apps and composition import it freely. Another
+  context needs an edge in `CONTRACT_EDGES`
+  (`tools/generators/src/eslint-rules/context-edges.map.mjs`) or in `contractEdges` (`project.map.mjs` in
+  the same folder). The edges must stay acyclic. Today they are `notifications → organizations`,
   `organizations → users` and `users → sessions`.
-- A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files
-  inside its own `contract/` folder. Lint rejects anything else.
-- A consumer that records every stream (`audit-log`) keeps its own tolerant
-  local schema with only the fields it reads. It needs no edge.
+
+**Events**
+
+- The publisher types its payload with the inferred type, so a missing field is a compile error. The schema
+  of a trigger event matches the trigger SQL, and an integration spec parses the stored row with it.
 - Event names stay in `DOMAIN_EVENTS` in `@nestjs-fastify-nx/shared`.
-- A port in a contract is an interface, its injection token, and its input and
-  result types. `users` publishes `USER_DIRECTORY_PORT`.
-- A port does not take a row lock for its caller. A rule across two contexts
-  that must hold at the commit is a constraint or a trigger.
-- The types of a port use primitives and types from `@nestjs-fastify-nx/shared`.
-  A value object stays inside the owning context.
-- The owning context implements the port. Do not put a port of a context in
-  `libs/core`: `libs/core` holds only the ports of technical capabilities.
-- The module that provides the port is `@Global()` and exports the token. The app
-  imports that module one time. A consumer injects the token from the contract.
+- `audit-log` records each stream. It keeps its own tolerant schema and needs no edge.
+
+**Ports**
+
+- A port is an interface, its token, and its input and result types, such as `USER_DIRECTORY_PORT` of
+  `users`. The types use primitives and `@nestjs-fastify-nx/shared` only, never a value object.
+- The owner implements the port. `libs/core` holds only the ports of technical capabilities.
+- The app imports the `@Global()` module of the owner one time, and the consumer injects the token.
+- A port does not lock a row for its caller. A rule across two contexts that must hold at commit is a
+  constraint or a trigger.
 
 ### Table ownership
 
-Each Prisma model has one owner in
-`tools/generators/src/eslint-rules/table-ownership.map.mjs`: a context folder,
-or an infra folder for tables that no context owns (`outbox_events`,
-`accounts`, `verifications`). `libs-groups/prisma-table-ownership` reports a
-delegate call (`client.featureFlag.findMany`), a relation key inside a query
-(`memberships: { some: ... }`, `include: { memberships: ... }`) or a raw-SQL
-table name when the context, infra folder or app does not own the table. Only the
-owner writes a table. `TABLE_GRANTS` in the same file declares each read of a table
-of another owner, with a reason and a spec. The rule is type-aware: it fires only when the receiver is the Prisma
-client or a transaction client, so `session.user` or `dto.team` never match.
-It follows a constant or a function to its file. It reports a value that it cannot
-follow when the type of the value can reach a table that the accessor cannot read.
-A new model without an owner fails the map spec. See
-[`scaling-to-services.md`](./scaling-to-services.md#table-ownership) for the
-declared reads.
+Each Prisma model has one owner in `tools/generators/src/eslint-rules/table-ownership.map.mjs`: a context,
+or an infra folder. Only the owner writes the table. `TABLE_GRANTS` declares each read by another accessor,
+with a reason and a spec. For the current reads, read
+[Scaling to services](./scaling-to-services.md#table-ownership).
+
+`libs-groups/prisma-table-ownership` reports a delegate call, a relation key in a query and a table name in
+raw SQL. It uses types, so `session.user` or `dto.team` never match. It follows a constant or a function to
+its file, and reports a value that it cannot follow if the value can reach a forbidden table. A model
+without an owner fails the map spec.
 
 ### `testing/` — row builders and fakes of external services
 
-Use this folder for code that more than one suite of the context needs:
+Code that more than one suite of the context needs:
 
-- Builders of rows, for example `organizations/testing/organization-rows.ts`. A builder
-  returns data, and the suite writes it with `harness.owner.db`.
-- A fake of a service that is outside the process, for example
-  `upload/testing/in-memory-object-storage.ts`. A suite gives it to
-  `createModuleHarness()` in `overrides`.
+- **Row builders**, such as `organizations/testing/organization-rows.ts`. A builder returns data, and the
+  suite writes it with `harness.owner.db`.
+- **Fakes of external services**, such as `upload/testing/in-memory-object-storage.ts`. Pass one to
+  `createModuleHarness()` in `overrides`. It must obey the contract of its port.
 
-**Rules**: do not write a fake repository. Lint refuses it, because a fake accepts
-a query that PostgreSQL refuses. A fake of a service must obey the contract of its
-port. The boundary lint rules do not apply to `*.spec.ts`. In `testing/**`, the Nx
-tags, the edges between contexts and the table owners still apply.
+Do not write a fake repository: lint refuses it, because a fake accepts a query that PostgreSQL refuses.
 
-Two mechanical points that cost a CI round trip each when missed:
+Two faults that CI or the commit hook finds:
 
-- **Do not mark a fake's methods `async` unless they `await` something.**
-  `@typescript-eslint/require-await` fails the lint step. Return
-  `Promise.resolve(value)` instead — the port's signature is unchanged.
-- **Generate id and secret fixtures rather than hardcoding them.** A literal
-  UUID or `sk_…` string assigned to a name containing `key`/`credential` trips
-  the Gitleaks pre-commit hook, and renaming the constant only moves the
-  problem. Use `generateId()` from `@nestjs-fastify-nx/shared`, or the
-  `generateApiKey()` of the `api-keys` context.
+- A method of a fake that is `async` without an `await` fails `@typescript-eslint/require-await`. Return
+  `Promise.resolve(value)`.
+- A literal UUID or `sk_…` string with a name such as `key` or `credential` fails Gitleaks. Use
+  `generateId()`, or `generateApiKey()` of the `api-keys` context.
 
-**Coverage**: no threshold applies. To find code that no test runs, use
-`VITEST_LANE=all pnpm nx test modules -- --coverage`. It counts the unit specs and the
-behaviour suites together.
+No coverage threshold applies. To find code that no test runs, use
+`VITEST_LANE=all pnpm nx test modules -- --coverage`.
 
 ## 5. Putting it together — adding a feature
 
-Say you're adding "update display name" to `users`. Touch files in order
-(new context → run `pnpm gen:module <name>` first; see
-[`creating-a-module.md`](./creating-a-module.md)):
+To add "update display name" to `users`:
 
-1. **`domain/entities/user.entity.ts`** — VO/validation if needed, a method on
-   `User` for the invariant, a `UserNameChanged` event if other contexts must
-   react.
-2. **`domain/ports/user-repository.port.ts`** — extend `UserRepositoryPort`
-   with the persistence operation that the feature needs, for example
-   `rename()`. Better Auth creates the user, so the port has no `save()`.
-3. **`application/commands/update-user-name.ts`** — colocate
-   `UpdateUserNameCommand` + `UpdateUserNameHandler`: load the entity via the
-   port, call the domain method, write through the port.
-4. **`infrastructure/repositories/prisma-user.repository.ts`** — update the
-   adapter if the new field needs mapping.
-5. **`presentation/dto/auth-response.dto.ts`** — request DTO (`class-validator`);
-   response DTO if the shape changed.
-6. **`presentation/controllers/users.controller.ts`** — add the route, inject
-   `CommandBus`, dispatch the command.
-7. **`users.module.ts`** — register the new handler in `providers`.
-8. **`index.ts`** — export the command/result/DTOs only if a composition lib
-   or another app needs to dispatch it directly.
-9. **Tests** — only if the feature adds a rule that
-   [When to write a test](./code-standards.md#when-to-write-a-test) names. Test a rule of
-   the entity in `user.entity.spec.ts`, and a rule of the command in
-   `users.integration.spec.ts`. Add an e2e spec (`apps/api/e2e/`) only if the feature is
-   part of a flow across contexts.
-
-Cross-reference [`architecture.md`](./architecture.md) for boundary rules,
-the eventing contract, and API conventions, and
-[`code-standards.md`](./code-standards.md) for logging/error-handling
-conventions inside handlers and repositories.
+1. `domain/entities/user.entity.ts`: a method for the rule.
+2. `domain/ports/user-repository.port.ts`: the persistence operation, for example `rename()`.
+3. `application/commands/update-user-name.ts`: the command and its handler. If other contexts must react,
+   add an event and its schema in `contract/`.
+4. `infrastructure/repositories/prisma-user.repository.ts`: the operation of the port.
+5. `presentation/dto/`: the request DTO, and the response DTO if the shape changed.
+6. `presentation/controllers/users.controller.ts`: the route.
+7. `users.module.ts`: the handler in `providers`.
+8. `index.ts`: the command, only if an app or a composition lib dispatches it.
+9. A test, only if [When to write a test](./code-standards.md#when-to-write-a-test) names the rule: an
+   entity rule in `user.entity.spec.ts`, a command rule in `users.integration.spec.ts`.
+10. `pnpm codegen:full`, because the API changed.

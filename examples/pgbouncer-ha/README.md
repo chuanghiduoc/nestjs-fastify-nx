@@ -1,56 +1,19 @@
 # PgBouncer HA overlay (2× pgbouncer + HAProxy)
 
-Eliminates the connection pooler as a single point of failure. Use this overlay
-when your deployment requires a **99.9 %+ uptime SLO** and a single pgbouncer
-crash would take down every API replica simultaneously.
-
-For simpler setups (uptime SLO < 99.9 %) the single-instance overlay at
-[`examples/pgbouncer/`](../pgbouncer/) is sufficient and cheaper to operate.
-
-## Architecture
+Two identical poolers behind HAProxy, for an uptime SLO of 99.9% or more. Below that, the
+[single overlay](../pgbouncer/README.md) is sufficient. This overlay does not make PostgreSQL highly available.
 
 ```text
-                   ┌──────────────────────────┐
-                   │   api  /  scheduler       │
-                   └────────────┬─────────────┘
-                                │ DATABASE_URL=postgresql://...@haproxy:6432/...
-                                ▼
-                   ┌──────────────────────────┐
-                   │         HAProxy           │  TCP mode, leastconn
-                   │    TCP healthcheck        │  failover within 4-6 s
-                   └──────┬───────────┬────────┘
-                          │           │
-               ┌──────────┘           └──────────┐
-               ▼                                  ▼
-  ┌────────────────────┐             ┌────────────────────┐
-  │    pgbouncer-1      │             │    pgbouncer-2      │
-  │  (transaction mode) │             │  (transaction mode) │
-  └──────────┬─────────┘             └──────────┬─────────┘
-             │                                   │
-             └─────────────┬─────────────────────┘
-                           ▼
-                  ┌─────────────────┐
-                  │    Postgres      │
-                  └─────────────────┘
+api, scheduler → haproxy:6432 (TCP, leastconn) → pgbouncer-1 / pgbouncer-2 → postgres
 ```
 
-Both pgbouncer instances are **identical** (same image, same config via YAML
-anchor). HAProxy distributes connections with `leastconn` and probes each
-backend every 2 s. If pgbouncer-1 crashes, HAProxy stops routing to it within
-4-6 s (`fall=3 × inter=2s`) and pgbouncer-2 carries all traffic. When
-pgbouncer-1 recovers, HAProxy re-admits it after 2 consecutive successes
-(`rise=2 × inter=2s = 4 s`). App services need no restart.
-
-> **Scope**: this overlay addresses pooler availability, NOT Postgres
-> availability. For HA Postgres use Patroni, Stolon, or a managed service
-> (RDS Multi-AZ, Cloud SQL HA, Supabase). See
-> [docs/deployment.md](../../docs/deployment.md) → "High-availability pooling".
+HAProxy checks each pooler every 2 s. It stops the traffic to a failed one in 4–6 s (`fall 3`) and uses it again
+after 4 s of good checks (`rise 2`). The apps need no restart.
 
 ## Enable
 
-> Run all commands below from the repository root (where `docker/` and `examples/` live).
-
-Layer all four compose files in order:
+Run the commands from the repository root: the overlay mounts `haproxy.cfg` through `${PWD}`. Keep the order of
+the files. For production, use `docker/compose.prod.yml` in place of `docker/compose.dev.yml`.
 
 ```bash
 docker compose --env-file .env \
@@ -61,79 +24,34 @@ docker compose --env-file .env \
   up -d
 ```
 
-This overlay:
+To validate the files first, replace `up -d` with `config --quiet`. It must exit 0.
 
-1. Sets `pgbouncer.deploy.replicas: 0` — a Swarm directive signalling that the
-   single instance is superseded. In plain `docker compose` (non-swarm) the
-   container still starts but receives no traffic because `api` and `scheduler`
-   now point at `haproxy:6432`, not `pgbouncer:6432`.
-2. Adds `pgbouncer-1` and `pgbouncer-2` with identical config (YAML anchor).
-3. Adds `haproxy` listening on port `6432`, health-checked by config validation.
-4. Overrides `DATABASE_URL` on `api` and `scheduler` to `haproxy:6432`.
+Then `docker compose ps pgbouncer-1 pgbouncer-2 haproxy` must show three healthy services. The healthcheck of
+HAProxy validates only its config, not the backends.
 
-### Validate compose config before deploy
-
-```bash
-docker compose --env-file .env \
-  -f docker/compose.yml \
-  -f docker/compose.dev.yml \
-  -f examples/pgbouncer/compose.pgbouncer.yml \
-  -f examples/pgbouncer-ha/compose.pgbouncer-ha.yml \
-  config --quiet
-# Must exit 0 — confirms YAML is valid and all variable references resolve.
-```
-
-### Confirm services are healthy
-
-```bash
-docker compose ps pgbouncer-1 pgbouncer-2 haproxy
-# Expected: all three "healthy"
-```
+The first `pgbouncer` service has `deploy.replicas: 0`. If its container still starts, it receives no traffic.
 
 ## Verify failover
 
 ```bash
-# 1. Kill one pgbouncer instance
+# 1. Stop one pooler. Open connections drop, and the apps connect again on the next query.
 docker compose kill pgbouncer-1
 
-# 2. App should see < 5 s downtime as HAProxy fails over to pgbouncer-2.
-#    Existing idle connections are dropped; Prisma reconnects on next query.
-
-# 3. Confirm pgbouncer-2 is carrying traffic (backend connection count rises)
+# 2. Check that the connections come from pgbouncer-2 only (compare client_addr).
 docker compose exec postgres psql -U postgres -c \
-  "SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE 'pgbouncer%';"
+  "SELECT usename, client_addr, count(*) FROM pg_stat_activity GROUP BY 1, 2;"
 
-# 4. Restore pgbouncer-1
+# 3. Start it again. HAProxy uses it after about 4 s.
 docker compose start pgbouncer-1
-# HAProxy picks it back up within 4 s (rise=2 × inter=2s).
 ```
 
 ## Production hardening
 
-### Credentials
+- **Credentials:** the poolers hold only the api and scheduler roles. See
+  [Database roles](../pgbouncer/README.md#database-roles).
+- **HAProxy is now the single point of failure.** Run one HAProxy on each app node, put a cloud TCP load balancer
+  in front of two of them, or float a virtual IP with Keepalived.
+- **TLS:** the overlay does not encrypt the traffic. On an untrusted network, configure `client_tls_*` and
+  `server_tls_*` in pgbouncer. HAProxy passes the bytes through.
 
-The overlay uses the api and scheduler roles only. See
-[Database roles](../pgbouncer/README.md#database-roles).
-
-### HAProxy is the remaining SPOF
-
-With two pgbouncers behind HAProxy, the pooler layer is highly available. HAProxy
-itself is now the single point of failure. Options to address this:
-
-- **App-node sidecar**: run one HAProxy container on each app node (same
-  backend list). Each app connects to `localhost:6432`. A node-level crash
-  takes that node's haproxy with it but leaves the others unaffected.
-- **Cloud load-balancer**: put a TCP NLB (AWS NLB, GCP TCP LB, Azure LB) in
-  front of two HAProxy containers. The cloud LB handles haproxy HA.
-- **VIP / Keepalived**: for on-prem, use Keepalived to float a VIP between two
-  HAProxy hosts.
-
-Choose the option that matches your infrastructure — documenting the trade-offs
-is more valuable than prescribing one approach for all consumers.
-
-### TLS
-
-This template does not terminate TLS between HAProxy and pgbouncer. For
-zero-trust networks, configure pgbouncer's `server_tls_*` settings and run
-HAProxy in TCP passthrough mode — connections are encrypted end-to-end and
-HAProxy only proxies the bytes without decrypting.
+For faults, see [Troubleshooting](../../docs/troubleshooting.md#ha-pgbouncer-2--haproxy).

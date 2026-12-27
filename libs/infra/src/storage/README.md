@@ -1,41 +1,19 @@
 # storage
 
-The object storage adapters: S3 (SDK v3 with presigned URLs, served by Garage in
-dev) and the local disk. `STORAGE_DRIVER` selects the adapter.
+The adapters of `StoragePort`: S3 (Garage in development) and the local disk. `STORAGE_DRIVER` selects one:
+`s3` (default) or `local`.
 
 **Tag**: `scope:infra`.
 
-## Public API
+| Import                                                  | Purpose                                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `StorageModule` from `@nestjs-fastify-nx/infra/storage` | Registers the adapter. It is not global: import it where you need it    |
+| `STORAGE_PORT` from `@nestjs-fastify-nx/core`           | The port: `@Inject(STORAGE_PORT) private readonly storage: StoragePort` |
+| `OBJECT_EXPIRY_PORT` from `@nestjs-fastify-nx/core`     | Deletes expired staging objects. S3 uses a lifecycle rule of the bucket |
 
-| Import                                                       | Purpose                                                                         |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `StorageModule` from `@nestjs-fastify-nx/infra/storage`      | Registers the adapter of the driver. Not `@Global`: import it where you need it |
-| `STORAGE_PORT`, `StoragePort` from `@nestjs-fastify-nx/core` | The port. Inject it with `@Inject(STORAGE_PORT) private readonly storage`       |
-| `OBJECT_EXPIRY_PORT` from `@nestjs-fastify-nx/core`          | Deletes expired staging objects. S3 does it with a lifecycle rule of the bucket |
+Only the `upload` context and `LocalStorageController` inject the port. Another context that attaches a file
+stores the id of the file.
 
-The types of the port are in `libs/core/src/lib/storage/storage.port.ts`.
-
-## Why a port?
-
-Application code does not know the S3 SDK. It depends on `StoragePort`, so a new
-provider is a new adapter in this folder.
-
-The operations of the `upload` context inject the port. The API, the worker and
-the scheduler dispatch commands of that context. `LocalStorageController` also
-injects the port, because it serves the HTTP routes of the local driver. A context that attaches a file
-to an entity stores the id of the file.
-
-## Configuration
-
-All settings come from environment variables:
-
-| Variable             | Default                 | Notes                                      |
-| -------------------- | ----------------------- | ------------------------------------------ |
-| `STORAGE_ENDPOINT`   | `http://localhost:9000` | S3-compatible endpoint                     |
-| `STORAGE_ACCESS_KEY` | `minioadmin`            | Set explicitly; Garage needs `GK` + 24 hex |
-| `STORAGE_SECRET_KEY` | `minioadmin`            | Set explicitly; Garage needs 64 hex        |
-| `STORAGE_BUCKET`     | `uploads`               | Default bucket name                        |
-| `STORAGE_REGION`     | `us-east-1`             | S3 region                                  |
-
-In dev, Garage runs as a Docker service exposing the S3 API at
-[http://localhost:9000](http://localhost:9000); `garage-init` provisions the bucket and key.
+For the variables, read [Storage](../../../../docs/environment.md#storage-s3-compatible). Garage refuses a key
+that is not `GK` + 24 hex characters, and a secret that is not 64 hex characters. In development,
+`garage-init` makes the bucket and the key, and the S3 API listens on `http://localhost:9000`.

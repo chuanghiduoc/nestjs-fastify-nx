@@ -3,54 +3,37 @@
 ## Prerequisites
 
 - Docker 24+ and Docker Compose v2
-- Access to a container registry (GHCR, ECR, Docker Hub)
-- PostgreSQL 19 and Redis 8 in production
-- S3-compatible storage (bundled Garage, or an external S3)
+- A container registry
+- PostgreSQL 19 and Redis 8
+- S3-compatible storage (Garage is bundled)
 
 ## Environment Variables
 
-Copy `.env.example` and fill in production values. See [Environment Variables](environment.md) for the full reference.
-
-Critical variables for production:
-
-```bash
-DATABASE_URL=postgresql://user:pass@host:5432/db
-REDIS_CACHE_HOST=redis-cache-host
-REDIS_QUEUE_HOST=redis-queue-host
-BETTER_AUTH_SECRET=<min-32-char-random-string>
-NODE_ENV=production
-CORS_ORIGINS=https://your-frontend.com
-```
+`./scripts/gen-env.sh --prod` writes the env files. Read [Docker Compose (Production)](#docker-compose-production) for the procedure and [Environment Variables](environment.md) for each variable.
 
 ## Building Images
 
 The [release workflow](../.github/workflows/release.yml) builds the images when a release pull request merges. A tag that you push by hand publishes nothing.
 
-To build manually:
+To build by hand:
 
 ```bash
-# Bake submits both targets (app, migration) as one BuildKit graph. Shared dependency and
-# Nx build stages execute once; service-specific production installs run in parallel.
 IMAGE_REGISTRY=your-registry IMAGE_NAMESPACE=your-project IMAGE_TAG=latest \
   docker buildx bake -f docker-bake.hcl production --load
 ```
 
-The wrapper uses the same Bake graph and optionally boots the prod-parity stack:
+`build-prod.sh` uses the same Bake file and can boot a smoke test:
 
 ```bash
-./scripts/build-prod.sh  # build images only; no stack is started or stopped
-# Optional smoke test: choose a local Docker context and a new project name.
+./scripts/build-prod.sh  # build only
 ./scripts/build-prod.sh --boot --context default --project nestjs-fastify-nx-smoke-check
-# Use local S3 and SMTP fixtures. Stop only the new project with the command printed on success.
 ```
 
-Smoke boot uses project-specific image tags and checks for both labelled resources and unlabelled name collisions before and after building. The final `compose.prod-smoke-db.yml` overlay points migrations and application roles at the project's own `postgres` service and `nestjs_smoke` database, with fresh credentials, no replica and no seed. Do not use this overlay for a deployment.
+`--boot` needs a local Docker context and an unused project name. It uses its own database, credentials, S3 and SMTP. On success it prints the command that stops the project. Do not use `compose.prod-smoke-db.yml` for a deployment.
 
 ## Database Migrations
 
-The boilerplate keeps one migration, `20260501T0000_init`. It creates the full schema, and the boilerplate has
-no database with data to keep. `pnpm check:workspace` refuses a second migration until a project
-freezes this one.
+The boilerplate keeps one migration, `20260501T0000_init`, which creates the full schema. `pnpm check:workspace` refuses a second one until a project freezes this one.
 
 | File                                         | Who writes it       | Content                                                               |
 | -------------------------------------------- | ------------------- | --------------------------------------------------------------------- |
@@ -71,31 +54,22 @@ To change the schema:
    pnpm db:deploy && pnpm db:seed
    ```
 
-**A database that ran an earlier `init` does not get the change.** If the contract changed,
-`prisma db migrate` stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`. If only `init.sql` changed, it
-prints "Already up to date" and exits with code 0. Refer to
-[The database has a different contract](./runbook.md#5a-the-database-has-a-different-contract).
+**A database that ran an earlier `init` does not get the change.** If the contract changed, `prisma db migrate` stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`. If only `init.sql` changed, it prints "Already up to date" and exits with code 0. Read [The database has a different contract](./runbook.md#5a-the-database-has-a-different-contract).
 
-**Do not run `prisma db update`**, although the error message suggests it. It deletes each table that
-the contract does not declare, and the monthly partitions of `audit_logs` are such tables.
+**Do not run `prisma db update`**, although the error message suggests it. It deletes each table that the contract does not declare, and the partitions of `audit_logs` are such tables.
 
 ### Before your project goes to production
 
 Stop the fold before the first deploy to a database with data to keep:
 
-1. Add `init` and its checksum to `frozenMigrations`. Read [Freeze the migrations that a database ran](./forking.md#freeze-the-migrations-that-a-database-ran).
-2. Write each later schema change as a new migration: change `contract.prisma`, then run
-   `pnpm db:generate` and `pnpm db:plan --name <slug>`. Prisma writes the migration and does not apply it.
-3. Add custom SQL to the new `migration.ts` with `rawSql()`, and run the file with `node` to write
-   `ops.json` again. Then run `pnpm db:deploy` to apply it.
-4. Do not edit a migration that a database has applied. If a migration is wrong, write a new migration
-   that corrects it.
+1. [Freeze the migrations that a database ran](./forking.md#freeze-the-migrations-that-a-database-ran).
+2. For each later schema change, edit `contract.prisma`, then run `pnpm db:generate` and `pnpm db:plan --name <slug>`. This writes a migration and does not apply it.
+3. Add custom SQL to the new `migration.ts` with `rawSql()`, and run the file with `node` to write `ops.json` again.
+4. Run `pnpm db:deploy` to apply it.
 
-Make each migration additive where possible. To change a column on a live table, expand first,
-backfill the data, and then contract in a later release. Do not reset a database that holds data,
-and do not edit the tables in its `prisma` schema.
+Never edit a migration that a database applied; write a new one that corrects it. Keep each migration additive: expand, backfill, and contract in a later release. Do not reset a database that holds data, and do not edit the tables in its `prisma` schema.
 
-Run migrations **before** you start the API:
+Run the migration image **before** you start the api:
 
 ```bash
 docker run --rm \
@@ -103,68 +77,41 @@ docker run --rm \
   ghcr.io/your-org/your-repo/migration:<version>
 ```
 
-The migration image only seeds the admin user when `RUN_SEED=true` is
-set; routine schema deploys leave user data untouched. Pass
-`SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` only when explicitly opting
-in:
-
-```bash
-docker run --rm \
-  -e DATABASE_URL=postgresql://... \
-  -e RUN_SEED=true \
-  -e SEED_ADMIN_EMAIL=admin@example.com \
-  -e SEED_ADMIN_PASSWORD=<strong-password> \
-  ghcr.io/your-org/your-repo/migration:<version>
-```
+To create the admin user in the same run, add `-e RUN_SEED=true -e SEED_ADMIN_EMAIL=... -e SEED_ADMIN_PASSWORD=...`.
 
 ## Docker Compose (Production)
 
-Each runtime connects as its own least-privilege Postgres role, its own Redis credentials and a
-bucket-scoped Garage key, so production needs `.env` (compose interpolation: role credentials,
-Garage node secrets, Redis passwords, image refs) plus one mode-0600 file per process containing only what
-that process uses. `gen-env.sh` writes all five with generated secrets and the right DSN in each —
-done by hand it is fifteen credentials and four DSNs, and compose reports only the first missing
-variable per run.
-
-`GARAGE_RPC_SECRET`/`GARAGE_ADMIN_TOKEN` stay in `.env` for the `garage` and `garage-init` containers
-only; the apps receive `STORAGE_ACCESS_KEY`/`STORAGE_SECRET_KEY`, the bucket-scoped key
-`garage-init` imports. `REDIS_CACHE_PASSWORD` reaches only `.env.api`; `REDIS_QUEUE_PASSWORD`
-reaches all three app env files.
+Compose reads `.env` for interpolation. Each process also gets its own mode-0600 file with only the credentials it uses. `gen-env.sh` writes all five files:
 
 ```bash
-./scripts/gen-env.sh --prod     # .env + .env.{api,worker,scheduler,migration}
-./scripts/gen-env.sh --check    # list everything still missing, in one pass; also fails when a
-                               # per-app file carries a credential that runtime must not hold
+./scripts/gen-env.sh --prod          # .env + .env.{api,worker,scheduler,migration}
+./scripts/gen-env.sh --check         # lists what is missing, and credentials in the wrong file
+./scripts/gen-env.sh --prod --force  # rebuilds the per-app files, for example after a new key
+```
 
-./scripts/gen-env.sh --prod --force   # rebuild the per-app files, for example after a new key
+Then:
 
-# Then replace the placeholders it cannot know: BETTER_AUTH_URL, FRONTEND_BASE_URL,
-# CORS_ORIGINS and MAIL_* (worker only) must point at your real hosts before this is exposed.
+1. Replace the placeholders `BETTER_AUTH_URL`, `FRONTEND_BASE_URL`, `CORS_ORIGINS`, `STORAGE_PUBLIC_ENDPOINT` and `MAIL_*` (worker only).
+2. Set `APP_IMAGE` and `MIGRATION_IMAGE` to image digests.
+3. Deploy. Use the same three commands to upgrade, and stop when one fails:
 
-# Start infrastructure + apps. Use the same three commands to upgrade to a new release: the first
-# two run while the previous release serves requests. Stop when one of them fails.
+```bash
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
 ```
 
-Do not upgrade with `up -d` alone. It removes the containers of the previous release before the
-migration starts. If that migration fails, the api, worker and scheduler stay stopped.
+Do not upgrade with `up -d` alone. It removes the running containers before the migration starts, so a failed migration leaves the api, worker and scheduler stopped.
 
-`--force` does not change a secret that `.env` already has. It takes the credentials from `.env`,
-keeps your other values in each per-app file (hosts, extra keys, and the host and database of
-`DATABASE_URL`), and removes the credentials that the runtime must not hold. It copies each file to
-`<file>.bak-<timestamp>` first.
+`--force` takes the credentials from `.env`, keeps your other values in each per-app file, and removes the credentials that the process must not hold. It first copies each file to `<file>.bak-<timestamp>`.
 
 ### Rotate the generated secrets
 
-`./scripts/gen-env.sh --prod --rotate-secrets` replaces every generated secret in `.env` and in the
-per-app files. It asks for confirmation; add `--yes` in a script. All sessions end, and stored OAuth
-tokens can no longer be decrypted. If you use an external S3 provider, put its keys back afterwards,
-because the command writes new Garage keys.
+`--rotate-secrets` replaces every generated secret in `.env` and in the per-app files. It asks for confirmation; `--yes` skips the question. Know the effects first:
 
-Postgres reads `POSTGRES_ADMIN_PASSWORD` only when it creates the volume. Set the new password in
-the database before you restart the stack, or `migration` and `db-grants` cannot connect:
+- All sessions end. Stored OAuth tokens and [two-factor secrets](./authentication-flow.md#two-factor-sign-in) become unreadable.
+- It writes new Garage keys. With an external S3 provider, put its keys back.
+- PostgreSQL reads `POSTGRES_ADMIN_PASSWORD` only when it creates the volume. Set the new password in the database before you restart, or `migration` and `db-grants` cannot connect.
 
 ```bash
 ./scripts/gen-env.sh --prod --rotate-secrets
@@ -175,50 +122,26 @@ docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml 
 
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d
 
-# The old storage key still works until you delete it. Its ID is in the .env backup.
+# The old storage key works until you delete it. Its ID is in the .env backup.
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml \
   exec garage /garage key delete --yes <old STORAGE_ACCESS_KEY>
 ```
 
-`db-grants` sets the new passwords of the three runtime roles. Delete the `.bak-*` files when the
-stack is healthy: they contain the old credentials.
-
-### Compose services
-
-The base `compose.yml` defines the infrastructure services (PostgreSQL, Redis,
-Garage) and healthcheck specs for worker/scheduler. The
-`compose.prod.yml` requires digest-pinned `APP_IMAGE` and `MIGRATION_IMAGE`:
-one `app` image carries the api, worker and scheduler bundles and each service
-selects its process with `command:` (`node dist/apps/<service>/main.js`).
-It provisions separate database roles after migrations and gives each process
-its own env file, preventing the API, worker, scheduler, and migration
-containers from inheriting one shared secret set.
-
-The app containers run with a read-only root filesystem and a 64 MiB `/tmp` tmpfs, which is
-smaller than one upload batch. The api therefore spools multipart uploads to the `upload_spool`
-named volume, mounted at `UPLOAD_SPOOL_DIR=/var/lib/app/upload-spool`. The volume has no size limit
-of its own: it lives on the Docker data disk, so keep 400 MiB free per api replica with the default
-limits (the formula is under **Upload spool** in [Environment Variables](environment.md)). Nothing
-in it outlives a request, so it needs no backup. On Swarm the volume is local to each node.
+`db-grants` sets the new passwords of the three runtime roles. When the stack is healthy, delete the `.bak-*` files: they contain the old credentials.
 
 ### One image, three processes
 
-`api`, `worker` and `scheduler` already shared one merged `node_modules` layer,
-so they ship as a single `app` image; the deployment units stay separate
-containers, which keeps independent scaling, per-service healthchecks and
-resource limits:
+The `app` image contains the api, worker and scheduler. Each service selects its process with `command: node dist/apps/<service>/main.js` and scales on its own:
 
 ```bash
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml \
   up -d --scale worker=4
 ```
 
-To roll back, pin `APP_IMAGE` to the digest of an earlier release. This moves api,
-worker and scheduler together. To roll back **one** service, override only the image of that
-service. Keep its `command:`, because every `app` image addresses a service at
-`dist/apps/<service>/main.js`:
+To roll back all three, set `APP_IMAGE` to an earlier digest. To roll back one, override only its image and keep its `command:`
 
 ```yaml
+# docker/compose.rollback.yml
 services:
   worker:
     image: ghcr.io/your-org/your-repo/app@sha256:<older-digest>
@@ -230,123 +153,67 @@ docker compose --env-file .env \
   up -d --no-deps worker
 ```
 
-The other two services keep the current `APP_IMAGE`. Release images are tagged with the version,
-`sha-<commit>` and, for stable releases only, `latest`.
+The containers have a read-only root filesystem and a 64 MiB `/tmp`. The api spools uploads to the `upload_spool` volume, which has no size limit: keep 400 MiB free per api replica (**Upload spool** in [Environment Variables](environment.md#rate-limiting--request-body-limits)). It needs no backup.
 
 ### Small VPS: the lite profile
 
-`migration`, `db-grants` and `garage-init` are one-shot containers that exit after boot, and the
-observability stack is a separate opt-in overlay, so the steady-state footprint is the three Node
-processes plus the data tier. Measured idle with `docker stats` on the production images
-(2026-10-23, Docker 29, no traffic):
+Idle memory, measured on 2026-10-23 without traffic:
 
-| Stack                                 | api     | worker  | scheduler | postgres | redis ×2 | garage | ClamAV  | Total       |
-| ------------------------------------- | ------- | ------- | --------- | -------- | -------- | ------ | ------- | ----------- |
-| `compose.prod.yml`                    | 203 MiB | 189 MiB | 151 MiB   | 47 MiB   | 16 MiB   | 3 MiB  | —       | **609 MiB** |
-| `+ compose.malware-scan.yml`          | 247 MiB | 197 MiB | 153 MiB   | 29 MiB   | 16 MiB   | 4 MiB  | 977 MiB | **1.6 GiB** |
-| `compose.prod.yml + compose.lite.yml` | 195 MiB | 155 MiB | 156 MiB   | 47 MiB   | 15 MiB   | —      | —       | **568 MiB** |
+| Stack                                 | Total   |
+| ------------------------------------- | ------- |
+| `compose.prod.yml`                    | 609 MiB |
+| `compose.prod.yml + compose.lite.yml` | 568 MiB |
+| `+ compose.malware-scan.yml`          | 1.6 GiB |
 
-The scanner is the single largest consumer, which is why it is no longer part of the default stack.
-Merging api, worker and scheduler into one _process_ would save roughly one Node baseline
-(~150 MiB) but would put the scheduler database role, which bypasses RLS, inside the request
-path — see `docs/contributor-gotchas.md` on per-process credentials — so the processes stay separate.
-They already share one _image_ (see "One image, three processes").
+`compose.lite.yml` is for one host with 1–2 GiB of RAM:
 
-`compose.lite.yml` is for a single host with 1–2 GiB of RAM:
-
-- **No Garage.** `STORAGE_DRIVER=local` stores objects on the `local_storage` volume, mounted at
-  `/var/lib/app/storage` in api, worker and scheduler. Presigned uploads and download URLs are
-  served by the api itself (`/api/v1/storage/local/*`, HMAC-signed, expiring), so clients use the
-  same `presign → upload → confirm` calls as with S3. Garage and `garage-init` move to the `s3`
-  profile and do not start.
-- **Tighter limits.** Postgres runs with `shared_buffers=128MB` and `max_connections=40`; each app
-  gets a smaller connection pool, lower worker concurrency, a memory cap and a matching
-  `--max-old-space-size` so V8 collects garbage before the kernel OOM-kills the container.
-- **Single host only.** A local volume cannot be shared across nodes — stay on `s3` for Swarm or
-  more than one api replica.
+- **No Garage.** `STORAGE_DRIVER=local` stores files on the `local_storage` volume, and the api serves the presigned URLs. Back up this volume together with PostgreSQL.
+- **Tighter limits.** PostgreSQL has `shared_buffers=128MB` and `max_connections=40`. The apps have smaller pools, less concurrency and a memory cap.
+- **Single host only.** Use `s3` for Swarm or more than one api host.
 
 ```bash
-./scripts/gen-env.sh --prod   # also writes STORAGE_LOCAL_SIGNING_SECRET into .env.api only
-export STORAGE_PUBLIC_ENDPOINT=https://api.example.com   # public api origin the browser reaches
+./scripts/gen-env.sh --prod   # also writes STORAGE_LOCAL_SIGNING_SECRET into .env.api
+export STORAGE_PUBLIC_ENDPOINT=https://api.example.com   # public api origin
 
 docker compose --env-file .env \
   -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.lite.yml up -d
 ```
 
-To upgrade, first run the two one-shot commands above (`migration`, then `db-grants`) with the same
-three `-f` options.
-
-Compose still interpolates the Garage service definitions, so keep the `GARAGE_*` values that
-`gen-env.sh` generates even though the containers never start. Back up the `local_storage` volume
-together with Postgres — `stored_files` rows point at its contents.
+To upgrade, first run `migration` and `db-grants` as above, with the same three `-f` options. Keep the `GARAGE_*` values in `.env`: Compose reads them even though Garage does not start.
 
 ### Malware scanning (opt-in)
 
-ClamAV is not started by default. To scan every upload before it becomes downloadable, add the
-overlay; it starts `malware-scanner` and sets `MALWARE_SCANNER_ENABLED=true` on **both** api and
-worker (the api decides whether a confirmed upload waits in `VERIFYING`, the worker runs the scan):
+The overlay starts ClamAV and enables the scan on api and worker:
 
 ```bash
 docker compose --env-file .env \
   -f docker/compose.yml -f docker/compose.prod.yml -f docker/compose.malware-scan.yml up -d
 ```
 
-To upgrade, first run the two one-shot commands above (`migration`, then `db-grants`) with the same
-three `-f` options.
+To upgrade, first run `migration` and `db-grants` with the same three `-f` options.
 
-The overlay also stacks on `compose.lite.yml` (the worker scans straight from the local volume),
-but budget for it: the scanner alone measured 977 MiB idle, so lite plus scanning needs roughly
-1.6 GiB before any upload traffic. On a 1 GiB host, either add memory or run clamd on another
-machine instead of adding the overlay: set `MALWARE_SCANNER_ENABLED=true` in `.env.api` and
-`.env.worker`, and `MALWARE_SCANNER_HOST`/`MALWARE_SCANNER_PORT` in `.env.worker`.
-
-The overlay limits the scanner to 3 GiB. clamd loads a second copy of the signatures while it
-reloads them, so its memory use goes to about 2 GiB for a short time after each signature update.
-
-The overlay sets clamd's `MaxScanTime` to 25 s, below the worker's `MALWARE_SCANNER_TIMEOUT_MS`
-(30 s by default), so that clamd reports a scan that ran out of time before the worker stops
-waiting. That report is what ends in a rejection once the job's attempts are spent; a connection
-that merely goes silent is treated as an outage and retried. If you raise
-`MALWARE_SCANNER_TIMEOUT_MS`, raise `CLAMD_CONF_MaxScanTime` with it and keep it a few seconds
-lower.
-
-With scanning off, `POST /upload/confirm` and `POST /upload` validate magic bytes inline and
-return `READY` with a download URL in the same response, so clients need no status polling. For
-Swarm, attach `malware-scanner` to `app-net` when adding the overlay.
+- ClamAV uses about 1 GiB idle and about 2 GiB for a short time after each signature update. The overlay limits it to 3 GiB.
+- The overlay also works with `compose.lite.yml`, which then needs about 1.6 GiB. On a 1 GiB host, run clamd on another machine in place of the overlay: set `MALWARE_SCANNER_ENABLED=true` in `.env.api` and `.env.worker`, and `MALWARE_SCANNER_HOST`/`MALWARE_SCANNER_PORT` in `.env.worker`.
+- If you raise `MALWARE_SCANNER_TIMEOUT_MS` (30 s), raise `CLAMD_CONF_MaxScanTime` (25 s) too, and keep it a few seconds lower. Read **Scanner limits** in [Environment Variables](environment.md#storage-s3-compatible).
+- On Swarm, attach `malware-scanner` to `app-net`.
 
 ## Network Exposure & Port Binding
 
-The base `compose.yml` publishes host ports for Postgres, Redis, and Garage as a
-**dev convenience**, bound to `127.0.0.1`. Keep that prefix when you add a port:
-a mapping without an address (`5432:5432`) binds `0.0.0.0` _through Docker's own
-iptables chain, which bypasses `ufw`/`firewalld`_, so it is internet-reachable on
-a public-IP host even behind a "deny" rule. The `compose.prod.yml` overlay
-publishes only the api:
+`compose.yml` publishes PostgreSQL, Redis and Garage on `127.0.0.1` for development. `compose.prod.yml` removes these ports and publishes only the api, on `${API_BIND_HOST:-127.0.0.1}:${API_PORT:-3000}`.
 
-| Service                                       | Host port in prod overlay                                     | Reachable by                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| postgres / redis-cache / redis-queue / garage | none — stripped via `ports: !override []`                     | other containers only, by service name (`postgres:5432`, `redis-cache:6379`, …) |
-| api                                           | `${API_BIND_HOST:-127.0.0.1}:${API_PORT:-3000}:${PORT:-3000}` | loopback only by default — **not** the public internet                          |
+> Docker port publishing **bypasses `ufw` and `firewalld`**. A mapping without an address (`5432:5432`) or with `0.0.0.0` is open to the internet even behind a "deny" rule. Keep the `127.0.0.1` prefix, or use a cloud security group or a `DOCKER-USER` rule.
 
 ### Exposing the api
 
-Loopback (`127.0.0.1`) by default, so the api is never internet-facing out of
-the box. This image is deploy-agnostic — pick whichever fits, nothing else changes:
+- **TLS proxy on the host**: `proxy_pass http://127.0.0.1:${API_PORT}`.
+- **Proxy or tunnel container on the compose network**: use `api:${PORT}`, and remove `ports:` from the api service.
+- **Direct exposure** (managed load balancer): set `API_BIND_HOST=0.0.0.0`.
 
-- **TLS proxy on the host** (nginx/Caddy/…) → `proxy_pass http://127.0.0.1:${API_PORT}`.
-- **Proxy or tunnel container on the compose network** → reaches `api:${PORT}` by
-  Docker DNS, ignoring the host bind. A `cloudflared`/Tailscale sidecar needs no
-  published host port at all — drop `ports:` on the api service entirely.
-- **Direct exposure** (managed L4 LB, or none) → set `API_BIND_HOST=0.0.0.0`.
-
-> Docker port publishing **bypasses `ufw`/`firewalld`** — a `0.0.0.0` bind is
-> internet-open even behind a host "deny" rule. Gate it with a cloud security
-> group or a `DOCKER-USER` iptables rule.
+Then set `TRUST_PROXY_CIDRS`: read [Client IP behind a proxy](#client-ip-behind-a-proxy).
 
 ### Swarm
 
-Deploy the stack through `docker compose config` and `swarmify-compose.mjs`. The manager needs the
-repository checkout and Node, but no `pnpm install`:
+The header of `compose.swarm.yml` describes the cluster setup and the node labels. The manager needs the repository and Node, but no `pnpm install`:
 
 ```bash
 set -o pipefail
@@ -357,214 +224,117 @@ docker compose -p app --env-file .env \
   | docker stack deploy --with-registry-auth -c - app
 ```
 
-Do not pass the compose files to `docker stack deploy -c` directly: it rejects `mem_limit`, `cpus`
-and the `${VAR:+...}` form. Use the stack name as the value of `-p`, because it becomes the prefix of
-the network and the volumes. The output of `config` contains every secret, so do not save it. The
-header of `compose.swarm.yml` describes the cluster setup and the node labels.
-
-The script also writes `tmpfs` as a mount, because `docker stack deploy` ignores the short key and
-gives no warning. Without the mount, the worker and the scheduler cannot write their liveness files.
-
-Swarm ignores `security_opt`. On each node, set `"no-new-privileges": true` in
-`/etc/docker/daemon.json` and restart Docker. Without this setting, the containers run without that
-protection.
-
-> **Swarm note**: `compose.swarm.yml` publishes the api through the routing mesh
-> (`ports: !override` with `mode: ingress`) and strips the data-tier ports the
-> same way, so the swarm path is unaffected by `API_BIND_HOST`.
->
-> The Swarm overlay also places `db-grants` on the encrypted application
-> network. `db-grants` retries because Swarm ignores
-> `depends_on` conditions; do not remove that one-shot service or start workers
-> before it has completed successfully.
->
-> Swarm also starts the api, worker and scheduler together with the `migration`
-> task, and the liveness probe that gates the rolling update does not query the
-> database. For a release that changes the schema, run `migration` and
-> `db-grants` to completion before `docker stack deploy` — the commands are in
-> the header of `compose.swarm.yml`. Until the deploy the running release serves
-> on the new schema, so the migration has to be additive.
->
-> The routing mesh source-NATs every connection, so the api sees an address of
-> the `ingress` network (inside `10.0.0.0/8` unless the swarm was initialised
-> with another address pool) as the peer for the proxy and for a client that
-> reaches the published port directly alike. Put that range in
-> `TRUST_PROXY_CIDRS` (`.env.api`) only when the published port is closed to
-> everything but the proxy. Otherwise run the proxy as a service on an overlay
-> network of its own that only the proxy and the api join, give that network a
-> pinned subnet, drop the api's published port, and trust the subnet: a service
-> task gets a new address whenever it is rescheduled, so a single address cannot
-> be listed.
-
-See also `TRUST_PROXY_CIDRS` under [Scaling](#scaling) — list the proxy addresses
-so Fastify resolves `req.ip` from `X-Forwarded-For` correctly.
+- Do not pass the compose files to `docker stack deploy -c` directly: it rejects some keys and ignores `tmpfs`, which the liveness files need.
+- Use the stack name as the value of `-p`. It becomes the prefix of the network and the volumes.
+- The output of `config` contains every secret. Do not save it.
+- Swarm ignores `security_opt`. On each node, set `"no-new-privileges": true` in `/etc/docker/daemon.json` and restart Docker.
+- Swarm ignores `depends_on`. For a release that changes the schema, run `migration` and `db-grants` to completion before the deploy, with the commands in the header of `compose.swarm.yml`. The old release then serves on the new schema, so the migration must be additive. Do not remove `db-grants` from the stack.
+- `API_BIND_HOST` has no effect: the routing mesh publishes the api.
+- The routing mesh hides the client address: the api sees an address of the `ingress` network (`10.0.0.0/8` by default) for the proxy and for a direct client. Put that range in `TRUST_PROXY_CIDRS` only if nothing but the proxy can reach the published port. If not, put the proxy and the api on their own overlay network with a pinned subnet, drop the published port and trust that subnet.
 
 ## Observability
 
-The local observability stack (Prometheus, Grafana, Jaeger, Loki, Alloy and an OTel collector) is an
-opt-in overlay. To start it and enable the instrumentation, read
-[Observability → Enable the local stack](./observability.md#enable-the-local-stack). The overlay binds
-every port to `127.0.0.1` only. On a remote host, use an SSH tunnel (see below).
+To start Prometheus, Grafana, Jaeger and Loki, read [Enable the local stack](./observability.md#enable-the-local-stack). The overlay binds its ports to `127.0.0.1`.
 
 ### Viewing logs & errors on a headless server
 
-A container logs structured JSON to stdout — never to a file inside the container. Docker captures it via the `json-file` driver (rotated `50m × 5` in `compose.prod.yml`). On a server without a desktop, everything below runs in the SSH terminal — no browser needed.
+Containers log JSON to stdout. Docker rotates the logs at 5 × 50 MB.
 
 ```bash
-# Tail one app's logs (JSON, one line per request)
+# Follow one app
 docker compose -f docker/compose.yml -f docker/compose.prod.yml logs -f api
 
-# Trace a single request end-to-end by its id (echoed in the RFC 9457 error body)
+# All lines of one request
 docker compose -f docker/compose.yml -f docker/compose.prod.yml logs api | grep 'req-019732db'
 
-# Pretty-print while reading
+# Readable format
 docker compose -f docker/compose.yml -f docker/compose.prod.yml logs api | npx pino-pretty
 ```
 
-Typical failure-triage flow:
+To find the cause of an error:
 
-1. The API error response carries `requestId` (RFC 9457 problem+json) — the user reports it.
-2. `grep` that id in `docker compose ... logs` to see the full ordered log chain for the request.
-3. Open **Sentry** and filter by the `requestId` tag for the exact stack trace and breadcrumbs.
-4. If it is slow rather than broken, copy the `trace_id` from the log line (present once `OTEL_ENABLED=true`) into **Jaeger** to find the offending span.
+1. Take the `requestId` from the error response.
+2. `grep` it in the logs.
+3. Filter by the `requestId` tag in Sentry for the stack trace.
+4. For a slow request, open the `trace_id` of the log line in Jaeger (needs `OTEL_ENABLED=true`).
 
-To open Jaeger/Grafana/Prometheus that run on the remote host, do **not** expose them publicly. Tunnel them to your workstation over SSH:
+Do not publish the dashboards. Use an SSH tunnel, a VPN or a managed backend:
 
 ```bash
-# Run on your workstation, then open http://localhost:16686 etc. locally
+# On your workstation. Then open http://localhost:16686
 ssh -L 16686:localhost:16686 -L 3001:localhost:3001 -L 9090:localhost:9090 user@your-server
 ```
 
-For a team that needs persistent access, put the host on a private network (VPN / Tailscale) or use a managed backend (Grafana Cloud, Sentry SaaS, Datadog). Only expose a dashboard publicly behind TLS **and** authentication, ideally behind a VPN — never a raw public port.
-
 ## Release Process
 
-Versioning and the changelog are driven by [Nx Release](https://nx.dev/features/manage-releases)
-from your [Conventional Commits](https://www.conventionalcommits.org/) — you never
-hand-edit `CHANGELOG.md` or bump `package.json` manually.
+[Nx Release](https://nx.dev/features/manage-releases) derives the version and `CHANGELOG.md` from the [Conventional Commits](https://www.conventionalcommits.org/). Do not edit either by hand. `feat` gives a minor version, `fix`/`perf`/`refactor` a patch, and `feat!` or `BREAKING CHANGE` a major.
 
 1. Merge your work to `main`.
-2. Trigger the **Version and Tag** workflow (`.github/workflows/version.yml`,
-   `workflow_dispatch`). It bumps the version, writes `CHANGELOG.md`, and pushes the branch
-   `release/v{version}`. It does not push to `main`, because `main` requires a pull request
-   with `enforce_admins` on and no bypass allowance, so no token can push to it directly. Run it
-   with `dry-run: true` first to preview the version without creating anything.
+2. Run the **Version and Tag** workflow (`version.yml`). `dry-run: true` shows the version and changes nothing; `pnpm release:dry` does the same locally. The workflow pushes the branch `release/v{version}`. Do not use `pnpm release`: branch protection rejects its push.
+3. In the job summary, select **Open the release pull request** and keep the title of the form. Merge it from your own account: GitHub does not start the next workflow for a merge that a workflow made.
+4. [tag-release.yml](../.github/workflows/tag-release.yml) tags the merged commit and calls the [release workflow](../.github/workflows/release.yml), which does this for each image (`linux/amd64`):
+   - builds it locally and scans it with **Trivy**. A fixable HIGH or CRITICAL finding stops the release before the push;
+   - pushes it to `ghcr.io/<owner>/<repo>` by digest, with SBOM and SLSA provenance;
+   - signs the digest with **Cosign** and verifies the signature.
 
-   Then open the job summary of the run and select **Open the release pull request**. Create the
-   pull request with the title that the form shows. You can enable auto-merge on it. Merge it
-   from your own account: GitHub does not start the tag workflow for a merge that a workflow
-   makes with `GITHUB_TOKEN`.
+   When both images pass, the version tags, `sha-<commit>` and, for a stable release, `latest` move to the signed digests. If one fails, no tag moves.
 
-   `pnpm release:dry` previews the same thing locally. `pnpm release` writes and pushes
-   directly and will therefore be rejected by branch protection — use the workflow.
+5. The tag workflow creates the GitHub Release.
+6. Deploy the new images yourself: CI does not.
 
-   Nx derives the bump from commit types (`feat` → minor, `fix`/`perf`/`refactor`
-   → patch, `feat!`/`BREAKING CHANGE` → major; `chore`/`ci`/`test` are hidden).
-   The current version is resolved from the last `v*` git tag, and the new version
-   is written to the root `package.json`.
+To verify a signature, read [Security](./security.md).
 
-3. The merge of that PR triggers [tag-release.yml](../.github/workflows/tag-release.yml): it tags the
-   squashed commit that actually landed (a tag made before the squash would point at a commit
-   `main` never sees), then calls the release workflow at that exact commit. A retry accepts an
-   existing tag only if it still resolves to the same commit. A failed lookup is not treated as
-   an absent tag. The call is a `workflow_call`, and the release workflow has no other
-   trigger. Thus an image comes only from a commit of `main` that passed CI.
+**First release in a fork:** Nx reads the current version from the last `v*` tag. If there is none, create your baseline once: `git tag v0.1.0 && git push origin v0.1.0`.
 
-4. The [release workflow](../.github/workflows/release.yml) then does, per app:
-   - Builds the image into the runner's local daemon — nothing is published yet.
-   - Gates on **Trivy** (HIGH/CRITICAL, fixable only). A failing scan stops here,
-     so a vulnerable image is never pushed and never signed.
-   - Pushes to GHCR (`ghcr.io/<owner>/<repo>`) by digest, without a tag, with SBOM +
-     max-mode SLSA provenance attestations.
-   - Signs the pushed digest with **Cosign keyless** (Sigstore Fulcio) — identity
-     is the workflow ref, recorded in the public Rekor log — and verifies the signature.
-
-   When both images passed, the `publish-tags` job adds the version tags and `latest` to the
-   signed digests. If one image fails, no tag moves. Semgrep does not run here: it runs on each
-   pull request (`sast` in `ci.yml`).
-
-5. After publication succeeds, the tag workflow verifies the commit again and creates the GitHub
-   Release from this version's changelog section. If the response is lost it checks the existing
-   release before retrying.
-6. Roll out from your target environment: pull the published tag from GHCR, run
-   the migration image against the prod database, then start/restart the
-   services. This step is deployment-specific and intentionally left out of CI.
-
-See [docs/security.md](./security.md) for the full scanner inventory and how
-to verify a signed tag locally with `cosign verify`.
-
-**Prerequisites:**
-
-- **First release in a fork** — Nx resolves the current version from the last `v*` tag. If your
-  fork has no `v*` tag, seed one once: `git tag v0.1.0 && git push origin v0.1.0`. Use the version
-  that you want as your baseline. The tag publishes no image. Every later release comes from the
-  commits.
-- **No release PAT is needed.** The release path goes through a pull request, so the default
-  `GITHUB_TOKEN` is sufficient: `version.yml` needs `contents: write` to push the release
-  branch, and `tag-release.yml` needs `contents: write` to tag and publish the GitHub Release.
-  A person opens and merges the release PR, so the repository setting that lets GitHub Actions
-  create pull requests can stay off. A long-lived PAT with push access to `main` would be a
-  standing bypass of the branch protection every other change obeys.
+**No release token is needed.** The default `GITHUB_TOKEN` is sufficient. Do not add a personal token with push access to `main`: it bypasses the branch protection.
 
 ## Health Checks
 
-| Endpoint                          | Description                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------ |
-| `GET /api/v1/health`              | Full check: DB + memory + Redis (cache & queue)                                |
-| `GET /api/v1/health/ready`        | **Readiness probe**: core serving deps only — DB primary + Redis               |
-| `GET /api/v1/health/live`         | **Liveness probe**: always 200 if process is up                                |
-| `GET /api/v1/health/dependencies` | Deep check (BullMQ + pgbouncer + replica lag) — dashboards/alerts, not a probe |
+| Endpoint                          | Checks                                                                      |
+| --------------------------------- | --------------------------------------------------------------------------- |
+| `GET /api/v1/health`              | Database, memory, both Redis                                                |
+| `GET /api/v1/health/ready`        | **Readiness probe**: primary database and both Redis                        |
+| `GET /api/v1/health/live`         | **Liveness probe**: `200` while the process runs                            |
+| `GET /api/v1/health/dependencies` | BullMQ, PgBouncer, replica lag. For dashboards; needs the metrics allowlist |
 
-> Wire the readiness/liveness probes to `/health/ready` and `/health/live` only. Never point a
-> Kubernetes probe at `/health/dependencies`: it checks shared infrastructure, so a single
-> dependency blip would flip every replica to NotReady at once (see `docs/observability.md`).
+> Never point a probe at `/health/dependencies`. One shared dependency would take every replica out of service at once.
 
-Worker and scheduler use file-based liveness probes (`/tmp/worker-alive`, `/tmp/scheduler-alive`), refreshed every 30 seconds.
+The worker and the scheduler refresh `/tmp/worker-alive` and `/tmp/scheduler-alive` every 30 seconds.
 
 ## Scaling
 
-| Env var                     | Default | Effect                                                                                                                        |
-| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `API_REPLICAS`              | `1`     | Number of api containers. Front with any L7 reverse proxy that supports keep-alive + WS upgrade (nginx, Traefik, Caddy, ALB). |
-| `WORKER_REPLICAS`           | `1`     | Number of worker containers. BullMQ distributes jobs automatically across all replicas via atomic Redis locks.                |
-| `WORKER_EMAIL_CONCURRENCY`  | `5`     | Per-queue parallelism inside each worker replica for email jobs. Effective throughput = concurrency × replicas.               |
-| `WORKER_UPLOAD_CONCURRENCY` | `5`     | Per-queue parallelism inside each worker replica for upload-verification jobs.                                                |
+- **api**: set `API_REPLICAS`. Plain Compose publishes one fixed host port, so a second replica fails with `port is already allocated`. Use Swarm, or remove the port and put a proxy container on the compose network. The proxy must support WebSocket upgrades.
+- **worker**: set `WORKER_REPLICAS`. Throughput is concurrency (`WORKER_EMAIL_CONCURRENCY`, `WORKER_UPLOAD_CONCURRENCY`) × replicas.
+- **scheduler**: more replicas give failover only. One leader holds a Redis lease (`bull:scheduler:leader`); a takeover needs at most 40 seconds.
+- **Rate limits** are counters in Redis for the whole cluster. Do not multiply them by the replicas.
+- **Database connections**: check the formula in [Connection Pooling](#connection-pooling) before you add replicas.
 
-> **`API_REPLICAS` and the host port**: `docker compose up` also uses `API_REPLICAS`. The api
-> publishes one fixed host port (`API_PORT`), so with `API_REPLICAS` above `1` the second container
-> fails with `port is already allocated`. Use Swarm, or remove the published port and put a proxy
-> container on the compose network.
+### Client IP behind a proxy
 
-Place any L7 reverse proxy in front of the api service that appends the connecting peer's address to `X-Forwarded-For` (or overwrites the header) and proxies WebSocket upgrades. Set `TRUST_PROXY_CIDRS` to the addresses those proxies connect from — the proxy's own address where it is fixed (e.g. `10.0.1.5`), a CIDR range only when nothing but proxies can connect from it — so Fastify and the WebSocket connection limiter resolve the client IP consistently. An address outside the list is treated as the client, so a proxy left out of it makes `req.ip` the proxy itself. An address inside the list has its `X-Forwarded-For` believed, so a range that clients can also connect from lets each of them choose its own `req.ip` and step around every IP-keyed limit. The metrics allowlist intentionally uses the raw TCP peer address because scrapers are expected to connect from the trusted internal network.
+The proxy must append the peer address to `X-Forwarded-For`, or overwrite the header. Set `TRUST_PROXY_CIDRS` to the addresses that the proxy connects from, for example `10.0.1.5`.
 
-> **Important**: Throttler limits (`THROTTLER_LIMIT`, `AUTH_RATE_LIMIT_MAX`) are cluster-wide counters backed by Redis shared state — set them for **total** expected traffic, not per-replica. With `API_REPLICAS=5` and `THROTTLER_LIMIT=100`, each IP is limited to 100 req/min total, not 500.
->
-> **Connection pool budget**: `(API_REPLICAS + WORKER_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX` must stay below your Postgres `max_connections` (100 on a default installation). If replicas × pool would exceed the budget, add PgBouncer in transaction mode in front of Postgres — see [Connection Pooling](#connection-pooling) below.
+- A proxy that is not in the list becomes the client IP of every request.
+- If a client can also connect from a listed range, it chooses its own IP and avoids every IP limit.
 
-- **Scheduler**: Multiple replicas are supported through the Redis owner-token lease at `bull:scheduler:leader`; followers keep their cron and outbox loops idle. The production compose file remains at one replica by default to minimize idle resources. A follower tries to take the lease every 10 seconds, so a takeover needs at most the 30-second lease TTL plus 10 seconds.
+The metrics allowlist ignores `X-Forwarded-For` and uses the TCP peer address.
 
 ## Capacity limits
 
-These limits come from the configuration. Nobody measured them under load. Run a load test before
-you commit to a throughput value.
+These values come from the configuration, not from a load test. Run one before you commit to a throughput.
 
-| Component                           | Default limit                                                                                                                                                             | What happens at the limit                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Outbox relay                        | One leader claims at most `OUTBOX_BATCH_SIZE` × `OUTBOX_MAX_BATCHES_PER_TICK` (50 × 20 = 1000) events per poll and dispatches 8 at a time (`OUTBOX_DISPATCH_CONCURRENCY`) | `outbox_lag_seconds` increases. More scheduler replicas give failover, not throughput   |
-| Email queue                         | 5 jobs at a time per worker replica, and 100 jobs per minute for all replicas together (`WORKER_EMAIL_LIMITER_MAX`)                                                       | Jobs wait. More worker replicas do not increase the rate limit                          |
-| Upload verification queue           | 5 jobs at a time per worker replica (`WORKER_UPLOAD_CONCURRENCY`)                                                                                                         | Files stay in `VERIFYING`                                                               |
-| Multipart uploads                   | 4 requests at a time per api process and 2 per user (`UPLOAD_MAX_CONCURRENT_REQUESTS`, `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER`)                                         | The api answers `429`                                                                   |
-| `postgres` in `compose.prod.yml`    | 1 CPU, 1 GB, `max_connections=100`                                                                                                                                        | Queries become slow, or connections are refused                                         |
-| `redis-queue` in `compose.prod.yml` | 256 MB, no `maxmemory`                                                                                                                                                    | The kernel stops the container. The append-only file can lose the last second of writes |
+| Component                           | Default limit                                                      | At the limit                                               |
+| ----------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Outbox relay                        | 1000 events per poll (50 × 20), 8 deliveries at a time, one leader | `outbox_lag_seconds` increases                             |
+| Email queue                         | 5 jobs at a time per worker; 100 per minute for all workers        | Jobs wait. More workers do not raise the rate limit        |
+| Upload verification queue           | 5 jobs at a time per worker                                        | Files stay in `VERIFYING`                                  |
+| Multipart uploads                   | 4 at a time per api process, 2 per user                            | `429`                                                      |
+| `postgres` in `compose.prod.yml`    | 1 CPU, 1 GB, `max_connections=100`                                 | Slow queries or refused connections                        |
+| `redis-queue` in `compose.prod.yml` | 256 MB, no `maxmemory`                                             | The kernel stops it. The last second of writes can be lost |
 
-- **The queues and the outbox have no limit per organization.** All organizations share them, so a
-  large backlog from one organization delays the others. Add a limit per organization before you let
-  a tenant start bulk work, such as a campaign or an import.
-- **A slow listener decides the real outbox rate.** Events for one aggregate run in sequence, and a
-  listener can hold a dispatch slot for `OUTBOX_DISPATCH_TIMEOUT_MS` (30 s).
-- **The container limits are a start value.** Increase them for your load. Compose needs the same
-  value in `mem_limit`/`cpus` and in `deploy.resources`.
-- **Nothing schedules a database backup.** See [Backups](./runbook.md#12-backups).
+- **The queues and the outbox have no limit per organization.** Add one before a tenant can start bulk work, or its backlog delays all the others.
+- **A slow listener decides the outbox rate.** Events of one aggregate run in sequence, and one delivery can take `OUTBOX_DISPATCH_TIMEOUT_MS` (30 s).
+- **Container limits are a start value.** Change `mem_limit`/`cpus` and `deploy.resources` together.
+- **Nothing schedules a database backup.** Read [Backups](./runbook.md#12-backups).
 
 ## Connection Pooling
 
@@ -574,59 +344,33 @@ you commit to a throughput value.
 (API_REPLICAS + WORKER_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX > Postgres max_connections
 ```
 
-The worker and each standby scheduler have their own pool. A default Postgres install
-has `max_connections=100`. With `DATABASE_POOL_MAX=20` you hit the limit at 5 processes in
-total, which is the Swarm default (2 api, 2 worker, 1 scheduler).
+With the defaults (pool of 20, `max_connections=100`) you reach the limit at 5 processes. That is the Swarm default: 2 api, 2 worker, 1 scheduler.
 
 ### Sizing formula
 
 ```text
 required_server_conns = (API_REPLICAS + SCHEDULER_REPLICAS) × DATABASE_POOL_MAX   (through the pooler)
-worker_conns          = WORKER_REPLICAS × DATABASE_POOL_MAX                        (direct to Postgres)
+worker_conns          = WORKER_REPLICAS × DATABASE_POOL_MAX                       (direct to Postgres)
 
 pgbouncer default_pool_size  ≥ required_server_conns
-pgbouncer reserve_pool_size   = 5   (burst buffer)
-
-Postgres max_connections must be:
-  ≥ default_pool_size + reserve_pool_size + worker_conns + 5  (admin headroom)
+pgbouncer reserve_pool_size  = 5
+Postgres max_connections     ≥ default_pool_size + reserve_pool_size + worker_conns + 5
 ```
 
-Example — `API_REPLICAS=10`, `WORKER_REPLICAS=1`, `SCHEDULER_REPLICAS=1`, `DATABASE_POOL_MAX=5`:
-
-```text
-required = (10 + 1) × 5 = 55, worker_conns = 1 × 5 = 5
-→ set PGBOUNCER_POOL_SIZE=55, Postgres max_connections ≥ 70
-```
+Example with 10 api, 1 worker, 1 scheduler and `DATABASE_POOL_MAX=5`: `PGBOUNCER_POOL_SIZE=55` and `max_connections` ≥ 70.
 
 ### How the app uses the connection strings
 
-- `DATABASE_URL` is the runtime connection string for the api, the scheduler and the worker. It
-  points at the pooler when you deploy one.
-- `DATABASE_DIRECT_URL` bypasses the pooler. These consumers use it:
-  - `prisma.config.ts`: the Prisma CLI (`db migrate`, `db verify`).
-  - `apps/migration`, in the `migration` image: `prisma db migrate`.
-  - The weekly `VACUUM ANALYZE` in the scheduler, which needs `SET statement_timeout` and
-    `VACUUM` on the same backend. It uses `DATABASE_URL` when `DATABASE_DIRECT_URL` is not set.
-- `PgBouncerHealthIndicator` probes the pooler through `DATABASE_URL`. It returns `skipped`
-  when `DATABASE_DIRECT_URL` is not set.
+- `DATABASE_URL`: the runtime connection of the apps. Point it at the pooler if you have one.
+- `DATABASE_DIRECT_URL`: bypasses the pooler for the Prisma CLI, the migration image and the weekly `VACUUM ANALYZE`. Each falls back to `DATABASE_URL`. Without it, the PgBouncer health check returns `skipped`.
 
 ### Transaction-mode rules
 
-pgbouncer in transaction mode gives each transaction a server connection and takes it back at the
-end of the transaction. Do not use session-scoped state through the pooler:
-
-- session-level `SET`, `pg_advisory_lock` / `pg_advisory_unlock`
-- `LISTEN` / `NOTIFY`
-- temporary tables
-
-Transaction-scoped state is safe. The tenant binding uses `set_config(..., true)`, which has the
-same scope as `SET LOCAL`. Personal-workspace provisioning uses `pg_advisory_xact_lock`. Both end
-with the transaction. The `MAX_PREPARED_STATEMENTS` variable in `examples/pgbouncer/compose.pgbouncer.yml` enables the Prisma prepared-statement cache in transaction mode (pgbouncer 1.21 or later).
+Do not use session state through the pooler: session-level `SET`, `pg_advisory_lock`, `LISTEN`/`NOTIFY` or temporary tables. Transaction state is safe: `set_config(..., true)`, `SET LOCAL` and `pg_advisory_xact_lock`. Prepared statements need pgbouncer 1.21+ and `MAX_PREPARED_STATEMENTS`, which the overlay sets.
 
 ### Option A — Direct connection (boilerplate default)
 
-No extra service. Set only `DATABASE_URL`. Works until the formula above
-exceeds `max_connections`.
+Set only `DATABASE_URL`.
 
 ### Option B — Self-hosted pgbouncer (opt-in overlay)
 
@@ -638,35 +382,18 @@ docker compose --env-file .env \
   up -d
 ```
 
-See [`examples/pgbouncer/`](../examples/pgbouncer/) for the full walkthrough,
-pool-sizing guide, and the database roles that the pooler serves.
-
-The overlay sets `DATABASE_URL` (pooler) and `DATABASE_DIRECT_URL` (direct Postgres) for the api and
-the scheduler, each with its own database role. Set the pool size in `.env`:
+The overlay sets both URLs for the api and the scheduler. Set the pool in `.env`:
 
 ```bash
-PGBOUNCER_POOL_SIZE=30          # server-side connections to Postgres
-PGBOUNCER_MAX_CLIENT_CONN=500   # client-side cap
+PGBOUNCER_POOL_SIZE=30         # connections to Postgres
+PGBOUNCER_MAX_CLIENT_CONN=500  # connections from the apps
 ```
+
+If this one pgbouncer stops, every api replica loses the database. Read [`examples/pgbouncer/`](../examples/pgbouncer/).
 
 ### Option C — HA pgbouncer (2× + HAProxy)
 
-Choose the topology that matches your uptime SLO and operational budget:
-
-| Topology                       | Uptime expectation | Memory cost | When to use                           |
-| ------------------------------ | ------------------ | ----------- | ------------------------------------- |
-| Direct to Postgres (no pooler) | ~99 %              | 0           | Single replica, dev, very low traffic |
-| Single pgbouncer               | ~99.5 %            | ~50 MB      | Most production deployments           |
-| 2× pgbouncer + HAProxy         | 99.9 %+            | ~150 MB     | Production with strict SLO            |
-| Managed (RDS Proxy, Supavisor) | Provider SLO       | $           | Hosted on the same cloud              |
-
-A single pgbouncer is a single point of failure: if it stops, every API replica loses its database
-connection at the same time. HAProxy marks a failed pgbouncer DOWN in 4–6 s and sends new
-connections to the other one. Apps see a brief connection reset and no data loss.
-
-Two pgbouncer instances behind HAProxy remove the pooler as a single point of failure. Use this
-option for an uptime SLO of 99.9 % or more. See [`examples/pgbouncer-ha/`](../examples/pgbouncer-ha/) for
-the full walkthrough, failover verification steps, and production secrets pattern.
+Use it for an uptime target of 99.9 % or more. It costs about 150 MB in place of 50 MB. HAProxy marks a failed pgbouncer as down in 4–6 s; the apps see a short connection reset. It does not make PostgreSQL itself highly available: use Patroni, Stolon or a managed service for that.
 
 ```bash
 docker compose --env-file .env \
@@ -677,42 +404,21 @@ docker compose --env-file .env \
   up -d
 ```
 
-The overlay points the `DATABASE_URL` of the api and the scheduler at HAProxy.
-
-> **Note**: this option addresses pooler availability, NOT Postgres availability.
-> For HA Postgres use Patroni, Stolon, or a managed service (RDS Multi-AZ, Cloud SQL HA).
+Read [`examples/pgbouncer-ha/`](../examples/pgbouncer-ha/).
 
 ### Option D — Managed pooler (RDS Proxy, Supavisor, AlloyDB)
-
-Point `DATABASE_URL` at the managed pooler endpoint and `DATABASE_DIRECT_URL`
-at the direct instance endpoint. No extra compose service needed.
 
 ```bash
 DATABASE_URL=postgresql://api_user:pass@proxy.rds.amazonaws.com:5432/nestjs_db
 DATABASE_DIRECT_URL=postgresql://owner:pass@db.rds.amazonaws.com:5432/nestjs_db
 ```
 
-Use two different accounts. The owner of the tables runs the migrations. Each app connects with its
-own role from `docker/postgres/provision-runtime-roles.sh`. Row-level security does not bind the
-owner, so the api and the worker do not start in production with that account.
-
-The migration container and Prisma CLI automatically use `DATABASE_DIRECT_URL`
-when set — no code changes required.
+Use two accounts. The owner of the tables runs the migrations. Each app uses its own role from `docker/postgres/provision-runtime-roles.sh`: row-level security does not bind the owner, so the api and the worker refuse to start with it in production.
 
 ### Managed Postgres providers
 
-The administrator of a managed server is usually not a superuser. The migration and
-`provision-runtime-roles.sh` need only an account that owns the database and has `CREATEROLE`.
+The migration and `provision-runtime-roles.sh` need an account that owns the database and has `CREATEROLE`. It does not need to be a superuser. `managed-postgres.integration.spec.ts` tests this on PostgreSQL 19, not on the providers themselves.
 
-1. Set `POSTGRES_ADMIN_HOST` and `POSTGRES_ADMIN_PORT` to the address of the server. `db-grants` uses
-   them. Their defaults are `postgres` and `5432`, the container of the stack.
-2. Run the migration, then `db-grants`. Run both again after each release that changes the schema.
-   A new table with row-level security shows no rows to the scheduler until `db-grants` runs.
-3. If the migration shows the notice `pg_stat_statements is not registered`, ask the administrator of
-   the server to run `CREATE EXTENSION pg_stat_statements`. The application does not need it.
-
-`libs/infra/src/database/lib/managed-postgres.integration.spec.ts` runs the migration and the script
-with such an account on PostgreSQL 19. The providers themselves are not part of that test.
-
-For self-hosted Postgres, see [`examples/postgres-with-stats/`](../examples/postgres-with-stats/)
-for the opt-in compose overlay that enables `shared_preload_libraries` + slow query log.
+1. Set `POSTGRES_ADMIN_HOST` and `POSTGRES_ADMIN_PORT`.
+2. Run the migration, then `db-grants`, after each release that changes the schema. Until `db-grants` runs, a new table with row-level security shows no rows to the scheduler.
+3. The notice `pg_stat_statements is not registered` is harmless. To get the statistics, ask the administrator to run `CREATE EXTENSION pg_stat_statements`. For a self-hosted server, use [`examples/postgres-with-stats/`](../examples/postgres-with-stats/).
