@@ -4,9 +4,10 @@ import {
   DomainException,
   EVENT_PUBLISHER_PORT,
   type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
 } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, I18N_KEYS, fieldProblem } from '@nestjs-fastify-nx/contracts';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import {
   API_KEY_REPOSITORY,
@@ -28,14 +29,14 @@ export class RevokeApiKeyCommand extends Command<void> {
 export class RevokeApiKeyHandler implements ICommandHandler<RevokeApiKeyCommand, void> {
   constructor(
     @Inject(API_KEY_REPOSITORY) private readonly apiKeys: ApiKeyRepositoryPort,
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
   async execute(command: RevokeApiKeyCommand): Promise<void> {
     const payload: ApiKeyRevokedPayload = { userId: command.userId };
 
-    await this.prisma.transaction(async () => {
+    await this.database.transaction(async () => {
       const revoked = await this.apiKeys.revoke(command.organizationId, command.id, new Date());
       if (revoked) {
         await this.events.publish({

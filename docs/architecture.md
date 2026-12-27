@@ -577,7 +577,7 @@ Domain events are durable. The outbox is a transfer point, not a queue: read
    producer paths:
    - A Postgres trigger writes the row for tables that Better Auth writes (for example
      `users.registered` when a user row is inserted).
-   - A command handler calls `OutboxPublisher.publishAll()` inside `prisma.transaction()`.
+   - A command handler calls `OutboxPublisher.publishAll()` inside `transaction()` of `TRANSACTION_PORT`.
 2. The relay claims pending rows and rebuilds each event as a plain `DomainEvent`.
 3. The relay publishes the event through `EventBusService` to the listeners in its process.
 4. A listener with a durable side effect (email) enqueues a **BullMQ job**
@@ -672,16 +672,16 @@ flowchart TD
 
 ### What always uses `db` (primary)
 
-| Consumer                                    | Reason                                                                                                                                                                                                  |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Better Auth (`prismaAdapter`)               | `getSession` does a read immediately after sign-in — replication lag would produce a 401. Both reads and writes must stay on the same primary connection.                                               |
-| Outbox relay (`OutboxRelayService`)         | The claim transaction (`FOR UPDATE SKIP LOCKED`) and the mark-processed write must see the latest rows.                                                                                                 |
-| Command handlers (`prisma.transaction(fn)`) | Aggregate write + outbox row must commit atomically on the primary.                                                                                                                                     |
-| `PrismaUserRepository.findById`             | Serves `/users/me` immediately after sign-up — routing to a replica would surface a 404 on any non-zero replication lag. Point-lookup cost on primary is negligible vs. the read-your-writes guarantee. |
-| `PrismaSessionRepository.findAllCursor`     | A caller who revoked a session must not see it again as live.                                                                                                                                           |
-| `PrismaApiKeyRepository.findAllCursor`      | A revoked key must not show as live.                                                                                                                                                                    |
-| `PrismaInvitationRepository.findAllCursor`  | A canceled invitation must not show as pending.                                                                                                                                                         |
-| `PrismaNotificationRepository.countUnread`  | The badge must not count a notification that the caller marked as read.                                                                                                                                 |
+| Consumer                                   | Reason                                                                                                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Better Auth (`prismaAdapter`)              | `getSession` does a read immediately after sign-in — replication lag would produce a 401. Both reads and writes must stay on the same primary connection.                                               |
+| Outbox relay (`OutboxRelayService`)        | The claim transaction (`FOR UPDATE SKIP LOCKED`) and the mark-processed write must see the latest rows.                                                                                                 |
+| Command handlers (`TRANSACTION_PORT`)      | Aggregate write + outbox row must commit atomically on the primary.                                                                                                                                     |
+| `PrismaUserRepository.findById`            | Serves `/users/me` immediately after sign-up — routing to a replica would surface a 404 on any non-zero replication lag. Point-lookup cost on primary is negligible vs. the read-your-writes guarantee. |
+| `PrismaSessionRepository.findAllCursor`    | A caller who revoked a session must not see it again as live.                                                                                                                                           |
+| `PrismaApiKeyRepository.findAllCursor`     | A revoked key must not show as live.                                                                                                                                                                    |
+| `PrismaInvitationRepository.findAllCursor` | A canceled invitation must not show as pending.                                                                                                                                                         |
+| `PrismaNotificationRepository.countUnread` | The badge must not count a notification that the caller marked as read.                                                                                                                                 |
 
 ### What uses `dbRead` (replica, or the primary if no replica is configured)
 

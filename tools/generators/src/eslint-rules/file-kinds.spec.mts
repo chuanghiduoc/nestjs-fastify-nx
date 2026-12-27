@@ -62,6 +62,7 @@ const REJECTED: [string, string, string][] = [
     '@prisma/orm-postgres/runtime',
     'ioredis',
     'node:fs',
+    '@nestjs-fastify-nx/infra/database',
   ].map((source): [string, string, string] => [
     `${source} in a handler`,
     OPERATION,
@@ -94,6 +95,11 @@ const REJECTED: [string, string, string][] = [
     TASK,
     importOf(source),
   ]),
+  [
+    'the database in an application service',
+    `${CTX}/application/order-totals.ts`,
+    importOf('@nestjs-fastify-nx/infra/database'),
+  ],
   ['NestJS in a domain file', `${CTX}/domain/order.ts`, importOf('@nestjs/common')],
   ['class-validator in a port', `${CTX}/order.port.ts`, importOf('class-validator')],
   [
@@ -181,9 +187,9 @@ const ACCEPTED: [string, string, string][] = [
     "import { createHash } from 'node:crypto';\nimport { DomainException } from '@nestjs-fastify-nx/core';",
   ],
   [
-    'PrismaService in a handler, for its transaction',
+    'the transaction port in a handler',
     OPERATION,
-    "import { PrismaService } from '@nestjs-fastify-nx/infra/database';\nimport { Inject } from '@nestjs/common';",
+    "import { TRANSACTION_PORT } from '@nestjs-fastify-nx/core';\nimport { Inject } from '@nestjs/common';",
   ],
   [
     'a queue in a listener',

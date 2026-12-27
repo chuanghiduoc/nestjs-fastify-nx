@@ -1,7 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { EVENT_PUBLISHER_PORT, type EventPublisherPort } from '@nestjs-fastify-nx/core';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  EVENT_PUBLISHER_PORT,
+  type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
+} from '@nestjs-fastify-nx/core';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import {
   FEATURE_FLAG_REPOSITORY,
@@ -24,14 +28,14 @@ export class DeleteFeatureFlagCommand extends Command<void> {
 export class DeleteFeatureFlagHandler implements ICommandHandler<DeleteFeatureFlagCommand, void> {
   constructor(
     @Inject(FEATURE_FLAG_REPOSITORY) private readonly flags: FeatureFlagRepositoryPort,
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
   async execute(command: DeleteFeatureFlagCommand): Promise<void> {
     const payload: FeatureFlagDeletedPayload = { userId: command.userId };
 
-    await this.prisma.transaction(async () => {
+    await this.database.transaction(async () => {
       const deleted = await this.flags.delete(command.organizationId, command.id);
       if (!deleted) throw featureFlagNotFound();
 

@@ -206,13 +206,11 @@ function contextKinds({ contextVendors, adapterRoles }) {
         CONTRACTS_OF_CONTEXTS,
         '@nestjs/common',
         '@nestjs/cqrs',
-        DATABASE,
         ...PURE_PACKAGES,
       ],
       names: {
         '@nestjs/common': INJECTION,
         '@nestjs/cqrs': OPERATION,
-        [DATABASE]: ['PrismaService'],
       },
     },
     {
@@ -226,10 +224,9 @@ function contextKinds({ contextVendors, adapterRoles }) {
         CONTRACTS_OF_CONTEXTS,
         '@nestjs/common',
         OWN + '/infra/auth',
-        DATABASE,
         ...PURE_PACKAGES,
       ],
-      names: { '@nestjs/common': INJECTION, [DATABASE]: ['PrismaService'] },
+      names: { '@nestjs/common': INJECTION },
     },
     {
       kind: 'dto',

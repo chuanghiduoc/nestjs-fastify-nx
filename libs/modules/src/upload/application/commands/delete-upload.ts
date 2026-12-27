@@ -5,8 +5,9 @@ import {
   EVENT_PUBLISHER_PORT,
   type AuthorizationPort,
   type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
 } from '@nestjs-fastify-nx/core';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DOMAIN_EVENTS, PERMISSIONS, RESOURCE_TYPES, generateId } from '@nestjs-fastify-nx/shared';
 import type { FileDeletedPayload } from '../../contract';
 import { objectNotFound, type StoredFile } from '../../domain/entities/stored-file.entity';
@@ -32,7 +33,7 @@ export class DeleteUploadHandler implements ICommandHandler<DeleteUploadCommand,
   constructor(
     @Inject(STORED_FILE_REPOSITORY) private readonly files: StoredFileRepositoryPort,
     @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
@@ -71,7 +72,7 @@ export class DeleteUploadHandler implements ICommandHandler<DeleteUploadCommand,
   private softDeleteWithEvent(file: StoredFile, userId: string): Promise<boolean> {
     const payload: FileDeletedPayload = { userId, ownerId: file.userId, key: file.key };
 
-    return this.prisma.transaction(async () => {
+    return this.database.transaction(async () => {
       const deleted = await this.files.softDelete(file.id);
       if (!deleted) return false;
 

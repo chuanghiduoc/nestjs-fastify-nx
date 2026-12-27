@@ -47,12 +47,12 @@ A file in `infrastructure/` has the name `<name>.<role>.ts`. The roles are `adap
 
 Some rules need rows that stay locked until the write. Keep the decision out of the repository:
 
-1. The handler opens `prisma.transaction()`.
+1. The handler injects `TRANSACTION_PORT` from `libs/core` and opens `transaction()`.
 2. A method of the repository port locks the rows and returns them as an entity.
 3. The entity decides. It throws `DomainException` if the rule refuses the change.
 4. A second method of the port writes the result.
 
-`PrismaService` in a handler or an application service has two uses only: `transaction()`, and a tenant scope with `runInOrganization()`. Lint refuses a query there. For a job that belongs to an organization, the processor puts the `organizationId` in the command, and the handler opens the scope.
+The port has two methods: `transaction()`, and `runInOrganization()` for a tenant scope. Lint refuses `PrismaService` in a handler or an application service, so only a repository knows the ORM. For a job that belongs to an organization, the processor puts the `organizationId` in the command, and the handler opens the scope.
 
 ### How two contexts communicate
 
@@ -183,7 +183,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 | Do not                                                                                     | Because                                                                               | Do this                                                                                                                                                   | Check                                        |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | Call `queue.add()`, `eventEmitter.emit()` or `EventBus` in an operation                    | The message is lost on rollback, or it is sent for a change that failed               | Publish through `EVENT_PUBLISHER_PORT`, or inject a dispatcher                                                                                            | `boundaries/dependencies`                    |
-| Publish an event outside the callback of `prisma.transaction()`                            | The change commits, then the publisher throws, and the event is lost                  | Publish inside the callback                                                                                                                               | `libs-groups/outbox-publish-in-transaction`  |
+| Publish an event outside the callback of `transaction()`                                   | The change commits, then the publisher throws, and the event is lost                  | Publish inside the callback                                                                                                                               | `libs-groups/outbox-publish-in-transaction`  |
 | Query through `prisma.db` or `prisma.dbRead`                                               | The query ignores the active transaction                                              | Use `writeTarget()`, `readTarget()` or `runTenantScoped()`                                                                                                | `libs-groups/prisma-client-access`           |
 | Query a table with row-level security outside `runTenantScoped()`, also through a relation | The query returns no row and no error                                                 | Use the client that `runTenantScoped()` passes to its callback                                                                                            | `libs-groups/prisma-client-access`           |
 | Add a table with an `organizationId` column without row-level security                     | One query without a tenant filter shows the rows of every organization                | Enable row-level security with a policy in the migration. If a guard reads the table before the tenant is known, state the reason in `TABLES_WITHOUT_RLS` | `libs-groups/prisma-client-access`           |

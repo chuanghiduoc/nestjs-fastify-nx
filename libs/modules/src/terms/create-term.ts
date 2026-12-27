@@ -1,7 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { EVENT_PUBLISHER_PORT, type EventPublisherPort } from '@nestjs-fastify-nx/core';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  EVENT_PUBLISHER_PORT,
+  type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
+} from '@nestjs-fastify-nx/core';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import { TERM_REPOSITORY, type TermRepositoryPort } from './term-repository.port';
 import { Term, type TermType } from './term.entity';
@@ -37,7 +41,7 @@ export class CreateTermCommand extends Command<TermDto> {
 export class CreateTermHandler implements ICommandHandler<CreateTermCommand, TermDto> {
   constructor(
     @Inject(TERM_REPOSITORY) private readonly terms: TermRepositoryPort,
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
@@ -56,7 +60,7 @@ export class CreateTermHandler implements ICommandHandler<CreateTermCommand, Ter
       publishedAt: term.publishedAt?.toISOString() ?? null,
     };
 
-    await this.prisma.transaction(async () => {
+    await this.database.transaction(async () => {
       await this.terms.create(term);
       await this.events.publish({
         eventId: generateId(),

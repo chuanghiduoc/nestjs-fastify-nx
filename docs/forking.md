@@ -99,6 +99,23 @@ If a table in production has the policy `WITH CHECK (true)` and an `organization
 
 Do not put the two changes in one release. The migration runs before the new version of the apps starts. PostgreSQL then refuses the full statement of the old version if one of its rows has an organization. If that code only logs the error, the rows are lost.
 
+## Use a different ORM
+
+Domain files, handlers, listeners and controllers do not know Prisma. Lint refuses the import. Keep them, and replace these parts:
+
+| Part                                                       | What to write                                                                                                                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `prisma-*.repository.ts` and `*.query.ts` in each context  | A repository with the new ORM behind the same port                                                                                                                 |
+| `libs/infra/src/database`                                  | The connection, the `TRANSACTION_PORT` provider, and `app.current_org_id` in each tenant transaction. A repository must join the transaction that a handler opened |
+| `libs/infra/src/messaging`                                 | The outbox publisher and the relay                                                                                                                                 |
+| `libs/infra/src/auth` and `authorization`                  | The Better Auth adapter of the new ORM, and the statements that read the session, the membership and the roles                                                     |
+| `prisma/`                                                  | The schema and the migrations. Keep the SQL of `init.sql`                                                                                                          |
+| `apps/api` health and metrics, `apps/scheduler` leadership | The calls to `PrismaService`                                                                                                                                       |
+| The integration specs and `libs/testing`                   | The seed and the reads of rows. Keep the cases: they tell you if the new repository is correct                                                                     |
+| The lint rules about Prisma                                | The rules in `tools/generators/src/eslint-rules` that read Prisma types, for example the table owners                                                              |
+
+Do not replace PostgreSQL. Row-level security, the triggers, the outbox and the partitions of `audit_logs` use it.
+
 ## Run the gate in your pipeline
 
 The workflows in `.github/` run only on GitHub. On another host, no test runs until you add a pipeline. A rule whose check is a spec then has no effect.

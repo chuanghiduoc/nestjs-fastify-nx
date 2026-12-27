@@ -1,7 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { EVENT_PUBLISHER_PORT, type EventPublisherPort } from '@nestjs-fastify-nx/core';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  EVENT_PUBLISHER_PORT,
+  type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
+} from '@nestjs-fastify-nx/core';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import type { UserBanChangedPayload } from '../../contract';
 import {
@@ -22,7 +26,7 @@ export class UnbanUserCommand extends Command<void> {
 @CommandHandler(UnbanUserCommand)
 export class UnbanUserHandler implements ICommandHandler<UnbanUserCommand, void> {
   constructor(
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
@@ -30,7 +34,7 @@ export class UnbanUserHandler implements ICommandHandler<UnbanUserCommand, void>
   async execute({ actorId, userId }: UnbanUserCommand): Promise<void> {
     const payload: UserBanChangedPayload = { actorId };
 
-    await this.prisma.transaction(async () => {
+    await this.database.transaction(async () => {
       if (!(await this.users.findById(userId))) throw userNotFound();
       if (!(await this.users.unban(userId))) return;
 

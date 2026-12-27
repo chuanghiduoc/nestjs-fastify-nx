@@ -1,7 +1,11 @@
 import { Inject } from '@nestjs/common';
 import { Command, CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
-import { EVENT_PUBLISHER_PORT, type EventPublisherPort } from '@nestjs-fastify-nx/core';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  EVENT_PUBLISHER_PORT,
+  type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
+} from '@nestjs-fastify-nx/core';
 import {
   SESSION_REVOKER_PORT,
   type SessionRevokerPort,
@@ -26,7 +30,7 @@ export class BanUserCommand extends Command<void> {
 @CommandHandler(BanUserCommand)
 export class BanUserHandler implements ICommandHandler<BanUserCommand, void> {
   constructor(
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(USER_REPOSITORY_PORT) private readonly users: UserRepositoryPort,
     @Inject(SESSION_REVOKER_PORT) private readonly sessions: SessionRevokerPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
@@ -36,7 +40,7 @@ export class BanUserHandler implements ICommandHandler<BanUserCommand, void> {
     if (actorId === userId) throw selfBanRefused();
     const payload: UserBanChangedPayload = { actorId };
 
-    await this.prisma.transaction(async () => {
+    await this.database.transaction(async () => {
       await this.users.lock([actorId, userId]);
       const actor = await this.users.findById(actorId);
       if (!actor?.isActiveAdmin) throw notActiveAdmin();

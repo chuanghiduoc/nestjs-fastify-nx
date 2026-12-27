@@ -409,7 +409,7 @@ here). BullMQ custom `jobId`s must never contain `:`.
 
 An `@Injectable()` implementing a repository port, talking to Prisma — the
 only kind of file in the context that reads or writes a table. A command
-handler imports `PrismaService` only to open `prisma.transaction(...)`. The row types
+handler never imports `PrismaService`: it opens a transaction through `TRANSACTION_PORT`. The row types
 come from that same barrel. Create one per repository port.
 
 ```typescript
@@ -439,7 +439,7 @@ export class PrismaUserRepository implements UserRepositoryPort {
 ```
 
 `this.prisma.writeTarget()` serves `findById` and every write — the
-primary client, or the ambient transaction when `prisma.transaction(...)` is
+primary client, or the ambient transaction when `transaction(...)` is
 open. `this.prisma.readTarget()` serves the `findAllCursor` lists that tolerate lag — the replica when
 `DATABASE_REPLICA_URL` is set, falling back to the primary. Lint refuses a query
 through `prisma.db` / `prisma.dbRead`: those bypass the AsyncLocalStorage
