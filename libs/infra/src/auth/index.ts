@@ -26,7 +26,8 @@ export { AnySignedInCaller, ANY_SIGNED_IN_CALLER_KEY } from './lib/any-signed-in
 export { CurrentUser } from './lib/current-user.decorator';
 export { requireOrganizationId } from './lib/require-organization';
 export { requireVerifiedEmail } from './lib/require-verified-email';
-export { sessionCookieName } from './lib/session-cookie';
+export { emailOfPasswordReset } from './lib/password-reset-owner';
+export { isSessionTokenCookie, sessionCookieName, usesSecureCookies } from './lib/session-cookie';
 export { ApiKeyGuard } from './lib/api-key.guard';
 export { AllowApiKey, ALLOW_API_KEY_KEY } from './lib/allow-api-key.decorator';
 export type { AuthenticatedApiKey } from './lib/api-key.types';

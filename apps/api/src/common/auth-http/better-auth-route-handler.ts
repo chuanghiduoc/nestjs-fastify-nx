@@ -13,6 +13,7 @@ import { buildProblemDetails, sendProblem } from '../filters/problem-details.hel
 import { maskBetterAuthServerResponse } from '../filters/better-auth-response';
 import { RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS } from './auth-rate-limits';
 import type { AuthAttemptSettler } from './auth-rate-limits';
+import type { KnownDevices } from './known-devices';
 import { findTextLengthErrors } from './auth-text-lengths';
 import { findMemberListErrors } from './member-list-query';
 import { findMalformedIdErrors } from './organization-request-ids';
@@ -31,6 +32,7 @@ export interface BetterAuthRouteHandlerOptions {
   readonly timeoutMs: number;
   readonly logger: Logger;
   readonly settleAuthAttempt: AuthAttemptSettler;
+  readonly knownDevices: KnownDevices;
 }
 
 export type BetterAuthRouteHandler = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -39,7 +41,7 @@ export function createBetterAuthRouteHandler(
   auth: BetterAuthInstance,
   options: BetterAuthRouteHandlerOptions,
 ): BetterAuthRouteHandler {
-  const { timeoutMs, logger, settleAuthAttempt } = options;
+  const { timeoutMs, logger, settleAuthAttempt, knownDevices } = options;
 
   return async (req, reply) => {
     const refusal = refuseInvalidInput(req, reply);
@@ -55,6 +57,7 @@ export function createBetterAuthRouteHandler(
     reply.header('x-request-id', requestId);
     reply.header('x-correlation-id', correlationId);
     replaceForwardedAddress(req);
+    knownDevices.hideFromAuth(req);
 
     // Propagate Fastify's parsed body to req.raw so Better Auth's toNodeHandler can read it.
     if (req.body !== undefined && (req.raw as unknown as { body?: unknown }).body === undefined) {
@@ -69,13 +72,15 @@ export function createBetterAuthRouteHandler(
 
     // Better Auth can resolve an APIError as a 5xx Response instead of throwing. Wrap its Fetch
     // handler before the Node adapter writes anything so that path is masked too.
-    const betterAuthHandler = toNodeHandler(async (request) =>
-      maskBetterAuthServerResponse(await auth.handler(request), {
+    const betterAuthHandler = toNodeHandler(async (request) => {
+      const response = maskBetterAuthServerResponse(await auth.handler(request), {
         instance: sanitizeUrlForLogging(req.url),
         requestId,
         correlationId,
-      }),
-    );
+      });
+      knownDevices.remember(req, request, response);
+      return response;
+    });
     const failure = { requestId, correlationId, url: sanitizeUrlForLogging(req.url) };
 
     try {

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { VersioningType } from '@nestjs/common';
 import type { FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
@@ -9,7 +10,11 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import fastifyCompress from '@fastify/compress';
-import { BETTER_AUTH_INSTANCE, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
+import {
+  BETTER_AUTH_INSTANCE,
+  usesSecureCookies,
+  type BetterAuthInstance,
+} from '@nestjs-fastify-nx/infra/auth';
 import { positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import { ProblemDetailsValidationPipe } from '../common/pipes';
 import { createBullBoardPlugin } from '../common/bull-board/create-bull-board-plugin';
@@ -31,6 +36,7 @@ import {
   STRICT_RATE_LIMITED_AUTH_PATHS,
   registerAuthRateLimits,
 } from '../common/auth-http/auth-rate-limits';
+import { KnownDevices } from '../common/auth-http/known-devices';
 import { createBetterAuthRouteHandler } from '../common/auth-http/better-auth-route-handler';
 import type { EnvConfig } from '../config/env.validation';
 
@@ -192,6 +198,10 @@ async function registerAuthRoutes(
   { app, fastify, config }: ApiRuntime,
   rateLimitRedis: Redis,
 ): Promise<void> {
+  const knownDevices = new KnownDevices(
+    config.get('BETTER_AUTH_SECRET', { infer: true }) ?? randomBytes(32).toString('hex'),
+    usesSecureCookies(config.get('BETTER_AUTH_URL', { infer: true })),
+  );
   const { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt } =
     await registerAuthRateLimits(
       fastify,
@@ -205,6 +215,7 @@ async function registerAuthRoutes(
         authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
           infer: true,
         }),
+        knownDevices,
       },
       app.get(Logger),
     );
@@ -214,6 +225,7 @@ async function registerAuthRoutes(
     timeoutMs: config.get('HTTP_REQUEST_TIMEOUT_MS', { infer: true }),
     logger: app.get(Logger),
     settleAuthAttempt,
+    knownDevices,
   });
 
   for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {

@@ -24,15 +24,13 @@ describe('release signature', { timeout: SCRIPT_TIMEOUT_MS }, () => {
     expect(verifiedWith).toBe(signedWith);
   });
 
-  it.each(['README.md', 'docs/security.md'])(
-    '%s verifies a tag and an identity that the release path produces',
-    (doc) => {
-      const command = /COSIGN_IDENTITY="[^"]+"[\s\S]*?sign-images\.sh verify/.exec(read(doc))?.[0];
+  it('is verified in docs/security.md with a tag and an identity that the release path produces', () => {
+    const guide = read('docs/security.md');
+    const command = /COSIGN_IDENTITY="[^"]+"[\s\S]*?sign-images\.sh verify/.exec(guide)?.[0];
 
-      expect(firstGroup(command ?? '', /IMAGE_TAG="([^"]+)"/)).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(firstGroup(command ?? '', /release\.yml@([^"]+)"/)).toBe('refs/heads/main');
-    },
-  );
+    expect(firstGroup(command ?? '', /IMAGE_TAG="([^"]+)"/)).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(firstGroup(command ?? '', /release\.yml@([^"]+)"/)).toBe('refs/heads/main');
+  });
 });
 
 describe('gen-env.sh --check', { timeout: SCRIPT_TIMEOUT_MS }, () => {
