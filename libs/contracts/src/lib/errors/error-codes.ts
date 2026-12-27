@@ -26,6 +26,7 @@ export const ERROR_CODES = {
   // Domain rule violations. A DomainException must carry one of these, never an ad-hoc string —
   // the client keys its i18n off this value.
   USER_NOT_FOUND: 'user_not_found',
+  USER_SELF_BAN: 'user_self_ban',
   ORGANIZATION_CONTEXT_REQUIRED: 'organization_context_required',
   EMAIL_NOT_VERIFIED: 'email_not_verified',
   INVALID_AUDIT_LOG_ID: 'invalid_audit_log_id',

@@ -41,6 +41,10 @@ export class PrismaSessionRepository implements SessionRepositoryPort {
     return count > 0;
   }
 
+  async deleteAllForUser(userId: string): Promise<number> {
+    return this.prisma.writeTarget().orm.public.Session.where({ userId }).deleteAndCount();
+  }
+
   async deleteAllForUserExcept(userId: string, keepSessionId: string): Promise<number> {
     return this.prisma
       .writeTarget()

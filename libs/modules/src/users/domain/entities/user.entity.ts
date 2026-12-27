@@ -61,6 +61,9 @@ export class User {
   get status(): UserStatus {
     return this.props.status;
   }
+  get isActiveAdmin(): boolean {
+    return this.role === UserRole.ADMIN && this.status === UserStatus.ACTIVE;
+  }
   get createdAt(): Date {
     return this.props.createdAt;
   }

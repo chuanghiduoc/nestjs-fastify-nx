@@ -4,6 +4,7 @@ import { PROJECT } from './project.map.mjs';
 const CONTRACT_EDGES_OF_BOILERPLATE = {
   notifications: ['organizations'],
   organizations: ['users'],
+  users: ['sessions'],
 };
 
 const INFRA_EDGES_OF_BOILERPLATE = {

@@ -174,6 +174,13 @@ const DOCS: readonly ErrorTypeDoc[] = [
     resolution: 'Verify the id. Ids in this API are UUID v7.',
   },
   {
+    code: ERROR_CODES.USER_SELF_BAN,
+    status: 403,
+    title: 'You cannot ban yourself',
+    meaning: 'The id in the request is the id of the caller. This keeps one active admin.',
+    resolution: 'Ask another platform admin to ban the account.',
+  },
+  {
     code: ERROR_CODES.ORGANIZATION_CONTEXT_REQUIRED,
     status: 403,
     title: 'Organization context required',

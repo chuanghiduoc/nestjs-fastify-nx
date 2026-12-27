@@ -16,7 +16,8 @@
     "organization_storage_full": "The organization has reached its storage limit ({max} bytes)"
   },
   "users": {
-    "not_found": "User not found"
+    "not_found": "User not found",
+    "self_ban": "You cannot ban yourself"
   },
   "auth": {
     "session_missing": "Session not found or expired",

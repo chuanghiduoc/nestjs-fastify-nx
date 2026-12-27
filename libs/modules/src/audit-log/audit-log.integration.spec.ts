@@ -91,6 +91,22 @@ describe('audit log records', () => {
     expect(await records()).toMatchObject([{ userId: ACTOR, ipAddress: null, userAgent: null }]);
   });
 
+  it('name the admin and the user of a ban', async () => {
+    const banned = event({
+      eventType: DOMAIN_EVENTS.USERS_BANNED,
+      organizationId: null,
+      payload: { actorId: ACTOR },
+    });
+
+    await deliver(banned);
+
+    expect(await records()).toMatchObject([{ userId: ACTOR, resource: 'user' }]);
+    expect((await records())[0].metadata).toEqual({
+      resourceId: RESOURCE,
+      eventId: banned.eventId,
+    });
+  });
+
   it('name the affected member of an organization and no actor', async () => {
     const added = event({
       eventType: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_ADDED,

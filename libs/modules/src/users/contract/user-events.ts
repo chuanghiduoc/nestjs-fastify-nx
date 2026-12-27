@@ -22,3 +22,8 @@ export const userLoggedOutPayloadSchema = z.object({
   ...sessionOriginShape,
 });
 export type UserLoggedOutPayload = z.infer<typeof userLoggedOutPayloadSchema>;
+
+export const userBanChangedPayloadSchema = z.object({
+  actorId: z.uuid(),
+});
+export type UserBanChangedPayload = z.infer<typeof userBanChangedPayloadSchema>;

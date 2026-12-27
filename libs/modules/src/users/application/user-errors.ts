@@ -12,3 +12,25 @@ export const userNotFound = () =>
       message: 'User not found',
     }),
   );
+
+export const selfBanRefused = () =>
+  new DomainException(
+    fieldProblem({
+      kind: 'forbidden',
+      code: ERROR_CODES.USER_SELF_BAN,
+      messageKey: I18N_KEYS.errors.users.self_ban,
+      path: 'id',
+      message: 'You cannot ban yourself',
+    }),
+  );
+
+export const notActiveAdmin = () =>
+  new DomainException(
+    fieldProblem({
+      kind: 'forbidden',
+      code: ERROR_CODES.FORBIDDEN,
+      messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
+      path: 'session.userId',
+      message: 'Insufficient permissions',
+    }),
+  );

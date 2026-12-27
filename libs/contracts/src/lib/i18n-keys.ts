@@ -54,6 +54,7 @@ export const I18N_KEYS = {
     },
     users: {
       not_found: 'errors.users.not_found',
+      self_ban: 'errors.users.self_ban',
     },
     pagination: {
       invalid_cursor: 'errors.pagination.invalid_cursor',

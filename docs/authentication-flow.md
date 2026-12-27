@@ -99,6 +99,22 @@ plugin endpoints stay with Better Auth, so there are two permission engines. A m
 engine must account for invitation verification, ownership transfer, role escalation, tenant
 isolation, client API contracts and the existing outbox triggers.
 
+## Banned accounts
+
+A platform admin bans an account with `PUT /api/v1/users/{id}/ban` and removes the ban with
+`DELETE /api/v1/users/{id}/ban`. The ban sets the status to `BANNED`, deletes each session of the
+user and writes `users.banned` to the outbox, in one transaction. The audit log names the admin and
+the user.
+
+- The next request of the user fails, and a new sign-in answers 403. An open socket closes when the
+  server checks its session again.
+- An admin cannot ban their own account. The command locks both accounts and reads the caller again,
+  so two admins who ban each other at the same time cannot remove the last active admin.
+- `BANNED` is not `INACTIVE`. The scheduler deletes an account that stays `INACTIVE`, but it keeps a
+  banned account.
+- An API key belongs to the organization, not to the user who created it. A ban does not revoke the
+  key. If the user can have a copy, revoke it with `DELETE /api/v1/api-keys/{id}`.
+
 ## Accounts without a verified address
 
 A person can sign up with an address that belongs to another person. Such an account can use its own

@@ -16,7 +16,8 @@
     "organization_storage_full": "Tổ chức đã dùng hết dung lượng lưu trữ ({max} byte)"
   },
   "users": {
-    "not_found": "Không tìm thấy người dùng"
+    "not_found": "Không tìm thấy người dùng",
+    "self_ban": "Bạn không thể tự khóa tài khoản của mình"
   },
   "auth": {
     "session_missing": "Phiên làm việc không tồn tại hoặc đã hết hạn",

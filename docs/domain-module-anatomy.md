@@ -687,8 +687,8 @@ export type OrganizationMemberAddedPayload = z.infer<typeof organizationMemberAd
   imports it only along an edge in `CONTRACT_EDGES`
   (`tools/generators/src/eslint-rules/context-edges.map.mjs`) or in `contractEdges`
   (`project.map.mjs` in the same folder), and the
-  edges must stay acyclic. Today the edges are `notifications → organizations` and
-  `organizations → users`.
+  edges must stay acyclic. Today the edges are `notifications → organizations`,
+  `organizations → users` and `users → sessions`.
 - A contract file imports only `zod`, `@nestjs-fastify-nx/shared` and files
   inside its own `contract/` folder. Lint rejects anything else.
 - A consumer that records every stream (`audit-log`) keeps its own tolerant

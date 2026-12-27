@@ -31,8 +31,28 @@ export const getUsers = () => {
   const usersGetProfile = () => {
     return customAxiosInstance<UserProfileResponseDto>({ url: `/api/v1/users/me`, method: 'GET' });
   };
-  return { usersGetProfile };
+  /**
+   * Platform staff only. Ends every session of the user and refuses new sign-ins. A second call changes nothing. You cannot ban yourself.
+   * @summary Ban a user
+   */
+  const userBansBan = (id: string) => {
+    return customAxiosInstance<void>({ url: `/api/v1/users/${id}/ban`, method: 'PUT' });
+  };
+  /**
+   * Platform staff only. The user can sign in again. A user without a ban stays as they are.
+   * @summary Remove the ban of a user
+   */
+  const userBansUnban = (id: string) => {
+    return customAxiosInstance<void>({ url: `/api/v1/users/${id}/ban`, method: 'DELETE' });
+  };
+  return { usersGetProfile, userBansBan, userBansUnban };
 };
 export type UsersGetProfileResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getUsers>['usersGetProfile']>>
+>;
+export type UserBansBanResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getUsers>['userBansBan']>>
+>;
+export type UserBansUnbanResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getUsers>['userBansUnban']>>
 >;

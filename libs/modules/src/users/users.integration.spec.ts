@@ -7,18 +7,24 @@ import {
   QUEUE_NAMES,
   SYSTEM_ROLES,
   USER_STATUS,
+  type PlatformRole,
   type UserStatusValue,
 } from '@nestjs-fastify-nx/shared';
 import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/testing';
+import { SessionsModule } from '../sessions/sessions.module';
+import { BanUserCommand } from './application/commands/ban-user';
 import { PurgeInactiveUsersCommand } from './application/commands/purge-inactive-users';
+import { UnbanUserCommand } from './application/commands/unban-user';
 import { GetUserProfileQuery } from './application/queries/get-user-profile';
 import {
   USER_DIRECTORY_PORT,
+  userBanChangedPayloadSchema,
   userLoggedInPayloadSchema,
   userLoggedOutPayloadSchema,
   userRegisteredPayloadSchema,
   type UserDirectoryPort,
 } from './contract';
+import { UserBansModule } from './user-bans.module';
 import { UsersMaintenanceModule } from './users-maintenance.module';
 import { UsersModule } from './users.module';
 
@@ -113,6 +119,126 @@ describe('users', () => {
     expect(
       userLoggedOutPayloadSchema.parse(payloadOf(DOMAIN_EVENTS.USERS_LOGGED_OUT)),
     ).toMatchObject({ tokenId: session.id, ip: '203.0.113.5' });
+  });
+});
+
+describe('user bans', () => {
+  let harness: Harness;
+
+  beforeAll(async () => {
+    harness = await createModuleHarness({
+      imports: [SessionsModule, UserBansModule],
+      prisma: PrismaService,
+    });
+  });
+
+  afterAll(() => harness?.close());
+
+  beforeEach(() => harness.reset());
+
+  const seedUser = async (role: PlatformRole, status: UserStatusValue = USER_STATUS.ACTIVE) => {
+    const id = generateId();
+    await harness.owner.db.orm.public.User.create({
+      id,
+      email: `${id}@test.local`,
+      name: 'Ada',
+      role,
+      status,
+      updatedAt: new Date(),
+    });
+    await harness.owner.db.orm.public.Session.create({
+      userId: id,
+      token: `token-${id}`,
+      expiresAt: new Date(Date.now() + DAY_MS),
+    });
+    return id;
+  };
+  const ban = (actorId: string, userId: string) =>
+    harness.execute(new BanUserCommand(actorId, userId));
+  const unban = (actorId: string, userId: string) =>
+    harness.execute(new UnbanUserCommand(actorId, userId));
+  const statusOf = async (id: string) =>
+    (await harness.owner.db.orm.public.User.where({ id }).firstOrThrow()).status;
+  const sessionOwners = async () =>
+    (await harness.owner.db.orm.public.Session.select('userId').all()).map(({ userId }) => userId);
+  const reportedBans = async () =>
+    (await harness.reportedEvents('users'))
+      .filter(({ eventType }) => eventType.endsWith('banned'))
+      .map(({ eventType, aggregateId, payload }) => ({
+        eventType,
+        aggregateId,
+        ...userBanChangedPayloadSchema.parse(payload),
+      }));
+
+  it('end the sessions of the banned user only and are reported one time', async () => {
+    const admin = await seedUser('ADMIN');
+    const user = await seedUser('USER');
+
+    await ban(admin, user);
+    await ban(admin, user);
+
+    expect(await statusOf(user)).toBe(USER_STATUS.BANNED);
+    expect(await sessionOwners()).toEqual([admin]);
+    expect(await reportedBans()).toEqual([
+      { eventType: DOMAIN_EVENTS.USERS_BANNED, aggregateId: user, actorId: admin },
+    ]);
+  });
+
+  it('are removed one time and make the user active again', async () => {
+    const admin = await seedUser('ADMIN');
+    const user = await seedUser('USER', USER_STATUS.BANNED);
+
+    await unban(admin, user);
+    await unban(admin, user);
+
+    expect(await statusOf(user)).toBe(USER_STATUS.ACTIVE);
+    expect(await reportedBans()).toEqual([
+      { eventType: DOMAIN_EVENTS.USERS_UNBANNED, aggregateId: user, actorId: admin },
+    ]);
+  });
+
+  it('do not activate an inactive user when no ban exists', async () => {
+    const user = await seedUser('USER', USER_STATUS.INACTIVE);
+
+    await unban(await seedUser('ADMIN'), user);
+
+    expect(await statusOf(user)).toBe(USER_STATUS.INACTIVE);
+  });
+
+  it('refuse an admin who bans themself', async () => {
+    const admin = await seedUser('ADMIN');
+
+    await expect(ban(admin, admin)).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'user_self_ban',
+    });
+    expect(await statusOf(admin)).toBe(USER_STATUS.ACTIVE);
+  });
+
+  it.each([
+    { change: 'banned', values: { status: USER_STATUS.BANNED } },
+    { change: 'demoted', values: { role: 'USER' } },
+  ])('keep the last admin when the caller is $change at the same time', async ({ values }) => {
+    const caller = await seedUser('ADMIN');
+    const lastAdmin = await seedUser('ADMIN');
+
+    const attempt = harness.loseRaceTo(
+      () => harness.owner.writeTarget().orm.public.User.where({ id: caller }).updateFirst(values),
+      () => ban(caller, lastAdmin),
+    );
+
+    await expect(attempt).rejects.toMatchObject({ kind: 'forbidden', code: 'forbidden' });
+    expect(await statusOf(lastAdmin)).toBe(USER_STATUS.ACTIVE);
+  });
+
+  it.each([
+    { operation: 'ban', run: ban },
+    { operation: 'unban', run: unban },
+  ])('answer not_found to the $operation of an unknown id', async ({ run }) => {
+    await expect(run(await seedUser('ADMIN'), generateId())).rejects.toMatchObject({
+      kind: 'not_found',
+      code: 'user_not_found',
+    });
   });
 });
 
