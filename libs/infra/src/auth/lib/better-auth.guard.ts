@@ -154,22 +154,29 @@ export class BetterAuthGuard implements CanActivate {
     const { activeOrganizationId: organizationId, activeTeamId: teamId } = activeScope;
     if (!organizationId) return {};
 
-    const membership = await this.prisma
-      .writeTarget()
-      .orm.public.Member.whereUnique({ organizationId, userId })
-      .select('role')
-      .first();
+    const client = this.prisma.writeTarget();
+    const { role } = client.sql.public.members.columns;
+    const [membership] = await client.query(
+      client.raw.sql`
+        SELECT m.role,
+               EXISTS (
+                 SELECT 1
+                   FROM "team_members" tm
+                   JOIN "teams" t ON t.id = tm."teamId"
+                  WHERE tm."teamId" = NULLIF(${teamId ?? ''}, '')::uuid
+                    AND tm."userId" = m."userId"
+                    AND t."organizationId" = m."organizationId"
+               ) AS "inTeam"
+          FROM "members" m
+         WHERE m."organizationId" = ${organizationId}::uuid AND m."userId" = ${userId}::uuid`
+        .returnsRow({ role, inTeam: 'pg/bool@1' })
+        .build(),
+    );
     if (!membership) return {};
-
-    const scope = { organizationId, memberRole: membership.role };
-    if (!teamId) return scope;
-
-    const teamMembership = await this.prisma
-      .writeTarget()
-      .orm.public.TeamMember.whereUnique({ teamId, userId })
-      .where((teamMember) => teamMember.team.some({ organizationId }))
-      .select('teamId')
-      .first();
-    return teamMembership ? { ...scope, teamId } : scope;
+    return {
+      organizationId,
+      memberRole: membership.role,
+      ...(teamId && membership.inTeam ? { teamId } : {}),
+    };
   }
 }

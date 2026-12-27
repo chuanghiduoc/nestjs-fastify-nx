@@ -23,6 +23,7 @@ import {
   type AuthMailDispatcher,
 } from './auth-emails';
 import { claimEmailChangeLink } from './email-change-link';
+import { readSessionInOneQuery } from './session-lookup-adapter';
 import { readMemberDates } from './member-date-adapter';
 import type { BetterAuthPolicies, OrganizationPolicy } from './auth-policies';
 import { SESSION_COOKIE_BASE, usesSecureCookies } from './session-cookie';
@@ -336,7 +337,10 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     hooks: { before: requestPolicyHook(runtime) },
     ...(secret ? { secret } : {}),
     ...(baseURL ? { baseURL } : {}),
-    database: translateCustomRoles(readMemberDates(prismaAdapter(mutation.client))),
+    database: readSessionInOneQuery(
+      translateCustomRoles(readMemberDates(prismaAdapter(mutation.client))),
+      mutation.client,
+    ),
     ...(Object.keys(socialProviders).length > 0 ? { socialProviders } : {}),
     emailAndPassword: {
       enabled: true,
