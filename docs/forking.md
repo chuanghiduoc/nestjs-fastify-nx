@@ -108,7 +108,24 @@ Domain files, handlers, listeners and controllers do not know Prisma. Keep them,
 | The integration specs and `libs/testing`                   | The seed and the reads of rows. Keep the cases: they check the new repositories                                                                   |
 | `tools/generators/src/eslint-rules`                        | The rules that read Prisma types, such as the table owners                                                                                        |
 
-In a trial, Drizzle, Kysely, TypeORM and MikroORM each replaced Prisma in the `feature-flags` context, and its unchanged integration suite passed. The other contexts, the relay and the Better Auth adapter were not part of the trial. The adapter needs the most work: an organization mutation joins the open transaction.
+### What was tried
+
+- Drizzle, Kysely, TypeORM and MikroORM each replaced Prisma in the `feature-flags` context. Its integration suite passed without a change.
+- Drizzle 0.45 also replaced it in Better Auth, the organization policies, the permission reads and the outbox relay. The infra suites and the e2e suite passed. The other contexts and the outbox publisher stayed on Prisma.
+
+Rules from the trial, for each ORM on `pg`:
+
+- Build it on the `Pool` of `database-client.ts`. The timeouts, the roles and the shutdown then stay the same.
+- Give the Better Auth adapter a client that finds the open transaction on each call, as `scopedClient` does. With the root client, the writes of an organization mutation do not roll back.
+- Read the SQLSTATE and the constraint from the `DatabaseError` of `pg` in `database-errors.ts`.
+- Move the fake of `outbox-relay.service.spec.ts` from the Prisma client to the `pg` connection.
+
+Two traps of Drizzle 0.45:
+
+- **Do not use its `transaction()` on a pool.** If the rollback fails, it puts the dead connection back in the pool, and the shutdown hangs. Take a connection yourself, and give the error to `release()`.
+- **The message of `DrizzleQueryError` contains the parameters**, such as a password hash or a session token. Log its `cause`, not the error.
+
+### What stays
 
 Do not replace PostgreSQL. Row-level security, the triggers, the outbox and the partitions of `audit_logs` need it. Valkey 9 can replace Redis without a code change: change the image in `docker/compose.yml`. The e2e suite passed on it.
 
