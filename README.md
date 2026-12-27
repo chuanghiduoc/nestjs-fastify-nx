@@ -25,9 +25,9 @@
   <img alt="Nx" src="https://img.shields.io/badge/Nx-24-143055?logo=nx&logoColor=white&style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white&style=flat-square" />
   <img alt="Node" src="https://img.shields.io/badge/Node.js-24-339933?logo=node.js&logoColor=white&style=flat-square" />
-  <img alt="pnpm" src="https://img.shields.io/badge/pnpm-11.14-F69220?logo=pnpm&logoColor=white&style=flat-square" />
-  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-7-2D3748?logo=prisma&logoColor=white&style=flat-square" />
-  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-18-336791?logo=postgresql&logoColor=white&style=flat-square" />
+  <img alt="pnpm" src="https://img.shields.io/badge/pnpm-12.31-F69220?logo=pnpm&logoColor=white&style=flat-square" />
+  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-8-2D3748?logo=prisma&logoColor=white&style=flat-square" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-19-336791?logo=postgresql&logoColor=white&style=flat-square" />
   <img alt="Redis" src="https://img.shields.io/badge/Redis-8-DC382D?logo=redis&logoColor=white&style=flat-square" />
   <img alt="Vitest" src="https://img.shields.io/badge/Vitest-5-6E9F18?logo=vitest&logoColor=white&style=flat-square" />
   <img alt="Docker" src="https://img.shields.io/badge/Docker-multi--stage-2496ED?logo=docker&logoColor=white&style=flat-square" />
@@ -97,9 +97,9 @@ If you've ever shipped a Node service to production, you've written this code al
 
 | Layer          | Technology                                                               |
 | -------------- | ------------------------------------------------------------------------ |
-| Runtime        | Node.js 24, pnpm 11.14, TypeScript 6                                     |
+| Runtime        | Node.js 26, pnpm 12.31, TypeScript 6                                     |
 | Framework      | NestJS 12 + Fastify 5                                                    |
-| ORM            | Prisma 7 (driver adapter `@prisma/adapter-pg`)                           |
+| ORM            | Prisma 8 (`@prisma/orm-postgres`)                                        |
 | Database       | PostgreSQL 19 (native `uuidv7()`, async I/O via io_uring)                |
 | Cache          | Redis 8 (rate-limit, idempotency, Socket.io pub/sub)                     |
 | Queues         | BullMQ + `@nestjs/bullmq`, Bull Board UI                                 |
@@ -152,13 +152,13 @@ See [docs/architecture.md](docs/architecture.md) for the full module map.
 
 ## Quick Start
 
-> **Prerequisites** — Docker 24+, Node 24 LTS, pnpm 11.14 (`corepack enable && corepack prepare pnpm@11.14.0 --activate`).
+> **Prerequisites** — Docker 24+, Node 26 LTS, pnpm 12.31 (`npm install --global pnpm@12.31.0`).
 
 ```bash
 git clone https://github.com/chuanghiduoc/nestjs-fastify-nx.git
 cd nestjs-fastify-nx
 ./scripts/gen-env.sh             # creates .env and generates a real BETTER_AUTH_SECRET
-pnpm install                    # generates Prisma client via postinstall
+pnpm install                    # writes the Prisma contract via postinstall
 
 ./scripts/doctor.sh             # verify prerequisites (Docker, Node, pnpm, ports)
 ./scripts/build-dev.sh          # builds + starts the dev stack (Garage bucket auto-created)
@@ -228,7 +228,7 @@ pnpm sync                           # nx sync (project references)
 pnpm clean                          # nx reset + wipe dist/tmp/.nx cache
 
 # Database
-pnpm db:migrate --create-only --name <slug>   # write the SQL to fold into init
+pnpm db:fold-init                   # rebuild init from prisma/contract.prisma
 pnpm db:studio                      # browse data
 pnpm db:seed                        # seed admin
 
@@ -247,7 +247,7 @@ pnpm codegen:full                   # export OpenAPI → orval → libs/api-clie
 │   ├── api/          # HTTP + GraphQL + WebSocket entrypoint
 │   ├── worker/       # BullMQ consumer
 │   ├── scheduler/    # cron jobs
-│   └── migration/    # one-shot prisma migrate deploy
+│   └── migration/    # one-shot prisma db migrate
 ├── libs/
 │   ├── api-client/   # Orval-generated REST client
 │   ├── contracts/    # DTOs, OpenAPI types, GraphQL SDL
@@ -258,7 +258,7 @@ pnpm codegen:full                   # export OpenAPI → orval → libs/api-clie
 │   ├── shared/       # framework-agnostic utilities
 │   └── testing/      # test harnesses + fixtures
 ├── docker/           # compose.yml + compose.dev.yml + compose.prod.yml
-├── prisma/           # schema, migrations, seed
+├── prisma/           # contract, migrations, seed
 ├── scripts/
 │   ├── build-dev.sh          # build + start dev stack (--with-obs flag)
 │   ├── dev.sh                # hot reload: infra in Docker + app on host (nx watch + serve)

@@ -59,7 +59,7 @@ export class InvitationsController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListInvitationsFilterDto,
   ): Promise<ListResponseDto<InvitationResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListInvitationsQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         status: filter.status,
@@ -67,12 +67,7 @@ export class InvitationsController {
       }),
     );
 
-    return toCursorListResponse({
-      url: INVITATIONS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: INVITATIONS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Delete(':id')

@@ -36,31 +36,25 @@ describe('BetterAuthGuard active scope (integration)', () => {
     process.env['DATABASE_URL'] = database.url;
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    await prisma.db.user.create({
-      data: { id: USER_ID, name: 'Ada', email: 'ada@guard.local' },
+    await prisma.db.orm.public.User.create({ id: USER_ID, name: 'Ada', email: 'ada@guard.local' });
+    await prisma.db.orm.public.Organization.createAll([
+      { id: ORGANIZATION_ID, name: 'Own', slug: 'own' },
+      { id: FOREIGN_ORGANIZATION_ID, name: 'Foreign', slug: 'foreign' },
+    ]);
+    await prisma.db.orm.public.Member.create({
+      organizationId: ORGANIZATION_ID,
+      userId: USER_ID,
+      role: SYSTEM_ROLES.OWNER,
     });
-    await prisma.db.organization.createMany({
-      data: [
-        { id: ORGANIZATION_ID, name: 'Own', slug: 'own' },
-        { id: FOREIGN_ORGANIZATION_ID, name: 'Foreign', slug: 'foreign' },
-      ],
-    });
-    await prisma.db.member.create({
-      data: { organizationId: ORGANIZATION_ID, userId: USER_ID, role: SYSTEM_ROLES.OWNER },
-    });
-    await prisma.db.team.createMany({
-      data: [
-        { id: OWN_TEAM_ID, name: 'Joined', organizationId: ORGANIZATION_ID },
-        { id: UNJOINED_TEAM_ID, name: 'Unjoined', organizationId: ORGANIZATION_ID },
-        { id: FOREIGN_TEAM_ID, name: 'Foreign', organizationId: FOREIGN_ORGANIZATION_ID },
-      ],
-    });
-    await prisma.db.teamMember.createMany({
-      data: [
-        { teamId: OWN_TEAM_ID, userId: USER_ID },
-        { teamId: FOREIGN_TEAM_ID, userId: USER_ID },
-      ],
-    });
+    await prisma.db.orm.public.Team.createAll([
+      { id: OWN_TEAM_ID, name: 'Joined', organizationId: ORGANIZATION_ID },
+      { id: UNJOINED_TEAM_ID, name: 'Unjoined', organizationId: ORGANIZATION_ID },
+      { id: FOREIGN_TEAM_ID, name: 'Foreign', organizationId: FOREIGN_ORGANIZATION_ID },
+    ]);
+    await prisma.db.orm.public.TeamMember.createAll([
+      { teamId: OWN_TEAM_ID, userId: USER_ID },
+      { teamId: FOREIGN_TEAM_ID, userId: USER_ID },
+    ]);
   }, 90_000);
 
   afterAll(async () => {

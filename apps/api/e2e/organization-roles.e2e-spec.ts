@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { PERMISSIONS, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
@@ -20,7 +21,7 @@ describe('Organization roles and teams E2E', () => {
       .send({ email, password: 'password1234', name: 'Owner' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
 
-    const membership = await ctx.prisma.db.member.findFirstOrThrow();
+    const membership = await ctx.prisma.db.orm.public.Member.firstOrThrow();
     organizationId = membership.organizationId;
   });
 
@@ -65,7 +66,7 @@ describe('Organization roles and teams E2E', () => {
         .send({ role: 'auditor', permissions: [PERMISSIONS.AUDIT_LOG_READ] })
         .expect(201);
 
-      await ctx.prisma.db.member.updateMany({ data: { role: 'auditor' } });
+      await ctx.prisma.db.orm.public.Member.where(all()).updateAndCount({ role: 'auditor' });
 
       await request(ctx.app.getHttpServer())
         .get('/api/v1/audit-logs')
@@ -134,7 +135,7 @@ describe('Organization roles and teams E2E', () => {
         .set('Cookie', cookie)
         .send({ role: 'auditor', permissions: [PERMISSIONS.ROLE_DELETE] })
         .expect(201);
-      await ctx.prisma.db.member.updateMany({ data: { role: 'auditor' } });
+      await ctx.prisma.db.orm.public.Member.where(all()).updateAndCount({ role: 'auditor' });
 
       const res = await request(ctx.app.getHttpServer())
         .delete('/api/v1/organizations/current/roles/auditor')
@@ -212,10 +213,11 @@ describe('Organization roles and teams E2E', () => {
 
     it('never returns a team of another organization', async () => {
       const prisma = ctx.prisma.db;
-      const otherOrg = await prisma.organization.create({
-        data: { name: 'Other', slug: `other-${Date.now()}` },
+      const otherOrg = await prisma.orm.public.Organization.create({
+        name: 'Other',
+        slug: `other-${Date.now()}`,
       });
-      await prisma.team.create({ data: { organizationId: otherOrg.id, name: 'Outsider' } });
+      await prisma.orm.public.Team.create({ organizationId: otherOrg.id, name: 'Outsider' });
 
       const res = await request(ctx.app.getHttpServer())
         .get('/api/v1/organizations/current/teams?limit=50')

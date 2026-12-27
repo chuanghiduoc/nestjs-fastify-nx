@@ -1,7 +1,7 @@
 import { HttpStatus, ValidationPipe } from '@nestjs/common';
 import type { ArgumentMetadata, ValidationError, ValidationPipeOptions } from '@nestjs/common';
 import { validatorToCode, type ValidationErrorItemDto } from '@nestjs-fastify-nx/contracts';
-import { mapConstraintToI18nKey, VALIDATION_CONSTRAINT_KEYS } from '@nestjs-fastify-nx/infra/i18n';
+import { mapConstraintToI18nKey } from '@nestjs-fastify-nx/infra/i18n';
 import { findNulCharacterError } from './nul-character';
 import { appendPath, toValidationException } from './validation-exception';
 
@@ -41,12 +41,12 @@ function flattenValidationErrors(
       for (const [rule, message] of Object.entries(err.constraints)) {
         flat.push({
           path,
-          code: mapValidatorToCode(rule),
+          code: validatorToCode(rule),
           // English message from class-validator — used as fallback when locale lookup misses.
           message,
           messageKey: mapConstraintToI18nKey(rule),
           rule,
-          constraint: extractConstraintArgs(err, rule),
+          constraint: err.contexts?.[rule] as Record<string, unknown> | undefined,
         });
       }
     }
@@ -58,20 +58,3 @@ function flattenValidationErrors(
 
   return flat;
 }
-
-function extractConstraintArgs(
-  err: ValidationError,
-  rule: string,
-): Record<string, unknown> | undefined {
-  const ctx = (err as { contexts?: Record<string, unknown> }).contexts?.[rule];
-  if (ctx && typeof ctx === 'object') {
-    return ctx as Record<string, unknown>;
-  }
-  return undefined;
-}
-
-function mapValidatorToCode(rule: string): string {
-  return validatorToCode(rule);
-}
-
-export { VALIDATION_CONSTRAINT_KEYS };

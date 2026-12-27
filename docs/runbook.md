@@ -76,7 +76,7 @@ scheduler version that has the listener.
    `SELECT "nextAttemptAt" FROM outbox_events WHERE id = …` before resetting anything.
 4. Monitor `"processedAt"` population over the next minute.
 
-**Escalation:** If events are still stuck after the reset, read the scheduler logs for `Outbox dispatch` errors. `OUTBOX_DISPATCH_TIMEOUT_MS` (default 30 s) bounds each listener dispatch. `OUTBOX_TX_TIMEOUT_MS` (default 30 s) bounds only the claim transaction. If the claim times out (Prisma `P2028`), reduce `OUTBOX_BATCH_SIZE` or increase `OUTBOX_TX_TIMEOUT_MS`, then redeploy.
+**Escalation:** If events are still stuck after the reset, read the scheduler logs for `Outbox dispatch` errors. `OUTBOX_DISPATCH_TIMEOUT_MS` (default 30 s) bounds each listener dispatch. `OUTBOX_TX_TIMEOUT_MS` (default 30 s) bounds only the claim transaction. If the claim times out , reduce `OUTBOX_BATCH_SIZE` or increase `OUTBOX_TX_TIMEOUT_MS`, then redeploy.
 
 ---
 
@@ -265,52 +265,31 @@ curl -s http://localhost:3000/api/v1/health/ready | jq .
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml up -d --no-deps api worker scheduler
 ```
 
-Do not use a plain `up -d` with the older images. `prisma migrate deploy` stops with `P3009` until you resolve the failed record.
+Do not use a plain `up -d` with the older images: it runs the older migration image again.
 
 **Diagnostic:**
 
 ```bash
-# See the exact migration error
+# See the exact migration error: the operation that failed, the reason and the way forward
 docker compose logs migration
 
-# Check which migration failed
+# See the migrations that ran
 docker compose exec postgres psql -U postgres -d nestjs_db \
-  -c "SELECT migration_name, finished_at, applied_steps_count, logs
-      FROM _prisma_migrations
-      WHERE finished_at IS NULL OR applied_steps_count = 0
-      ORDER BY started_at DESC LIMIT 5;"
+  -c "SELECT migration_name, created_at FROM prisma.ledger ORDER BY id DESC LIMIT 5;"
 ```
 
 **Action:**
 
-1. **Do not retry the migration** until the root cause is understood — a half-applied migration with destructive DDL (DROP COLUMN, etc.) may leave the schema inconsistent.
-
-2. If the migration is idempotent and safe to re-run (e.g. a connectivity blip caused the failure):
+1. A failed run changes nothing: Prisma runs all pending migrations in one transaction. You do not
+   need to reverse a statement or to mark a migration as resolved.
+2. Correct the cause. If the migration itself is wrong, correct it: a migration that failed did not
+   apply, so you can edit it. In production, never edit a migration that applied successfully: write a
+   new migration instead.
+3. Run the migration again:
 
 ```bash
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
 ```
-
-3. If the migration applied partial DDL and must be rolled back:
-
-```bash
-# Connect to DB and inspect current schema state
-docker compose exec postgres psql -U postgres -d nestjs_db
-
-# Manually reverse the DDL if no automatic rollback exists (Prisma does not
-# generate down migrations — the rollback SQL must be written manually).
-# Example: if a column was added and needs removal:
-# ALTER TABLE users DROP COLUMN IF EXISTS new_column;
-```
-
-4. After manual rollback, mark the failed migration as rolled back:
-
-```sql
--- Remove the failed migration record so Prisma can reapply it cleanly
-DELETE FROM _prisma_migrations WHERE migration_name = '20260516_failing_migration';
-```
-
-5. Fix the failed migration file, commit, and redeploy. A migration that failed did not apply, so you can edit it. In production, never edit a migration that applied successfully: write a new migration instead (see 5a).
 
 **Prevention:**
 
@@ -320,47 +299,42 @@ DELETE FROM _prisma_migrations WHERE migration_name = '20260516_failing_migratio
 
 **Escalation:** If the schema is in an unknown state and the DB cannot be brought back online, restore the backup taken before the migration run with `./scripts/pg-backup.sh restore <dump-file>`. This assumes such a backup exists — the repo ships the script but does NOT schedule it; if your deployment has no pre-migration backup, there is nothing to restore from, so wire the backup into your rollout before relying on this step. Engage the DBA team and document the incident timeline.
 
-### 5a. Checksum drift on an applied migration
+### 5a. The database has a different contract
 
-**Symptom:** An object of the current `migration.sql` is absent from the database, or `prisma migrate dev` reports that an applied migration was modified. The checksum in `_prisma_migrations` does not match the file on disk. `prisma migrate deploy` and `prisma migrate status` do not compare the checksum: they report that the database is up to date and exit with code 0.
+**Symptom:** The migration stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, an app stops with `CONTRACT.SIGNATURE_MISMATCH`, or an object of the current `init.sql` is absent from the database.
 
-**Root cause:** Someone edited a migration after a database applied it, or the project took an update from the boilerplate. The boilerplate folds each schema change into `20260501000000_init` ([Database Migrations](./deployment.md#database-migrations)).
+**Root cause:** Someone edited a migration after a database applied it, or the project took an update from the boilerplate. The boilerplate changes `20260501T0000_init` in place ([Database Migrations](./deployment.md#database-migrations)).
+
+**Do not run `prisma db update`**, although the error message suggests it. It deletes the partitions of `audit_logs`.
 
 **Diagnostic:**
 
 ```bash
-# Show the recorded checksums
-docker compose exec postgres psql -U postgres -d nestjs_db \
-  -c "SELECT migration_name, checksum FROM _prisma_migrations ORDER BY started_at;"
-
-# Compute the checksum of the file on disk (Prisma stores the SHA-256 hex digest)
-sha256sum prisma/migrations/<migration_name>/migration.sql | cut -d ' ' -f 1
+# Compare the tables, columns, indexes, checks and policies with the contract
+pnpm prisma db verify --db "$DATABASE_DIRECT_URL"
 ```
 
 **Action:**
 
-1. Restore the edited `migration.sql` to the content of the release that the database applied.
-2. Move the intended change into a new migration: `pnpm db:migrate --create-only --name <slug>`. Add any custom SQL to the new file before you apply it.
-3. Build and publish a migration image that contains both files, and set `MIGRATION_IMAGE` to its digest. The container applies only the files in its image.
-4. Re-run deploy: `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration`.
+1. Restore the edited migration to the content of the release that the database applied.
+2. Write the intended change as a new migration: `pnpm db:plan --name <slug>`.
+3. Build and publish a migration image that contains both migrations, and set `MIGRATION_IMAGE` to its digest.
+4. Run the migration again: `docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration`.
 
-**After an update from the boilerplate.** The boilerplate changes `init` in place. A project that deployed an older `init` shows drift on `20260501000000_init` although nobody in the project edited it. In that case only:
-
-1. Run `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. If it prints an empty migration, the tables, columns, indexes and constraints match.
-2. Compare the objects `prisma migrate diff` does not see: functions, triggers, policies, row security and check constraints. Compare them by definition, because a release can change the body of a function without changing its name. Run this query on the live database, and on a scratch database of the same PostgreSQL major version that applied the current `init` and any later migrations, then `diff` the two outputs. The first line makes both sessions print names the same way:
+**Functions and triggers.** `prisma db verify` does not see the objects of `init.sql`. A release can change the body of a function without changing its name, so compare them by definition. Run this query on the live database, and on a scratch database of the same PostgreSQL major version that applied the current migrations, then `diff` the two outputs. The first line makes both sessions print names the same way:
 
 ```sql
 SET search_path TO public, pg_catalog;
 
 WITH own_functions AS (
   SELECT p.oid, p.oid::regprocedure::text AS name
-    FROM pg_proc p
-   WHERE p.pronamespace = 'public'::regnamespace
-     AND p.prokind = 'f'
-     AND NOT EXISTS (
-       SELECT 1 FROM pg_depend d
-        WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
-     )
+ FROM pg_proc p
+WHERE p.pronamespace = 'public'::regnamespace
+  AND p.prokind = 'f'
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_depend d
+     WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+  )
 )
 SELECT 'function' AS kind, name, md5(pg_get_functiondef(oid)) AS fingerprint
   FROM own_functions
@@ -373,7 +347,7 @@ SELECT 'trigger', c.relname || '.' || t.tgname, concat(t.tgenabled, '/', md5(pg_
  WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal AND NOT c.relispartition
 UNION ALL
 SELECT 'policy', tablename || '.' || policyname,
-       md5(concat_ws('|', permissive, roles::text, cmd, coalesce(qual, ''), coalesce(with_check, '')))
+    md5(concat_ws('|', permissive, roles::text, cmd, coalesce(qual, ''), coalesce(with_check, '')))
   FROM pg_policies
  WHERE schemaname = 'public'
 UNION ALL
@@ -395,48 +369,17 @@ SELECT c.relname
  WHERE i.inhparent = 'public.audit_logs'::regclass AND NOT c.relrowsecurity;
 ```
 
-3. Read the diff row by row. A checksum update does not run DDL.
-   - **A row is missing from the live output, or its fingerprint differs.** Run the matching statements from the current `migration.sql`, each object's statements inside one `BEGIN … COMMIT`, so that no session sees the object missing, without its trigger or policy, or executable by `PUBLIC`:
-     - A function: its `CREATE OR REPLACE FUNCTION` together with the `REVOKE` that follows it. Replacing a function keeps its old privileges, and a new function is executable by `PUBLIC` until it is revoked, which is what the `public execute` row shows. If PostgreSQL refuses the replacement because the return type or a parameter name changed, drop the function first.
-     - A trigger or a policy: drop it and create it again in the same transaction. The letter before the slash in a trigger row is its enabled state: `O` is restored with `ENABLE TRIGGER`, `R` with `ENABLE REPLICA TRIGGER`, `A` with `ENABLE ALWAYS TRIGGER`.
-     - Row security: the two flags are `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`; set both to match the scratch output (`DISABLE` and `NO FORCE` are the opposites).
-     - A check constraint: look for rows that break the new rule first, then swap it in one statement (`ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT …`) so that a failure leaves the old constraint in place. The statement locks the table while it validates every row.
-   - **A row exists only in the live output.** It is either an object of a migration the scratch database did not apply, or one the current `init` no longer creates. Drop the second kind.
-   - **After any of these,** run the runtime grants again (`docker compose -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants`): a function that was dropped and created again has lost the `EXECUTE` grant the scheduler role needs.
-4. When the schema and every fingerprint match, store the new checksum:
+Read the diff row by row:
 
-```bash
-docker compose exec postgres psql -U postgres -d nestjs_db <<'SQL'
-UPDATE _prisma_migrations
-   SET checksum = '<the 64-character digest printed by sha256sum>'
- WHERE migration_name = '20260501000000_init';
-SQL
-docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
-```
+- **A row is missing from the live output, or its fingerprint differs.** Run the matching statements from the current `init.sql`, each object's statements inside one `BEGIN … COMMIT`, so that no session sees the object missing, without its trigger or policy, or executable by `PUBLIC`:
+  - A function: its `CREATE OR REPLACE FUNCTION` together with the `REVOKE` that follows it. Replacing a function keeps its old privileges, and a new function is executable by `PUBLIC` until it is revoked, which is what the `public execute` row shows. If PostgreSQL refuses the replacement because the return type or a parameter name changed, drop the function first.
+  - A trigger or a policy: drop it and create it again in the same transaction. The letter before the slash in a trigger row is its enabled state: `O` is restored with `ENABLE TRIGGER`, `R` with `ENABLE REPLICA TRIGGER`, `A` with `ENABLE ALWAYS TRIGGER`.
+  - Row security: the two flags are `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`; set both to match the scratch output (`DISABLE` and `NO FORCE` are the opposites).
+  - A check constraint: look for rows that break the new rule first, then swap it in one statement (`ALTER TABLE … DROP CONSTRAINT …, ADD CONSTRAINT …`) so that a failure leaves the old constraint in place. The statement locks the table while it validates every row.
+- **A row exists only in the live output.** It is either an object of a migration the scratch database did not apply, or one the current `init` no longer creates. Drop the second kind.
+- **After any of these,** run the runtime grants again (`docker compose -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants`): a function that was dropped and created again has lost the `EXECUTE` grant the scheduler role needs.
 
-**Escalation:** If `prisma migrate diff` shows real schema differences, do not update the checksum. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first. Never resolve drift on a database whose schema you did not verify.
-
----
-
-### 5b. "Applied migration missing from local directory"
-
-**Symptom:** `prisma migrate dev` reports a migration that `_prisma_migrations` records but that does not exist on disk.
-
-**Root cause:** Someone deleted or renamed an applied migration folder. Do not do this: keep every applied migration folder. A project that took an update from the boilerplate can also see this for a migration that the boilerplate folded into `init`.
-
-**Action:**
-
-1. If the folder was deleted or renamed in your branch, restore it.
-2. On a dev or sandbox database only, `prisma migrate reset` rebuilds the database. It deletes all data.
-3. After an update from the boilerplate only: confirm that the live database already contains the DDL of the missing migration. Run `prisma migrate diff --from-config-datasource --to-migrations prisma/migrations --script`. An empty output means that they match. Then delete the ledger row and re-run deploy:
-
-```bash
-docker compose exec postgres psql -U postgres -d nestjs_db \
-  -c "DELETE FROM _prisma_migrations WHERE migration_name = '<missing_migration_name>';"
-docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml run --rm migration
-```
-
-**Escalation:** Do not delete a ledger row until you have verified the live schema.
+**Escalation:** If `prisma db verify` still shows differences, do not sign the database. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first.
 
 ---
 

@@ -8,7 +8,7 @@ nestjs-fastify-nx/
 │   ├── api/          # HTTP + GraphQL + WebSocket entrypoint (NestJS + Fastify)
 │   ├── worker/       # BullMQ consumer
 │   ├── scheduler/    # Scheduled tasks (@nestjs/schedule)
-│   └── migration/    # One-shot prisma migrate deploy + optional seed
+│   └── migration/    # One-shot prisma db migrate + optional seed
 ├── libs/
 │   ├── modules/      # Bounded contexts (DDD) — ONE group project + workspace package
 │   │   └── src/
@@ -39,7 +39,7 @@ nestjs-fastify-nx/
 │   ├── contracts/    # Cross-module DTOs, integration event schemas
 │   ├── testing/      # Testcontainers, module harness, DatabaseCleaner
 │   └── api-client/   # Orval-generated REST client (consumed by frontends)
-├── prisma/           # schema.prisma, migrations/, seed.mjs
+├── prisma/           # contract.prisma, migrations/, seed.mjs
 ├── docker/           # compose.yml, compose.dev.yml, compose.prod.yml, compose.test.yml
 ├── scripts/          # build-dev.sh, build-prod.sh, security/*
 ├── tools/generators/ # Nx generator: @nestjs-fastify-nx/tools-generators:module
@@ -638,7 +638,7 @@ transaction-mode rules, read [Deployment → Connection Pooling](./deployment.md
 
 ## Database Topology — Write/Read Split
 
-`PrismaService` maintains two separate `PrismaClient` instances:
+`PrismaService` maintains two separate Prisma clients:
 
 ```text
 PrismaService

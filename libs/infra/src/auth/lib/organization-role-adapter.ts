@@ -1,4 +1,4 @@
-import type { prismaAdapter } from 'better-auth/adapters/prisma';
+import type { prismaAdapter } from '@prisma/orm-better-auth';
 import { withAuthActions } from './organization-access-control';
 
 type AdapterFactory = ReturnType<typeof prismaAdapter>;

@@ -103,16 +103,7 @@ export interface CommonErrorsOptions {
   serviceUnavailable?: boolean;
 }
 
-interface ResolvedCommonErrorsOptions {
-  auth: boolean;
-  forbidden: boolean;
-  notFound: boolean;
-  conflict: boolean;
-  validation: boolean;
-  unsupportedMediaType: boolean;
-  payloadTooLarge: boolean;
-  serviceUnavailable: boolean;
-}
+type ResolvedCommonErrorsOptions = Required<CommonErrorsOptions>;
 
 const resolveOptions = (options: CommonErrorsOptions): ResolvedCommonErrorsOptions => {
   const auth = options.auth ?? true;
@@ -229,15 +220,7 @@ const TRAILING_ERROR_TABLE: CommonErrorEntry[] = [
 ];
 
 const toApiResponse = (entry: CommonErrorEntry) =>
-  ApiResponse(
-    problemResponse({
-      status: entry.status,
-      code: entry.code,
-      title: entry.title,
-      detail: entry.detail,
-      description: entry.description ?? entry.detail,
-    }),
-  );
+  ApiResponse(problemResponse({ ...entry, description: entry.description ?? entry.detail }));
 
 // Documents Problem Details error responses (always 400, 429, 500 plus selected optional codes).
 export const ApiCommonErrors = (options: CommonErrorsOptions = {}) => {

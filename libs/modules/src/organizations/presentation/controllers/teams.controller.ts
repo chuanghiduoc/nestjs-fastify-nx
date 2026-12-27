@@ -69,19 +69,14 @@ export class TeamsController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListTeamsFilterDto,
   ): Promise<ListResponseDto<TeamResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListTeamsQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         search: filter.search,
       }),
     );
 
-    return toCursorListResponse({
-      url: TEAMS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: TEAMS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Post()

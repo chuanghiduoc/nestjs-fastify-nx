@@ -46,7 +46,7 @@ else
   APPS=(app migration)
 fi
 
-cosign() { sec::docker_run --rm -e COSIGN_EXPERIMENTAL=1 "${COSIGN_IMAGE}" "$@"; }
+cosign() { sec::docker_run --rm "${COSIGN_IMAGE}" "$@"; }
 
 case "${ACTION}" in
   sign)
@@ -62,7 +62,7 @@ case "${ACTION}" in
       sbom="${SBOM_DIR}/${app}.sbom.json"
       [[ -f "$sbom" ]] || { sec::err "missing ${sbom}"; exit 1; }
       sec::log "Attesting SBOM for ${app}"
-      sec::docker_run --rm -e COSIGN_EXPERIMENTAL=1 \
+      sec::docker_run --rm \
         -v "${SBOM_DIR}:/sbom:ro" \
         "${COSIGN_IMAGE}" attest --yes \
         --predicate "/sbom/${app}.sbom.json" \

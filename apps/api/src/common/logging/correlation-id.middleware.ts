@@ -1,20 +1,15 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { trace } from '@opentelemetry/api';
 import { ClsService } from 'nestjs-cls';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
-import { activeTraceId, ensureRequestIds } from './request-id';
-
-interface RequestWithIds extends IncomingMessage {
-  correlationId?: string;
-  requestId?: string;
-}
+import { activeTraceId, ensureRequestIds, type RequestIdCarrier } from './request-id';
 
 @Injectable()
 export class CorrelationIdMiddleware implements NestMiddleware {
   constructor(private readonly cls: ClsService<RequestContextStore>) {}
 
-  use(req: RequestWithIds, res: ServerResponse, next: () => void): void {
+  use(req: RequestIdCarrier, res: ServerResponse, next: () => void): void {
     // ClsModule's own middleware (mounted ahead of this one — see LoggingModule) already stamped
     // these onto the raw request via ensureRequestIds; going through the same accessor here keeps
     // the CLS store, the raw request and the response headers on one value even if that middleware

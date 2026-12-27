@@ -1,28 +1,21 @@
-export interface CleanerDatabase {
-  $executeRawUnsafe(query: string): Promise<unknown>;
-  $queryRaw<T = unknown>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+import { withDatabase, type SqlRunner } from './sql-runner';
+
+const TRUNCATE_ALL = `
+  SELECT 'TRUNCATE TABLE ' || string_agg(format('%I', tablename), ', ') || ' RESTART IDENTITY CASCADE'
+         AS statement
+    FROM pg_tables
+   WHERE schemaname = 'public'`;
+
+export async function truncateAll(db: SqlRunner): Promise<void> {
+  const { rows } = await db.query<{ statement: string | null }>(TRUNCATE_ALL);
+  const statement = rows[0]?.statement;
+  if (statement) await db.query(statement);
 }
 
 export class DatabaseCleaner {
-  private truncateStatement: string | undefined;
+  constructor(private readonly databaseUrl: string) {}
 
-  constructor(private readonly prisma: CleanerDatabase) {}
-
-  async truncateAll(): Promise<void> {
-    this.truncateStatement ??= await this.buildTruncateStatement();
-    if (this.truncateStatement) {
-      await this.prisma.$executeRawUnsafe(this.truncateStatement);
-    }
-  }
-
-  private async buildTruncateStatement(): Promise<string> {
-    const tables = await this.prisma.$queryRaw<{ tablename: string }[]>`
-      SELECT tablename FROM pg_tables
-      WHERE schemaname = 'public'
-      AND tablename != '_prisma_migrations'
-    `;
-
-    const tableNames = tables.map((t) => `"${t.tablename}"`).join(', ');
-    return tableNames ? `TRUNCATE TABLE ${tableNames} RESTART IDENTITY CASCADE` : '';
+  truncateAll(): Promise<void> {
+    return withDatabase(this.databaseUrl, truncateAll);
   }
 }

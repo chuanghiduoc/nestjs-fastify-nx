@@ -106,9 +106,8 @@ describe('module generator', () => {
       expect(create).not.toContain('order-items.');
 
       const repository = tree.read(`${folder}/prisma-order-items.repository.ts`, 'utf-8') ?? '';
-      expect(repository).toContain('.orderItems.create(');
-      expect(repository).toContain('.orderItems.findFirst(');
-      expect(repository).toContain('.orderItems.findMany(');
+      expect(repository).toContain('orm.public.OrderItems.create(');
+      expect(repository).toContain('orm.public.OrderItems.where({ organizationId, id })');
       expect(repository).not.toContain('order-items.');
 
       const generated = listTypeScriptFiles(tree, folder);
@@ -190,17 +189,23 @@ describe('module generator', () => {
       expect(controller).not.toContain('ApiOkResponse');
     });
 
-    it('repository adapter targets the prisma delegate with tenant scoping and keyset pagination', async () => {
+    it('repository adapter reads and writes its model in a tenant scope and bounds the cursor', async () => {
       await moduleGenerator(tree, { name: 'orders', directory: 'modules' });
 
       const repo = tree.read('libs/modules/src/orders/prisma-orders.repository.ts', 'utf-8') ?? '';
       expect(repo).toContain('implements OrdersRepositoryPort');
-      expect(repo).toMatch(/runTenantScoped\(\s*\(client\) => client\.orders\.create/);
-      expect(repo).toMatch(/runTenantScoped\(\s*\(client\) => client\.orders\.findFirst/);
-      expect(repo).toMatch(/runTenantScoped\(\s*\(client\) =>\s*client\.orders\.findMany/);
+      expect(repo).toMatch(/runTenantScoped\(\s*\(\{ orm \}\) => orm\.public\.Orders\.create/);
+      expect(repo).toMatch(
+        /runTenantScoped\(\s*\(\{ orm \}\) => orm\.public\.Orders\.where\(\{ organizationId, id \}\)/,
+      );
+      expect(repo).toMatch(
+        /runTenantScoped\(\s*\(\{ orm \}\) =>\s*orm\.public\.Orders\.where\(\{ organizationId \}\)/,
+      );
       expect(repo).not.toMatch(/writeTarget\(\)|readTarget\(\)/);
       expect(repo).toContain('organizationId');
-      expect(repo).toContain('keysetAfter');
+      expect(repo).toMatch(
+        /createdAt\.lte\(startingAfter\.createdAt\)\)\s*\.cursor\(startingAfter\)/,
+      );
       expect(repo).toContain('takePage');
     });
 

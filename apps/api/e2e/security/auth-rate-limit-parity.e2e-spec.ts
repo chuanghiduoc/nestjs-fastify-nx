@@ -141,7 +141,7 @@ describe('Auth rate-limit parity', () => {
       .post('/api/auth/sign-up/email')
       .send({ email, password: PASSWORD, name: 'Regular' })
       .expect(200);
-    await ctx.prisma.db.user.updateMany({ where: { email }, data: { emailVerified: true } });
+    await ctx.prisma.db.orm.public.User.where({ email }).updateAndCount({ emailVerified: true });
 
     for (let attempt = 0; attempt <= accountLimit; attempt += 1) {
       await request(ctx.app.getHttpServer())
@@ -157,7 +157,7 @@ describe('Auth rate-limit parity', () => {
       .post('/api/auth/sign-up/email')
       .send({ email, password: PASSWORD, name: 'Mixed' })
       .expect(200);
-    await ctx.prisma.db.user.updateMany({ where: { email }, data: { emailVerified: true } });
+    await ctx.prisma.db.orm.public.User.where({ email }).updateAndCount({ emailVerified: true });
     await request(ctx.app.getHttpServer())
       .post('/api/auth/sign-in/email')
       .send({ email, password: PASSWORD })
@@ -177,7 +177,7 @@ describe('Auth rate-limit parity', () => {
       .post('/api/auth/sign-up/email')
       .send({ email, password: PASSWORD, name: 'Reset' })
       .expect(200);
-    await ctx.prisma.db.user.updateMany({ where: { email }, data: { emailVerified: true } });
+    await ctx.prisma.db.orm.public.User.where({ email }).updateAndCount({ emailVerified: true });
 
     for (let attempt = 1; attempt < accountLimit; attempt += 1) {
       await request(ctx.app.getHttpServer())
@@ -297,9 +297,8 @@ describe('Auth rate-limit parity', () => {
 
   it('refuses to send a deletion link for an account whose email is not verified', async () => {
     const actor = await signUp(ctx, 'unverified-delete');
-    await ctx.prisma.db.user.update({
-      where: { id: actor.userId },
-      data: { emailVerified: false },
+    await ctx.prisma.db.orm.public.User.where({ id: actor.userId }).updateFirst({
+      emailVerified: false,
     });
 
     const res = await request(ctx.app.getHttpServer())

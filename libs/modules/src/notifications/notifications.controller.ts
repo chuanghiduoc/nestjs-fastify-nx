@@ -67,19 +67,14 @@ export class NotificationsController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListNotificationsFilterDto,
   ): Promise<ListResponseDto<NotificationResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListNotificationsQuery(requireOrganizationId(user), user.userId, filter.limit, {
         startingAfter: filter.startingAfter,
         unreadOnly: filter.unreadOnly,
       }),
     );
 
-    return toCursorListResponse({
-      url: NOTIFICATIONS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: NOTIFICATIONS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Get('unread-count')

@@ -56,7 +56,7 @@ describe('upload verification', () => {
       status: VERIFYING,
       ...values,
     });
-    await harness.owner.db.storedFile.create({ data: file });
+    await harness.owner.db.orm.public.StoredFile.create(file);
     storage.put(file.key, body);
     return file;
   }
@@ -72,7 +72,7 @@ describe('upload verification', () => {
       ),
     );
   const storedFile = (id: string) =>
-    harness.owner.db.storedFile.findUniqueOrThrow({ where: { id } });
+    harness.owner.db.orm.public.StoredFile.where({ id }).firstOrThrow();
 
   it.each([
     { verdict: 'clean', scanOutcome: MALWARE_SCAN_OUTCOME.CLEAN },

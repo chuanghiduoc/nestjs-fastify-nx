@@ -6,7 +6,12 @@ import {
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { not, or } from '@prisma/orm-postgres/orm-client';
+import {
+  PrismaService,
+  startsWithPattern,
+  type OutboxEvent,
+} from '@nestjs-fastify-nx/infra/database';
 import { isDomainException, type DomainEvent } from '@nestjs-fastify-nx/core';
 import { positiveIntEnv, safeErrorSummary, withTimeout } from '@nestjs-fastify-nx/shared';
 import { EventBusService, MISSING_LISTENER_ERROR, MissingListenerError } from './event-bus.service';
@@ -14,18 +19,21 @@ import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 import { formatEnvelopeIssues, outboxEnvelopeSchema } from './outbox-envelope';
 import { OUTBOX_RELAY_LEADERSHIP, type OutboxRelayLeadership } from './outbox-relay-leadership';
 
-interface OutboxRow {
-  id: string;
-  organizationId: string | null;
-  eventType: string;
-  aggregateId: string;
-  payload: unknown;
-  attempts: number;
-}
+type OutboxRow = Pick<
+  OutboxEvent,
+  'id' | 'organizationId' | 'eventType' | 'aggregateId' | 'payload' | 'attempts'
+>;
+
+type OutboxRowChanges = Partial<
+  Pick<OutboxEvent, 'attempts' | 'lastError' | 'nextAttemptAt' | 'processedAt'>
+>;
 
 const PARKED_REVIEW_INTERVAL_MS = 60_000;
 const MAX_OUTBOX_ERROR_MESSAGE_LENGTH = 2_000;
 const VERSION_SKEW_ERROR = 'Unsupported outbox schemaVersion';
+const VERSION_SKEW_PATTERN = startsWithPattern(VERSION_SKEW_ERROR);
+const MISSING_LISTENER_PATTERN = startsWithPattern(MISSING_LISTENER_ERROR);
+const UNPARKED = { attempts: 0, lastError: null, nextAttemptAt: null };
 const LISTENER_HOLD_TIMEOUT_FACTOR = 10;
 
 // Three-stage dispatch: CLAIM tx (FOR UPDATE SKIP LOCKED) → PUBLISH (no tx) → MARK tx (per-row).
@@ -168,8 +176,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private mayClaim(): boolean {
-    if (this.stopped) return false;
-    return !this.leadership || this.leadership.isLeader();
+    return !this.stopped && (this.leadership?.isLeader() ?? true);
   }
 
   private async drainBacklog(): Promise<number> {
@@ -191,41 +198,26 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
    * aggregate, so consumers must tolerate per-aggregate reordering under failure.
    */
   private async dispatchClaimed(rows: OutboxRow[]): Promise<number> {
-    const byAggregate = new Map<string, OutboxRow[]>();
-    for (const row of rows) {
-      const group = byAggregate.get(row.aggregateId);
-      if (group) group.push(row);
-      else byAggregate.set(row.aggregateId, [row]);
-    }
-
-    const groups = [...byAggregate.values()];
-    let next = 0;
-    const workers = Array.from(
-      { length: Math.min(this.dispatchConcurrency, groups.length) },
-      async () => {
-        let succeeded = 0;
-        while (next < groups.length) {
-          const group = groups[next++];
-          if (!group) continue;
-          for (const row of group) {
-            if (await this.dispatchOne(row)) succeeded++;
-          }
+    const byAggregate = Map.groupBy(rows, (row) => row.aggregateId);
+    const waiting = byAggregate.values();
+    let succeeded = 0;
+    const work = async (): Promise<void> => {
+      for (const group of waiting) {
+        for (const row of group) {
+          if (await this.dispatchOne(row)) succeeded++;
         }
-        return succeeded;
-      },
-    );
-    return (await Promise.all(workers)).reduce((total, count) => total + count, 0);
+      }
+    };
+    const workers = Math.min(this.dispatchConcurrency, byAggregate.size);
+    await Promise.all(Array.from({ length: workers }, work));
+    return succeeded;
   }
 
   private async checkStuckRows(): Promise<void> {
     try {
-      const stuck = await this.prisma.writeTarget().outboxEvent.count({
-        where: {
-          attempts: { gte: this.maxAttempts },
-          processedAt: null,
-          OR: [{ lastError: null }, { NOT: { lastError: { startsWith: VERSION_SKEW_ERROR } } }],
-        },
-      });
+      const { total: stuck } = await this.parkedRows()
+        .where((row) => or(row.lastError.isNull(), not(row.lastError.like(VERSION_SKEW_PATTERN))))
+        .aggregate((rows) => ({ total: rows.count() }));
       if (stuck > 0) {
         this.logger.warn(
           `Outbox has ${stuck} permanently-stuck row(s) (attempts >= maxAttempts=${this.maxAttempts}); manual intervention required`,
@@ -236,22 +228,18 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  // The claim itself stamps the next visible time, so the backoff survives a relay that dies
-  // mid-dispatch (an error-handler-only stamp would leave such a row claimable on the next tick).
-  // `attempts` is the pre-increment value inside the UPDATE, so the first retry waits retryBaseMs.
   private async redriveVersionSkewRows(): Promise<void> {
     try {
-      const result = await this.prisma.writeTarget().outboxEvent.updateMany({
-        where: {
-          processedAt: null,
-          attempts: { gte: this.maxAttempts },
-          lastError: { startsWith: VERSION_SKEW_ERROR },
-          payload: { path: ['schemaVersion'], lte: OUTBOX_SCHEMA_VERSION },
-        },
-        data: { attempts: 0, lastError: null, nextAttemptAt: null },
-      });
-      if (result.count > 0) {
-        this.logger.warn(`Re-driving ${result.count} outbox row(s) parked by schema-version skew`);
+      const redriven = await this.parkedRows()
+        .where((row) => row.lastError.like(VERSION_SKEW_PATTERN))
+        .where((row, { fns }) =>
+          fns.raw`(${row.payload}->>'schemaVersion')::int <= ${OUTBOX_SCHEMA_VERSION}`.returns(
+            'pg/bool@1',
+          ),
+        )
+        .updateAndCount(UNPARKED);
+      if (redriven > 0) {
+        this.logger.warn(`Re-driving ${redriven} outbox row(s) parked by schema-version skew`);
       }
     } catch (err) {
       this.logger.error({ err }, 'Outbox schema-version re-drive failed');
@@ -259,41 +247,43 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async redriveRowsWithListener(): Promise<void> {
-    const parked = {
-      processedAt: null,
-      attempts: { gte: this.maxAttempts },
-      lastError: { startsWith: MISSING_LISTENER_ERROR },
-    };
     try {
-      const { outboxEvent } = this.prisma.writeTarget();
-      const types = await outboxEvent.findMany({
-        where: parked,
-        distinct: ['eventType'],
-        select: { eventType: true },
-      });
+      const parked = this.parkedRows().where((row) => row.lastError.like(MISSING_LISTENER_PATTERN));
+      const types = await parked.select('eventType').distinct('eventType').all();
       const known = types.map(({ eventType }) => eventType).filter((t) => this.bus.hasListener(t));
       if (known.length === 0) return;
-      const { count } = await outboxEvent.updateMany({
-        where: { ...parked, eventType: { in: known } },
-        data: { attempts: 0, lastError: null, nextAttemptAt: null },
-      });
+      const count = await parked.where((row) => row.eventType.in(known)).updateAndCount(UNPARKED);
       this.logger.warn(`Re-driving ${count} outbox row(s) parked without a listener`);
     } catch (err) {
       this.logger.error({ err }, 'Outbox missing-listener re-drive failed');
     }
   }
 
+  private parkedRows() {
+    return this.prisma
+      .writeTarget()
+      .orm.public.OutboxEvent.where({ processedAt: null })
+      .where((row) => row.attempts.gte(this.maxAttempts));
+  }
+
+  // The claim itself stamps the next visible time, so the backoff survives a relay that dies
+  // mid-dispatch (an error-handler-only stamp would leave such a row claimable on the next tick).
+  // `attempts` is the pre-increment value inside the UPDATE, so the first retry waits retryBaseMs.
   private async claimBatch(): Promise<OutboxRow[]> {
     return this.prisma.transaction(
       async (tx) => {
-        return tx.$queryRaw<OutboxRow[]>`
+        const { id, organizationId, eventType, aggregateId, payload, attempts } =
+          tx.sql.public.outbox_events.columns;
+        const stillRunning = [...this.listenersStillRunning.keys()].join(',');
+        return tx.query(
+          tx.raw.sql`
            WITH locked AS (
              SELECT id
                FROM "outbox_events"
               WHERE "processedAt" IS NULL
                 AND attempts < ${this.maxAttempts}
                 AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW())
-                AND NOT (id = ANY(${[...this.listenersStillRunning.keys()]}::uuid[]))
+                AND NOT (id = ANY(string_to_array(${stillRunning}, ',')::uuid[]))
               ORDER BY "createdAt", id
               LIMIT ${this.batchSize}
               FOR UPDATE SKIP LOCKED
@@ -315,7 +305,10 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
            )
            SELECT id, "organizationId", "eventType", "aggregateId", payload, attempts
              FROM claimed
-            ORDER BY "createdAt", id`;
+            ORDER BY "createdAt", id`
+            .returnsRow({ id, organizationId, eventType, aggregateId, payload, attempts })
+            .build(),
+        );
       },
       { timeout: this.txTimeoutMs },
     );
@@ -366,7 +359,11 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
 
   private async confirmProcessed(row: OutboxRow): Promise<boolean> {
     try {
-      await this.markProcessed(row.id);
+      await this.updateRow(row.id, {
+        processedAt: new Date(),
+        lastError: null,
+        nextAttemptAt: null,
+      });
       return true;
     } catch (err) {
       // Published but mark-processed failed — event WILL redeliver; listeners must be idempotent.
@@ -412,11 +409,12 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
     return this.listenersStillRunning.delete(id);
   }
 
-  private async markProcessed(id: string): Promise<void> {
-    await this.prisma.writeTarget().outboxEvent.update({
-      where: { id },
-      data: { processedAt: new Date(), lastError: null, nextAttemptAt: null },
-    });
+  private async updateRow(id: string, changes: OutboxRowChanges): Promise<void> {
+    const updated = await this.prisma
+      .writeTarget()
+      .orm.public.OutboxEvent.where({ id })
+      .updateAndCount(changes);
+    if (updated === 0) throw new Error(`Outbox row ${id} no longer exists`);
   }
 
   // A failure that waiting cannot fix must not consume the retry budget: parking the row at once
@@ -424,12 +422,9 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   // surfaces it with an explanatory lastError.
   private async parkPermanently(id: string, message: string): Promise<void> {
     try {
-      await this.prisma.writeTarget().outboxEvent.update({
-        where: { id },
-        data: {
-          lastError: message.slice(0, MAX_OUTBOX_ERROR_MESSAGE_LENGTH),
-          attempts: this.maxAttempts,
-        },
+      await this.updateRow(id, {
+        lastError: message.slice(0, MAX_OUTBOX_ERROR_MESSAGE_LENGTH),
+        attempts: this.maxAttempts,
       });
     } catch (err) {
       this.logger.error({ err, outboxId: id }, 'Failed to park outbox row');
@@ -438,10 +433,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
 
   private async recordError(id: string, message: string): Promise<void> {
     try {
-      await this.prisma.writeTarget().outboxEvent.update({
-        where: { id },
-        data: { lastError: message.slice(0, MAX_OUTBOX_ERROR_MESSAGE_LENGTH) },
-      });
+      await this.updateRow(id, { lastError: message.slice(0, MAX_OUTBOX_ERROR_MESSAGE_LENGTH) });
     } catch (err) {
       this.logger.error({ err, outboxId: id }, 'Failed to record outbox lastError');
     }

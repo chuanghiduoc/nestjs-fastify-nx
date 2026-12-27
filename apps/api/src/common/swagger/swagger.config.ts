@@ -18,11 +18,11 @@ import {
 import type { BetterAuthOptions } from 'better-auth';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import ScalarApiReference from '@scalar/fastify-api-reference';
+import { PROBLEM_CONTENT_TYPE } from '../filters/problem-details.helper';
 import { STRICT_AUTH_PATHS } from '../auth-http/auth-rate-limits';
 import { correctAuthSpec } from './better-auth-spec-corrections';
 
 const API_TITLE = 'NestJS Fastify Nx Boilerplate';
-const PROBLEM_JSON = 'application/problem+json';
 const DOCS_ROUTE_PREFIX = '/docs';
 const REQUEST_ID_HEADER = 'X-Request-Id';
 export const AUTH_PATH_PREFIX = '/api/auth';
@@ -33,13 +33,6 @@ const AUTH_TAG = 'auth';
 const PUBLIC_AUTH_PATHS = new Set([...STRICT_AUTH_PATHS, `${AUTH_PATH_PREFIX}/forget-password`]);
 
 const logger = new Logger('Swagger');
-
-// Resolved through the auth library rather than recomputed: the Authorize field must name the
-// cookie Better Auth actually issues, and a second copy of that condition drifts silently — the
-// docs would prompt for a cookie that does not exist while real auth kept working.
-function resolveSessionCookieName(): string {
-  return sessionCookieName(process.env['BETTER_AUTH_URL']);
-}
 
 function buildDescription(sessionCookie: string): string {
   return [
@@ -69,18 +62,23 @@ function buildDescription(sessionCookie: string): string {
 const API_VERSION = '1.0.0';
 
 function camelCase(input: string): string {
-  return input.length === 0 ? input : input[0].toLowerCase() + input.slice(1);
+  return input.charAt(0).toLowerCase() + input.slice(1);
+}
+
+function capitalize(input: string): string {
+  return input.charAt(0).toUpperCase() + input.slice(1);
 }
 
 // Lower-camelCase keeps Orval method names idiomatic: usersGetProfile, adminUsersList.
 function operationIdFactory(controllerKey: string, methodKey: string): string {
-  const controller = camelCase(controllerKey.replace(/Controller$/, ''));
-  const method = methodKey.charAt(0).toUpperCase() + methodKey.slice(1);
-  return `${controller}${method}`;
+  return camelCase(controllerKey.replace(/Controller$/, '')) + capitalize(methodKey);
 }
 
 function buildDocumentConfig(): Omit<OpenAPIObject, 'paths'> {
-  const sessionCookie = resolveSessionCookieName();
+  // Resolved through the auth library rather than recomputed: the Authorize field must name the
+  // cookie Better Auth actually issues, and a second copy of that condition drifts silently — the
+  // docs would prompt for a cookie that does not exist while real auth kept working.
+  const sessionCookie = sessionCookieName(process.env['BETTER_AUTH_URL']);
   return new DocumentBuilder()
     .setTitle(API_TITLE)
     .setDescription(buildDescription(sessionCookie))
@@ -146,7 +144,7 @@ function dedupeOperationIds(document: OpenAPIObject): void {
 
       let id = operationId;
       if (seen.has(id)) {
-        const methodSuffix = method.charAt(0).toUpperCase() + method.slice(1);
+        const methodSuffix = capitalize(method);
         let candidate = `${id}${methodSuffix}`;
         let counter = 2;
         while (seen.has(candidate)) {
@@ -246,29 +244,15 @@ function forEachOperation(
 // a camelCase id from the path segments after /api/auth so codegen method names stay idiomatic;
 // collisions across GET/POST are resolved afterwards by dedupeOperationIds.
 function assignMissingOperationIds(fullPath: string, pathItem: Record<string, unknown>): void {
-  const segments = fullPath
-    .replace(new RegExp(`^${AUTH_PATH_PREFIX}/?`), '')
-    .split('/')
-    .filter(Boolean)
-    .map((segment) => segment.replace(/\{|\}/g, ''));
-  const base = segments
-    .map((segment, index) =>
-      segment
-        .split(/[-_]/)
-        .map((part, partIndex) =>
-          index === 0 && partIndex === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1),
-        )
-        .join(''),
-    )
-    .join('');
-  if (!base) return;
+  const [first, ...rest] = fullPath
+    .slice(AUTH_PATH_PREFIX.length)
+    .split(/[/{}_-]/)
+    .filter(Boolean);
+  if (!first) return;
 
-  for (const method of HTTP_METHODS) {
-    const op = pathItem[method] as { operationId?: string } | undefined;
-    if (op && typeof op === 'object' && !op.operationId) {
-      op.operationId = base;
-    }
-  }
+  forEachOperation(pathItem, (op) => {
+    op['operationId'] ||= first + rest.map(capitalize).join('');
+  });
 }
 
 // Better Auth's generated spec blanket-marks every operation with `bearerAuth` (access-token flow).
@@ -332,7 +316,7 @@ function normalizeAuthInfraErrors(pathItem: Record<string, unknown>): void {
       op.responses[code] = {
         description: cfg.detail,
         content: {
-          [PROBLEM_JSON]: {
+          [PROBLEM_CONTENT_TYPE]: {
             schema: { $ref: '#/components/schemas/ProblemDetailsDto' },
             // Explicit example so the tab shows a 429/500 body, not the schema's default 404 example.
             example: buildProblemExample({ status: Number(code), ...cfg }),

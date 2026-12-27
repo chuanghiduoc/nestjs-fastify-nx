@@ -11,26 +11,7 @@ import { ensureRequestIds } from '../logging/request-id';
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 
-export const HTTP_STATUS_TITLES: Record<number, string> = {
-  [HttpStatus.BAD_REQUEST]: 'Bad Request',
-  [HttpStatus.UNAUTHORIZED]: 'Unauthorized',
-  [HttpStatus.FORBIDDEN]: 'Forbidden',
-  [HttpStatus.NOT_FOUND]: 'Not Found',
-  [HttpStatus.METHOD_NOT_ALLOWED]: 'Method Not Allowed',
-  [HttpStatus.CONFLICT]: 'Conflict',
-  [HttpStatus.PAYLOAD_TOO_LARGE]: 'Payload Too Large',
-  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: 'Unsupported Media Type',
-  [HttpStatus.UNPROCESSABLE_ENTITY]: 'Unprocessable Entity',
-  [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
-  [HttpStatus.REQUEST_TIMEOUT]: 'Request Timeout',
-  [HttpStatus.INTERNAL_SERVER_ERROR]: 'Internal Server Error',
-  [HttpStatus.NOT_IMPLEMENTED]: 'Not Implemented',
-  [HttpStatus.BAD_GATEWAY]: 'Bad Gateway',
-  [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
-  [HttpStatus.GATEWAY_TIMEOUT]: 'Gateway Timeout',
-};
-
-export const HTTP_STATUS_CODES: Record<number, string> = {
+const HTTP_STATUS_CODES: Record<number, string> = {
   [HttpStatus.BAD_REQUEST]: ERROR_CODES.BAD_REQUEST,
   [HttpStatus.UNAUTHORIZED]: ERROR_CODES.UNAUTHORIZED,
   [HttpStatus.FORBIDDEN]: ERROR_CODES.FORBIDDEN,
@@ -50,12 +31,11 @@ export const HTTP_STATUS_CODES: Record<number, string> = {
 };
 
 /**
- * RFC 9457 §3.1: `title` is a short, human-readable summary of the problem type. A status this map
- * does not list still needs one, and Node already ships every registered reason phrase — falling
- * back to a literal "Error" would ship a title that describes nothing.
+ * RFC 9457 §3.1: `title` is a short, human-readable summary of the problem type. Node ships every
+ * registered reason phrase.
  */
 export function statusTitle(status: number): string {
-  return HTTP_STATUS_TITLES[status] ?? STATUS_CODES[status] ?? 'Error';
+  return STATUS_CODES[status] ?? 'Error';
 }
 
 /**

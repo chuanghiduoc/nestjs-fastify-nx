@@ -19,9 +19,8 @@ describe('Terms E2E', () => {
   beforeEach(async () => {
     await ctx.cleaner.truncateAll();
     staff = await signUp(ctx, 'staff');
-    await ctx.prisma.db.user.update({
-      where: { id: staff.userId },
-      data: { role: PLATFORM_ROLES.ADMIN },
+    await ctx.prisma.db.orm.public.User.where({ id: staff.userId }).updateFirst({
+      role: PLATFORM_ROLES.ADMIN,
     });
     customer = await signUp(ctx, 'customer');
   });
@@ -57,10 +56,9 @@ describe('Terms E2E', () => {
     await post(`/${id}/publish`, staff).expect(200);
     await post(`/${id}/publish`, staff).expect(200);
 
-    const rows = await ctx.prisma.db.outboxEvent.findMany({
-      where: { aggregateId: id },
-      orderBy: { id: 'asc' },
-    });
+    const rows = await ctx.prisma.db.orm.public.OutboxEvent.where({ aggregateId: id })
+      .orderBy((row) => row.id.asc())
+      .all();
 
     expect(rows).toMatchObject([
       { eventType: 'terms.created', organizationId: null },

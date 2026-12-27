@@ -1,19 +1,20 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { CleanerDatabase } from './database-cleaner';
+import type { SqlRunner } from './sql-runner';
 
 const LOCK_WAIT_TIMEOUT_MS = 4_000;
 const POLL_INTERVAL_MS = 20;
 
-async function countLockWaits(db: CleanerDatabase): Promise<number> {
-  const [row] = await db.$queryRaw<{ waiting: number }[]>`
+async function countLockWaits(db: SqlRunner): Promise<number> {
+  await db.query('SELECT pg_stat_clear_snapshot()');
+  const { rows } = await db.query<{ waiting: number }>(`
     SELECT count(*)::int AS waiting
       FROM pg_stat_activity
      WHERE datname = current_database()
-       AND wait_event_type = 'Lock'`;
-  return row?.waiting ?? 0;
+       AND wait_event_type = 'Lock'`);
+  return rows[0]?.waiting ?? 0;
 }
 
-export async function untilLockWaits(db: CleanerDatabase, count: number): Promise<void> {
+export async function untilLockWaits(db: SqlRunner, count: number): Promise<void> {
   const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
   while ((await countLockWaits(db)) < count) {
     if (Date.now() > deadline) throw new Error(`no ${count} statements wait for a lock`);
@@ -22,7 +23,7 @@ export async function untilLockWaits(db: CleanerDatabase, count: number): Promis
 }
 
 export async function startBehindLock<R>(
-  db: CleanerDatabase,
+  db: SqlRunner,
   run: () => Promise<R>,
 ): Promise<{ readonly outcome: Promise<R> }> {
   const outcome = run();

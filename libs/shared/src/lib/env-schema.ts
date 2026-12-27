@@ -19,7 +19,6 @@ export function databaseEnvShape(applicationName: string) {
     DATABASE_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(10_000),
     DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(0).default(5_000),
     DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).default(30_000),
-    DATABASE_TX_MAX_WAIT_MS: z.coerce.number().int().min(1).default(10_000),
     DATABASE_TX_TIMEOUT_MS: z.coerce.number().int().min(1).default(30_000),
     DATABASE_APPLICATION_NAME: z.string().default(applicationName),
     DB_PASSWORD_FILE: z.string().trim().min(1).optional(),
@@ -138,6 +137,10 @@ export function outboxPurgeEnvShape() {
   };
 }
 
+function refuse(ctx: z.RefinementCtx, name: string, message: string): void {
+  ctx.addIssue({ code: 'custom', path: [name], message });
+}
+
 interface DatabasePoolBoundsEnv {
   DATABASE_POOL_MIN: number;
   DATABASE_POOL_MAX: number;
@@ -145,11 +148,11 @@ interface DatabasePoolBoundsEnv {
 
 export function refineDatabasePoolBounds(data: DatabasePoolBoundsEnv, ctx: z.RefinementCtx): void {
   if (data.DATABASE_POOL_MIN > data.DATABASE_POOL_MAX) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['DATABASE_POOL_MIN'],
-      message: 'DATABASE_POOL_MIN must be less than or equal to DATABASE_POOL_MAX',
-    });
+    refuse(
+      ctx,
+      'DATABASE_POOL_MIN',
+      'DATABASE_POOL_MIN must be less than or equal to DATABASE_POOL_MAX',
+    );
   }
 }
 
@@ -160,11 +163,11 @@ interface OutboxRetryBoundsEnv {
 
 export function refineOutboxRetryBounds(data: OutboxRetryBoundsEnv, ctx: z.RefinementCtx): void {
   if (data.OUTBOX_RETRY_BASE_MS > data.OUTBOX_RETRY_MAX_MS) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['OUTBOX_RETRY_BASE_MS'],
-      message: 'OUTBOX_RETRY_BASE_MS must be less than or equal to OUTBOX_RETRY_MAX_MS',
-    });
+    refuse(
+      ctx,
+      'OUTBOX_RETRY_BASE_MS',
+      'OUTBOX_RETRY_BASE_MS must be less than or equal to OUTBOX_RETRY_MAX_MS',
+    );
   }
 }
 
@@ -192,18 +195,14 @@ export function isPublishedExampleCredential(value: string | undefined): boolean
 
 export function refineDatabaseUrlProd(data: DatabaseUrlEnv, ctx: z.RefinementCtx): void {
   if (!POSTGRES_SCHEMES.some((scheme) => data.DATABASE_URL.startsWith(scheme))) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['DATABASE_URL'],
-      message: 'DATABASE_URL must use the postgres:// or postgresql:// scheme in production',
-    });
+    refuse(
+      ctx,
+      'DATABASE_URL',
+      'DATABASE_URL must use the postgres:// or postgresql:// scheme in production',
+    );
   }
   if (PUBLISHED_EXAMPLE_CREDENTIALS.some((secret) => data.DATABASE_URL.includes(`:${secret}@`))) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['DATABASE_URL'],
-      message: 'DATABASE_URL must not use the example password in production',
-    });
+    refuse(ctx, 'DATABASE_URL', 'DATABASE_URL must not use the example password in production');
   }
 }
 
@@ -225,37 +224,28 @@ export function refineLocalStorageSigningProd(
 ): void {
   if (data.STORAGE_DRIVER !== 'local') return;
   if (!data.STORAGE_LOCAL_SIGNING_SECRET) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['STORAGE_LOCAL_SIGNING_SECRET'],
-      message: 'STORAGE_LOCAL_SIGNING_SECRET must be set in production when STORAGE_DRIVER=local',
-    });
+    refuse(
+      ctx,
+      'STORAGE_LOCAL_SIGNING_SECRET',
+      'STORAGE_LOCAL_SIGNING_SECRET must be set in production when STORAGE_DRIVER=local',
+    );
   }
   if (!data.STORAGE_PUBLIC_ENDPOINT) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['STORAGE_PUBLIC_ENDPOINT'],
-      message:
-        'STORAGE_PUBLIC_ENDPOINT must be set in production to the public API origin when STORAGE_DRIVER=local',
-    });
+    refuse(
+      ctx,
+      'STORAGE_PUBLIC_ENDPOINT',
+      'STORAGE_PUBLIC_ENDPOINT must be set in production to the public API origin when STORAGE_DRIVER=local',
+    );
   }
 }
 
 export function refineStorageProd(data: StorageCredentialsEnv, ctx: z.RefinementCtx): void {
   if (data.STORAGE_DRIVER === 'local') return;
   if (isPublishedExampleCredential(data.STORAGE_ACCESS_KEY)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['STORAGE_ACCESS_KEY'],
-      message: 'Must not use default value in production',
-    });
+    refuse(ctx, 'STORAGE_ACCESS_KEY', 'Must not use default value in production');
   }
   if (isPublishedExampleCredential(data.STORAGE_SECRET_KEY)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['STORAGE_SECRET_KEY'],
-      message: 'Must not use default value in production',
-    });
+    refuse(ctx, 'STORAGE_SECRET_KEY', 'Must not use default value in production');
   }
 }
 
@@ -268,12 +258,11 @@ export function refineRedisQueuePasswordProd(
   ctx: z.RefinementCtx,
 ): void {
   if (!data.REDIS_QUEUE_PASSWORD || isPublishedExampleCredential(data.REDIS_QUEUE_PASSWORD)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['REDIS_QUEUE_PASSWORD'],
-      message:
-        'REDIS_QUEUE_PASSWORD must be set to a private value in production — an unauthenticated queue exposes every job payload and the DLQ',
-    });
+    refuse(
+      ctx,
+      'REDIS_QUEUE_PASSWORD',
+      'REDIS_QUEUE_PASSWORD must be set to a private value in production — an unauthenticated queue exposes every job payload and the DLQ',
+    );
   }
 }
 
@@ -288,19 +277,15 @@ interface MailProdEnv {
 
 export function refineMailProd(data: MailProdEnv, ctx: z.RefinementCtx): void {
   if (data.MAIL_HOST === 'localhost') {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['MAIL_HOST'],
-      message: 'MAIL_HOST must point to a real SMTP server in production',
-    });
+    refuse(ctx, 'MAIL_HOST', 'MAIL_HOST must point to a real SMTP server in production');
   }
 
   if (data.MAIL_DEFAULT_EMAIL === 'noreply@example.com') {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['MAIL_DEFAULT_EMAIL'],
-      message: 'MAIL_DEFAULT_EMAIL must be set to a real address in production',
-    });
+    refuse(
+      ctx,
+      'MAIL_DEFAULT_EMAIL',
+      'MAIL_DEFAULT_EMAIL must be set to a real address in production',
+    );
   }
 
   // The rule's intent is to keep credentials off the wire, so it only applies when auth is
@@ -309,20 +294,18 @@ export function refineMailProd(data: MailProdEnv, ctx: z.RefinementCtx): void {
   if (!data.MAIL_USER) return;
 
   if (data.MAIL_IGNORE_TLS) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['MAIL_IGNORE_TLS'],
-      message:
-        'MAIL_IGNORE_TLS must be false in production when MAIL_USER is set — sending SMTP credentials without TLS exposes them in plaintext',
-    });
+    refuse(
+      ctx,
+      'MAIL_IGNORE_TLS',
+      'MAIL_IGNORE_TLS must be false in production when MAIL_USER is set — sending SMTP credentials without TLS exposes them in plaintext',
+    );
   }
   if (!data.MAIL_SECURE && !data.MAIL_REQUIRE_TLS) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['MAIL_REQUIRE_TLS'],
-      message:
-        'Enable MAIL_SECURE or MAIL_REQUIRE_TLS in production when MAIL_USER is set so SMTP credentials negotiate TLS',
-    });
+    refuse(
+      ctx,
+      'MAIL_REQUIRE_TLS',
+      'Enable MAIL_SECURE or MAIL_REQUIRE_TLS in production when MAIL_USER is set so SMTP credentials negotiate TLS',
+    );
   }
 }
 

@@ -81,7 +81,7 @@ export class FeatureFlagsController {
     @CurrentApiKey() apiKey: AuthenticatedApiKey | undefined,
     @Query() filter: CursorPaginationDto,
   ): Promise<ListResponseDto<FeatureFlagResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListFeatureFlagsQuery(
         resolveOrganizationId(user, apiKey),
         filter.limit,
@@ -89,12 +89,7 @@ export class FeatureFlagsController {
       ),
     );
 
-    return toCursorListResponse({
-      url: FEATURE_FLAGS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: FEATURE_FLAGS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Get('evaluate')

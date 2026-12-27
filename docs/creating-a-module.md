@@ -41,11 +41,11 @@ libs/modules/src/products/
 ├── create-products.ts                        # colocated: CreateProductsCommand + @CommandHandler
 ├── list-products.ts                          # colocated: ListProductsQuery + @QueryHandler
 ├── products-repository.port.ts               # repository port + record type
-├── prisma-products.repository.ts             # Prisma adapter against the `products` delegate
+├── prisma-products.repository.ts             # Prisma adapter for the `Products` model
 └── products.integration.spec.ts             # behaviour suite: commands and queries with real PostgreSQL
 ```
 
-The scaffold references the `products` Prisma delegate, so **add the Prisma model and generate the client before the first typecheck** (`pnpm db:generate`). The behaviour suite creates records, lists them for one organization and reads the pages. Change its rows when the columns of the model are final.
+The scaffold uses the `Products` model, so **add the model and write the contract before the first typecheck** (`pnpm db:generate`). The behaviour suite creates records, lists them for one organization and reads the pages. Change its rows when the columns of the model are final.
 
 The import path `@nestjs-fastify-nx/modules/products` resolves through the group package's exports map — there is no `tsconfig` path alias and no per-context package. Typecheck, lint and test run on the **group project**: `pnpm nx run modules:typecheck`, `pnpm nx test modules` (the colocated unit specs) and `pnpm nx test modules -- integration` for the integration lane (`integration` is a vitest filename filter that matches only `*.integration.spec.ts`).
 
@@ -146,8 +146,8 @@ the integration lane).
 
 ## After Generating
 
-1. **Add Prisma model** to `prisma/schema.prisma` (the scaffold's port and adapter assume it)
-2. **Add the table to `init`**: run `pnpm db:migrate --create-only --name add-products`, then fold the SQL into `20260501000000_init`. If your project froze `init`, keep the new migration and do not fold it. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, enable row-level security in the same file, before you apply it. Copy the `stored_files_tenant_isolation` policy. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy. Lint fails if a table with an `organizationId` column has no row-level security.
+1. **Add Prisma model** to `prisma/contract.prisma` (the scaffold's port and adapter assume it)
+2. **Add the table to `init`**: run `pnpm db:fold-init`. If your project froze `init`, run `pnpm db:plan --name add-products` instead. Refer to [Database Migrations](deployment.md#database-migrations). If the table is tenant-owned, add `@@rls` to the model and copy the `stored_files_tenant_isolation` policy block in `contract.prisma`, before you apply it. The scaffolded adapter calls `prisma.runTenantScoped()`, which binds the tenant for that policy. Lint fails if a table with an `organizationId` column has no row-level security.
    - **Declare the table owner**: add the model to `tableOwners` in `tools/generators/src/eslint-rules/project.map.mjs`. In the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`. Lint fails until the model has an owner.
    - **Declare an external package**: if an adapter of the context uses an npm package, add it to `contextVendors` in `project.map.mjs`. Refer to [Each file has a declared kind](code-standards.md#each-file-has-a-declared-kind).
    - **Add a `version` column** if a command updates the row after it reads the row. Refer to "Concurrent writes" in `domain-module-anatomy.md`.

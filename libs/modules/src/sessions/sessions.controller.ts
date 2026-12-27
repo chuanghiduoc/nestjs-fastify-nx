@@ -60,19 +60,14 @@ export class SessionsController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListSessionsFilterDto,
   ): Promise<ListResponseDto<SessionResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListMySessionsQuery(user.userId, user.sessionId, filter.limit, {
         startingAfter: filter.startingAfter,
         activeOnly: filter.activeOnly,
       }),
     );
 
-    return toCursorListResponse({
-      url: SESSIONS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: SESSIONS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Delete(':id')

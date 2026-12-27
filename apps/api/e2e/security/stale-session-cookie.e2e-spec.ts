@@ -31,7 +31,7 @@ describe('Stale session cookies on organization routes', () => {
   }
 
   async function currentRole(): Promise<string> {
-    const member = await ctx.prisma.db.member.findUniqueOrThrow({ where: { id: memberId } });
+    const member = await ctx.prisma.db.orm.public.Member.where({ id: memberId }).firstOrThrow();
     return member.role;
   }
 
@@ -49,9 +49,8 @@ describe('Stale session cookies on organization routes', () => {
       .set('Cookie', owner.cookie)
       .send({ role: MEMBER_MANAGER_ROLE, permissions: [PERMISSIONS.MEMBER_UPDATE] })
       .expect(201);
-    await ctx.prisma.db.member.update({
-      where: { id: memberId },
-      data: { role: MEMBER_MANAGER_ROLE },
+    await ctx.prisma.db.orm.public.Member.where({ id: memberId }).updateFirst({
+      role: MEMBER_MANAGER_ROLE,
     });
     cookieOfTargetOrganization = await activate(manager.cookie, owner.organizationId);
   });

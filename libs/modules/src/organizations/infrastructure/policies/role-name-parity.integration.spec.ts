@@ -23,11 +23,15 @@ describe('Role names in SQL and in the code (integration)', () => {
   });
 
   it('lose the same characters around a name', async () => {
-    const rows = await prisma.db.$queryRaw<{ code: number }[]>`
+    const rows = await prisma.db.query(
+      prisma.db.raw.sql`
       SELECT code FROM generate_series(1, ${LAST_BMP_CODE_POINT}::int) AS code
        WHERE code NOT BETWEEN 55296 AND 57343
          AND parse_member_roles(${SYSTEM_ROLES.OWNER} || chr(code)) = ARRAY[${SYSTEM_ROLES.OWNER}]
-       ORDER BY code`;
+       ORDER BY code`
+        .returnsRow({ code: 'pg/int4@1' })
+        .build(),
+    );
     const lostInCode = Array.from({ length: LAST_BMP_CODE_POINT }, (_, index) => index + 1).filter(
       (code) =>
         parseMemberRoles(`${SYSTEM_ROLES.OWNER}${String.fromCharCode(code)}`).join() ===

@@ -1,17 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import type { Prisma } from '@nestjs-fastify-nx/infra/database';
+import { PrismaService, type JsonValue } from '@nestjs-fastify-nx/infra/database';
 import type { DomainEvent, EventPublisherPort } from '@nestjs-fastify-nx/core';
 import { generateId } from '@nestjs-fastify-nx/shared';
 import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 import type { OutboxEnvelope } from './outbox-envelope';
 
-interface OutboxPayload extends Prisma.InputJsonObject {
-  schemaVersion: OutboxEnvelope['schemaVersion'];
-  eventId: OutboxEnvelope['eventId'];
-  occurredAt: OutboxEnvelope['occurredAt'];
-  payload: Prisma.InputJsonValue;
-}
+type OutboxPayload = Omit<Required<OutboxEnvelope>, 'payload'> & { readonly payload: JsonValue };
 
 // PrismaService propagates its interactive transaction through AsyncLocalStorage, so calls made
 // inside prisma.transaction(...) use that transaction client.
@@ -50,7 +44,8 @@ export class OutboxPublisher implements EventPublisherPort {
     }
 
     try {
-      await this.prisma.writeTarget().outboxEvent.createMany({ data: rows });
+      const client = this.prisma.writeTarget();
+      await client.execute(client.sql.public.outbox_events.insert(rows).build());
     } catch (err) {
       this.logger.error({ err, eventCount: events.length }, 'Outbox persist failed');
       throw err;
@@ -62,7 +57,7 @@ export class OutboxPublisher implements EventPublisherPort {
       schemaVersion: OUTBOX_SCHEMA_VERSION,
       eventId: event.eventId,
       occurredAt: event.occurredAt.toISOString(),
-      payload: event.payload as Prisma.InputJsonValue,
+      payload: event.payload as JsonValue,
     };
   }
 }

@@ -50,7 +50,7 @@ export interface IdempotencyContext {
   secretBearing: boolean;
 }
 
-interface RequestWithIdempotency extends FastifyRequest {
+export interface RequestWithIdempotency extends FastifyRequest {
   idempotency?: IdempotencyContext;
 }
 

@@ -66,7 +66,7 @@ export async function setup(): Promise<void> {
   try {
     deployTestMigrations(dbUrl);
   } catch (err) {
-    console.error('prisma migrate deploy failed — aborting e2e run', err);
+    console.error('database migration failed — aborting e2e run', err);
     await stopContainers();
     process.exit(1);
   }

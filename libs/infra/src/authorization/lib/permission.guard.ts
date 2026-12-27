@@ -7,7 +7,7 @@ import {
   type AccessDecision,
   type AuthorizationPort,
 } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import {
   isPublic,
   requestOf,
@@ -26,20 +26,17 @@ type RequestWithUser = FastifyRequest & {
 
 function forbidden(permission: Permission): DomainException {
   return new DomainException({
-    kind: 'forbidden',
-    code: ERROR_CODES.FORBIDDEN,
+    ...fieldProblem({
+      kind: 'forbidden',
+      code: ERROR_CODES.FORBIDDEN,
+      messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
+      path: 'permission',
+      violationCode: 'permission_denied',
+      // The permission name is the caller's own request, not information about the resource,
+      // so echoing it leaks nothing while making the failure actionable.
+      message: `Missing permission "${permission}"`,
+    }),
     title: 'Insufficient permissions',
-    messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
-    violations: [
-      {
-        path: 'permission',
-        code: 'permission_denied',
-        // The permission name is the caller's own request, not information about the resource,
-        // so echoing it leaks nothing while making the failure actionable.
-        message: `Missing permission "${permission}"`,
-        messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
-      },
-    ],
   });
 }
 
@@ -51,24 +48,15 @@ export class PermissionGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (context.getType() === 'ws') {
-      const requiredOnSocket = this.reflector.getAllAndOverride<Permission[]>(
-        REQUIRED_PERMISSIONS_KEY,
-        [context.getHandler(), context.getClass()],
-      );
-      if (requiredOnSocket && requiredOnSocket.length > 0) {
-        throw forbidden(requiredOnSocket[0]);
-      }
-      return true;
-    }
-
-    if (isPublic(this.reflector, context)) return true;
+    const isSocket = context.getType() === 'ws';
+    if (!isSocket && isPublic(this.reflector, context)) return true;
 
     const required = this.reflector.getAllAndOverride<Permission[]>(REQUIRED_PERMISSIONS_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (!required || required.length === 0) return true;
+    if (isSocket) throw forbidden(required[0]);
 
     const decisions = await this.decide(requestOf<RequestWithUser>(context), required);
 

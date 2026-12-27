@@ -137,16 +137,13 @@ describe('GraphQL E2E', () => {
 
   it('refuses the member list to a role without member:read', async () => {
     const actor = await signUp(ctx, 'gql-no-access');
-    await ctx.prisma.db.organizationRole.create({
-      data: {
-        organizationId: actor.organizationId,
-        role: 'no-access',
-        permission: JSON.stringify({ file: ['read'] }),
-      },
+    await ctx.prisma.db.orm.public.OrganizationRole.create({
+      organizationId: actor.organizationId,
+      role: 'no-access',
+      permission: JSON.stringify({ file: ['read'] }),
     });
-    await ctx.prisma.db.member.updateMany({
-      where: { userId: actor.userId },
-      data: { role: 'no-access' },
+    await ctx.prisma.db.orm.public.Member.where({ userId: actor.userId }).updateAndCount({
+      role: 'no-access',
     });
 
     const res = await request(ctx.app.getHttpServer())

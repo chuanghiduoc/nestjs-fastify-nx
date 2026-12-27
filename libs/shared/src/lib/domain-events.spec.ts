@@ -7,10 +7,10 @@ import { DOMAIN_EVENTS, PUBLISHER_DOMAIN_EVENTS } from './domain-events';
 // all: renaming a constant here compiles and passes every other test while the relay keeps
 // receiving the old name from the database and no listener matches it.
 function migrationSql(): string {
-  const dir = join(__dirname, '../../../../prisma/migrations');
+  const dir = join(__dirname, '../../../../prisma/migrations/app');
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => readFileSync(join(dir, entry.name, 'migration.sql'), 'utf8'))
+    .map((entry) => readFileSync(join(dir, entry.name, 'ops.json'), 'utf8'))
     .join('\n');
 }
 

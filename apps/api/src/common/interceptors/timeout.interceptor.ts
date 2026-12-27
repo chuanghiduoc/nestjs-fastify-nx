@@ -11,13 +11,9 @@ import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { Observable, throwError, TimeoutError, type Subscriber } from 'rxjs';
 import { catchError, timeout } from 'rxjs/operators';
-import type { FastifyRequest } from 'fastify';
-import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import type { EnvConfig } from '../../config/env.validation';
-import type { IdempotencyContext } from '../idempotency/register-idempotency';
-
-type RequestWithIdempotency = FastifyRequest & { idempotency?: IdempotencyContext };
+import type { RequestWithIdempotency } from '../idempotency/register-idempotency';
 
 // Caps handler execution time so a hung awaited call (slow upstream, lock contention) can't pin a
 // Fastify worker indefinitely and drain the connection pool. Node cannot cancel the underlying
@@ -52,8 +48,7 @@ export class TimeoutInterceptor implements NestInterceptor {
     // context, and switchToHttp() would yield a non-request value there — so only touch it for http.
     const request =
       type === 'http'
-        ? (context.switchToHttp().getRequest<RequestWithIdempotency>() as
-            RequestWithIdempotency | undefined)
+        ? context.switchToHttp().getRequest<RequestWithIdempotency | undefined>()
         : undefined;
 
     const timeoutMs = request?.isMultipart?.() ? this.uploadTimeoutMs : this.timeoutMs;
@@ -154,7 +149,7 @@ export function subscribeWithLateCapture(
         subscriber.next(value);
         return;
       }
-      if (lateTimer) clearTimeout(lateTimer);
+      clearTimeout(lateTimer);
       hooks.onLateValue(value);
       sub.unsubscribe();
     },
@@ -166,7 +161,7 @@ export function subscribeWithLateCapture(
         return;
       }
       // Late failure: nothing to record; the pending lock lapses at its TTL.
-      if (lateTimer) clearTimeout(lateTimer);
+      clearTimeout(lateTimer);
       sub.unsubscribe();
     },
     complete: () => {
@@ -178,7 +173,7 @@ export function subscribeWithLateCapture(
   // lateTimer) to catch the late result; on the normal path, tear it down at once.
   return () => {
     clearTimeout(timer);
-    if (lateTimer) clearTimeout(lateTimer);
+    clearTimeout(lateTimer);
     if (!timedOut) sub.unsubscribe();
   };
 }

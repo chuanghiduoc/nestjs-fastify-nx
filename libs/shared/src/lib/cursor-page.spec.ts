@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCursor, keysetAfter, lastCursorOf, takePage } from './cursor-pagination';
+import { decodeCursor, lastCursorOf, takePage } from './cursor-pagination';
 
 const ID_A = '01900000-0000-7000-8000-000000000001';
 const ID_B = '01900000-0000-7000-8000-000000000002';
@@ -31,19 +31,5 @@ describe('lastCursorOf', () => {
   it('encodes the last item so it decodes back to the same key', () => {
     const cursor = lastCursorOf(rows);
     expect(cursor && decodeCursor(cursor)).toEqual({ id: ID_B, createdAt: SAME_TIME });
-  });
-});
-
-describe('keysetAfter', () => {
-  it('breaks timestamp ties on id', () => {
-    expect(keysetAfter({ createdAt: SAME_TIME, id: ID_B })).toMatchObject({
-      OR: [{ createdAt: { lt: SAME_TIME } }, { createdAt: SAME_TIME, id: { lt: ID_B } }],
-    });
-  });
-
-  it('bounds the index scan at the cursor, so a deep page does not read the pages before it', () => {
-    expect(keysetAfter({ createdAt: SAME_TIME, id: ID_B })).toMatchObject({
-      createdAt: { lte: SAME_TIME },
-    });
   });
 });

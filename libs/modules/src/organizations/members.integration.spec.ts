@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthorizationModule } from '@nestjs-fastify-nx/infra/authorization';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -18,12 +19,12 @@ import {
 } from './contract';
 import { OrganizationsModule } from './organizations.module';
 import {
-  memberRow,
+  storeMember,
   ORG,
   ORGANIZATIONS,
   OTHER_ORG,
   OWNER,
-  OWNER_ROW,
+  storeOwner,
   WITHOUT_EMAIL_QUEUE,
   type MemberValues,
 } from './testing/organization-rows';
@@ -43,12 +44,12 @@ describe('organization members', () => {
 
   beforeEach(async () => {
     await harness.reset();
-    await harness.owner.db.organization.createMany({ data: ORGANIZATIONS });
-    await harness.owner.db.member.create({ data: OWNER_ROW });
+    await harness.owner.db.orm.public.Organization.createAll(ORGANIZATIONS);
+    await storeOwner(harness);
   });
 
   const seedMember = async (values: MemberValues = {}) =>
-    (await harness.owner.db.member.create({ data: memberRow(values) })).userId;
+    (await storeMember(harness, values)).userId;
   const list = (filters: ListMembersFilters = {}, limit = 10) =>
     harness.query(new ListMembersQuery(ORG, limit, filters));
   const found = async (filters: ListMembersFilters) =>
@@ -60,12 +61,11 @@ describe('organization members', () => {
       name: 'Viewer',
       role: SYSTEM_ROLES.VIEWER,
     });
-    await harness.owner.db.user.update({
-      where: { id: viewer },
-      data: { role: PLATFORM_ROLES.ADMIN },
+    await harness.owner.db.orm.public.User.where({ id: viewer }).updateFirst({
+      role: PLATFORM_ROLES.ADMIN,
     });
     await seedMember({ organizationId: OTHER_ORG });
-    await harness.owner.db.user.create({ data: { email: 'nobody@test.local', name: 'Nobody' } });
+    await harness.owner.db.orm.public.User.create({ email: 'nobody@test.local', name: 'Nobody' });
 
     const { data } = await list();
 
@@ -84,10 +84,10 @@ describe('organization members', () => {
   it('are listed page by page from the newest membership, not the newest account', async () => {
     const { db } = harness.owner;
     const oldAccount = generateId();
-    await db.user.create({ data: { id: oldAccount, email: 'old@test.local', name: 'Old' } });
+    await db.orm.public.User.create({ id: oldAccount, email: 'old@test.local', name: 'Old' });
     const newAccount = await seedMember();
     await seedMember({ userId: oldAccount });
-    await db.member.updateMany({ data: { createdAt: new Date('2026-07-01') } });
+    await db.orm.public.Member.where(all()).updateAndCount({ createdAt: new Date('2026-07-01') });
 
     const first = await list({}, 2);
     const second = await list({ startingAfter: first.lastCursor ?? undefined }, 2);
@@ -98,9 +98,8 @@ describe('organization members', () => {
 
   it('are filtered by the status of the account', async () => {
     const banned = await seedMember();
-    await harness.owner.db.user.update({
-      where: { id: banned },
-      data: { status: USER_STATUS.BANNED },
+    await harness.owner.db.orm.public.User.where({ id: banned }).updateFirst({
+      status: USER_STATUS.BANNED,
     });
 
     expect(await found({ status: USER_STATUS.BANNED })).toEqual([banned]);
@@ -125,13 +124,13 @@ describe('organization members', () => {
   it.each(['admin', 'admin,billing', 'billing,admin', 'billing,admin,support'])(
     'are found by the role admin in "%s"',
     async (role) => {
-      await harness.owner.db.organizationRole.createMany({
-        data: ['support', 'superadmin', 'admin2'].map((name) => ({
+      await harness.owner.db.orm.public.OrganizationRole.createAll(
+        ['support', 'superadmin', 'admin2'].map((name) => ({
           organizationId: ORG,
           role: name,
           permission: '{}',
         })),
-      });
+      );
       const admin = await seedMember({ role });
       await seedMember({ role: 'superadmin,admin2' });
 
@@ -162,9 +161,9 @@ describe('organization members', () => {
 
   it('report a new role, their removal and the end of the organization', async () => {
     const { db } = harness.owner;
-    await db.member.updateMany({ data: { role: SYSTEM_ROLES.ADMIN } });
-    await db.member.deleteMany();
-    await db.organization.delete({ where: { id: ORG } });
+    await db.orm.public.Member.where(all()).updateAndCount({ role: SYSTEM_ROLES.ADMIN });
+    await db.orm.public.Member.where(all()).deleteAndCount();
+    await db.orm.public.Organization.where({ id: ORG }).deleteFirst();
 
     const reported = await harness.reportedEvents('organizations');
     const payloadOf = (type: string) =>

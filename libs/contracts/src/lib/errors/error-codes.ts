@@ -1,5 +1,3 @@
-import { ACCESS_FILTER_TRUNCATED_CODE } from '@nestjs-fastify-nx/shared';
-
 // DO NOT rename — frontend uses these as stable i18n keys.
 export const ERROR_CODES = {
   BAD_REQUEST: 'bad_request',
@@ -39,8 +37,6 @@ export const ERROR_CODES = {
   UPLOAD_IN_PROGRESS: 'upload_in_progress',
   UPLOAD_SOURCE_CHANGED: 'upload_source_changed',
   ORGANIZATION_STORAGE_FULL: 'organization_storage_full',
-
-  AUTHORIZATION_RESULT_TRUNCATED: ACCESS_FILTER_TRUNCATED_CODE,
 
   ORGANIZATION_NOT_FOUND: 'organization_not_found',
   ORGANIZATION_ROLE_NOT_FOUND: 'organization_role_not_found',

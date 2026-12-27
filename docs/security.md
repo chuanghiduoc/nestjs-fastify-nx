@@ -216,7 +216,7 @@ own grants rather than by the whole data tier.
 | Runtime     | Postgres role                                                                                                                  | Redis                        | Garage            |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ----------------- |
 | `migration` | admin (schema owner)                                                                                                           | —                            | —                 |
-| `api`       | `api_user` — `NOBYPASSRLS`, no `_prisma_migrations`, no `UPDATE`/`DELETE` on `outbox_events` and `audit_logs`                  | cache **and** queue password | bucket-scoped key |
+| `api`       | `api_user` — `NOBYPASSRLS`, no `UPDATE`/`DELETE` on `outbox_events` and `audit_logs`                                           | cache **and** queue password | bucket-scoped key |
 | `worker`    | `worker_user` — `NOBYPASSRLS`, `SELECT` and `UPDATE` on `stored_files` only                                                    | queue password only          | bucket-scoped key |
 | `scheduler` | `scheduler_user` — `MAINTAIN` schema-wide, DML on the tables of its jobs, no read of a token, an email or a verification value | queue password only          | bucket-scoped key |
 

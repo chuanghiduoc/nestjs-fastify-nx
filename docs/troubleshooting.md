@@ -5,13 +5,6 @@ search this page first when something breaks before opening an issue.
 
 ## Local development
 
-### `pnpm install` fails with `EPERM` on Windows
-
-The Prisma engine binaries are downloaded into `node_modules` and Windows
-sometimes locks them while Node is still running. Stop any running `nx serve`
-processes (api/worker/scheduler), then re-run install. If the error persists,
-delete `node_modules\@prisma\engines` and reinstall.
-
 ### `nx sync` reports drift after every command
 
 `nx sync` keeps `tsconfig` `references` in sync with the project graph. Drift
@@ -34,15 +27,14 @@ globals live in `vitest.shared.ts`, not in the per-project file.
 
 ### `cannot find module '@nestjs-fastify-nx/...'` after a fresh checkout
 
-Run `pnpm install && pnpm prisma generate && pnpm nx sync`. Workspace imports
+Run `pnpm install && pnpm db:generate && pnpm nx sync`. Workspace imports
 resolve through pnpm workspace links, not through `tsconfig` paths: every lib
 ships a `package.json` with its `name`/`exports` and declares its siblings as
 `workspace:*`. A new lib therefore needs `pnpm install` before it resolves.
-`nx sync` only maintains TypeScript project references. The Prisma 7
-`prisma-client` generator emits the client into
+`nx sync` only maintains TypeScript project references. `prisma contract emit` writes the contract into
 `libs/infra/src/database/generated/prisma` (gitignored — regenerated on
 `postinstall`); consumers import Prisma types from the
-`@nestjs-fastify-nx/infra/database` barrel, not from `@prisma/client` directly.
+`@nestjs-fastify-nx/infra/database` barrel, not from `@prisma/*` directly.
 
 ### Nx marks a build/typecheck "flaky", or `tsc` errors with TS6305 / EPERM
 
@@ -101,16 +93,6 @@ Resolution: keep the override capped at v4: `"js-yaml": ">=4.3.2 <5"` in `pnpm-w
 the cap until orval uses a named `js-yaml` import.
 
 ## Database & migrations
-
-### `prisma migrate deploy` aborts mid-migration
-
-Symptom: `current transaction is aborted, commands ignored until end of
-transaction block`.
-
-Cause: a migration's SQL contains an explicit `BEGIN`/`COMMIT`. Prisma already
-wraps each migration in its own transaction, so the inner transaction
-conflicts. Remove the explicit transaction markers — the migration's
-statements run atomically already.
 
 ### `foreign key constraint cannot be implemented`
 
@@ -250,18 +232,18 @@ Resolution:
 3. Verify that `API_DB_PASSWORD` and `SCHEDULER_DB_PASSWORD` in `.env` are the values that
    `db-grants` applied.
 
-### Migration container hangs or `prisma migrate deploy` fails through pooler
+### Migration container hangs or `prisma db migrate` fails through pooler
 
 Symptom: the migration container exits with `prepared statement` errors or
 hangs indefinitely at startup.
 
-Cause: the migration container is connecting through pgbouncer. Prisma migrate
+Cause: the migration container is connecting through pgbouncer. `prisma db migrate`
 uses session-scoped DDL operations (advisory locks, `SET LOCAL`) that are
 incompatible with transaction mode.
 
 Resolution: set `DATABASE_DIRECT_URL`. `prisma.config.ts` resolves the datasource
 as `DATABASE_DIRECT_URL || DATABASE_URL`, so setting it points every Prisma CLI
-invocation — including `migrate deploy` — straight at Postgres while the app keeps
+invocation — including `db migrate` — straight at Postgres while the app keeps
 using the pooled `DATABASE_URL`. (`apps/migration/src/main.ts` does not rewrite
 `DATABASE_URL`; it only splices in a `DB_PASSWORD_FILE` secret when one is set.)
 When using the compose overlay this is already set — verify with:

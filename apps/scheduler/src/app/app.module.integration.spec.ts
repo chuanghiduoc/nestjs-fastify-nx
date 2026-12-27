@@ -11,6 +11,7 @@ import {
   createMigratedTestDatabase,
   schedulerRoleUrl,
   type TestDatabase,
+  withDatabase,
 } from '@nestjs-fastify-nx/testing';
 import { STORAGE_PORT } from '@nestjs-fastify-nx/core';
 import { LeaderJobRunner } from './leadership/leader-job.runner';
@@ -47,14 +48,19 @@ describe('scheduler AppModule (integration)', () => {
   let prisma: PrismaService;
 
   const auditPartitions = () =>
-    prisma.db.$queryRaw<{ name: string }[]>`
+    withDatabase(database.url, async (db) => {
+      const { rows } = await db.query<{ name: string }>(`
       SELECT inhrelid::regclass::text AS name
         FROM pg_inherits
-       WHERE inhparent = 'audit_logs'::regclass`;
+       WHERE inhparent = 'audit_logs'::regclass`);
+      return rows;
+    });
 
   async function dropAuditPartitions(): Promise<void> {
-    await prisma.db.$executeRaw`
-      SELECT public.drop_expired_audit_log_partitions((NOW() + INTERVAL '1 year')::date)`;
+    await withDatabase(database.url, (db) =>
+      db.query(`
+      SELECT public.drop_expired_audit_log_partitions((NOW() + INTERVAL '1 year')::date)`),
+    );
     await expect(auditPartitions()).resolves.toEqual([]);
   }
 
@@ -97,72 +103,68 @@ describe('scheduler AppModule (integration)', () => {
   async function seedExpiredRows() {
     const userId = generateId();
     const organizationId = generateId();
-    await prisma.db.user.createMany({
-      data: [
-        { id: userId, name: 'Active', email: 'active@scheduler.local' },
-        {
-          name: 'Inactive',
-          email: 'inactive@scheduler.local',
-          status: USER_STATUS.INACTIVE,
-          statusChangedAt: LONG_AGO,
-        },
-      ],
-    });
-    await prisma.db.organization.create({
-      data: { id: organizationId, name: 'Scheduler', slug: 'scheduler' },
-    });
-    await prisma.db.organization.create({
-      data: { name: 'Abandoned', slug: 'abandoned', createdAt: LONG_AGO },
-    });
-    await prisma.db.session.create({ data: { userId, token: 'expired', expiresAt: LONG_AGO } });
-    await prisma.db.verification.create({
-      data: { identifier: 'expired', value: 'expired', expiresAt: LONG_AGO },
-    });
-    await prisma.db.invitation.create({
-      data: {
-        organizationId,
-        inviterId: userId,
-        email: 'guest@scheduler.local',
-        expiresAt: LONG_AGO,
+    await prisma.db.orm.public.User.createAll([
+      { id: userId, name: 'Active', email: 'active@scheduler.local' },
+      {
+        name: 'Inactive',
+        email: 'inactive@scheduler.local',
+        status: USER_STATUS.INACTIVE,
+        statusChangedAt: LONG_AGO,
       },
+    ]);
+    await prisma.db.orm.public.Organization.create({
+      id: organizationId,
+      name: 'Scheduler',
+      slug: 'scheduler',
     });
-    await prisma.db.notification.create({
-      data: {
-        id: generateId(),
-        organizationId,
-        userId,
-        type: 't',
-        title: 't',
-        body: 'b',
-        readAt: LONG_AGO,
-        createdAt: LONG_AGO,
-      },
+    await prisma.db.orm.public.Organization.create({
+      name: 'Abandoned',
+      slug: 'abandoned',
+      createdAt: LONG_AGO,
     });
-    await prisma.db.storedFile.create({
-      data: {
-        id: generateId(),
-        organizationId,
-        userId,
-        sourceKey: 'uploads/expired.png',
-        key: 'files/expired.png',
-        bucket: 'uploads',
-        contentType: 'image/png',
-        size: 1,
-        etag: 'expired',
-        status: 'READY',
-        deletedAt: LONG_AGO,
-      },
+    await prisma.db.orm.public.Session.create({ userId, token: 'expired', expiresAt: LONG_AGO });
+    await prisma.db.orm.public.Verification.create({
+      identifier: 'expired',
+      value: 'expired',
+      expiresAt: LONG_AGO,
+    });
+    await prisma.db.orm.public.Invitation.create({
+      organizationId,
+      inviterId: userId,
+      email: 'guest@scheduler.local',
+      expiresAt: LONG_AGO,
+    });
+    await prisma.db.orm.public.Notification.create({
+      id: generateId(),
+      organizationId,
+      userId,
+      type: 't',
+      title: 't',
+      body: 'b',
+      readAt: LONG_AGO,
+      createdAt: LONG_AGO,
+    });
+    await prisma.db.orm.public.StoredFile.create({
+      id: generateId(),
+      organizationId,
+      userId,
+      sourceKey: 'uploads/expired.png',
+      key: 'files/expired.png',
+      bucket: 'uploads',
+      contentType: 'image/png',
+      size: 1,
+      etag: 'expired',
+      status: 'READY',
+      deletedAt: LONG_AGO,
     });
     const outboxEventId = generateId();
-    await prisma.db.outboxEvent.create({
-      data: {
-        id: outboxEventId,
-        aggregateId: userId,
-        eventType: 'users.registered',
-        payload: {},
-        processedAt: LONG_AGO,
-        createdAt: LONG_AGO,
-      },
+    await prisma.db.orm.public.OutboxEvent.create({
+      id: outboxEventId,
+      aggregateId: userId,
+      eventType: 'users.registered',
+      payload: {},
+      processedAt: LONG_AGO,
+      createdAt: LONG_AGO,
     });
     return { outboxEventId };
   }
@@ -190,19 +192,31 @@ describe('scheduler AppModule (integration)', () => {
     expect(jobs).toContain('InvitationCleanupTask.purgeExpiredInvitations');
     expect(error.mock.calls).toEqual([]);
     expect(storage.delete.mock.calls).toEqual([['files/expired.png', 'uploads']]);
-    await expect(prisma.db.user.findMany({ select: { name: true } })).resolves.toEqual([
+    await expect(prisma.db.orm.public.User.select('name').all()).resolves.toEqual([
       { name: 'Active' },
     ]);
-    await expect(prisma.db.organization.findMany({ select: { slug: true } })).resolves.toEqual([
+    await expect(prisma.db.orm.public.Organization.select('slug').all()).resolves.toEqual([
       { slug: 'scheduler' },
     ]);
     const remaining = await Promise.all([
-      prisma.db.session.count(),
-      prisma.db.verification.count(),
-      prisma.db.invitation.count(),
-      prisma.db.notification.count(),
-      prisma.db.storedFile.count(),
-      prisma.db.outboxEvent.count({ where: { id: outboxEventId } }),
+      prisma.db.orm.public.Session.aggregate((rows) => ({ total: rows.count() })).then(
+        ({ total }) => total,
+      ),
+      prisma.db.orm.public.Verification.aggregate((rows) => ({ total: rows.count() })).then(
+        ({ total }) => total,
+      ),
+      prisma.db.orm.public.Invitation.aggregate((rows) => ({ total: rows.count() })).then(
+        ({ total }) => total,
+      ),
+      prisma.db.orm.public.Notification.aggregate((rows) => ({ total: rows.count() })).then(
+        ({ total }) => total,
+      ),
+      prisma.db.orm.public.StoredFile.aggregate((rows) => ({ total: rows.count() })).then(
+        ({ total }) => total,
+      ),
+      prisma.db.orm.public.OutboxEvent.where({ id: outboxEventId })
+        .aggregate((rows) => ({ total: rows.count() }))
+        .then(({ total }) => total),
     ]);
     expect(remaining).toEqual([0, 0, 0, 0, 0, 0]);
   });
@@ -210,27 +224,38 @@ describe('scheduler AppModule (integration)', () => {
   it('delivers an outbox event to each listener with the privileges of the scheduler role', async () => {
     const userId = generateId();
     const organizationId = generateId();
-    await prisma.db.user.create({
-      data: { id: userId, name: 'Member', email: 'member@scheduler.local' },
+    await prisma.db.orm.public.User.create({
+      id: userId,
+      name: 'Member',
+      email: 'member@scheduler.local',
     });
-    await prisma.db.organization.create({
-      data: { id: organizationId, name: 'Relay', slug: 'relay' },
+    await prisma.db.orm.public.Organization.create({
+      id: organizationId,
+      name: 'Relay',
+      slug: 'relay',
     });
 
-    await prisma.db.member.create({ data: { organizationId, userId, role: 'owner' } });
+    await prisma.db.orm.public.Member.create({ organizationId, userId, role: 'owner' });
 
     await vi.waitFor(async () => {
       await expect(
-        prisma.db.outboxEvent.count({ where: { organizationId, processedAt: null } }),
+        prisma.db.orm.public.OutboxEvent.where({ organizationId, processedAt: null })
+          .aggregate((rows) => ({ total: rows.count() }))
+          .then(({ total }) => total),
       ).resolves.toBe(0);
     }, RELAY_TIMEOUT_MS);
-    await expect(prisma.db.notification.count({ where: { organizationId, userId } })).resolves.toBe(
-      1,
-    );
     await expect(
-      prisma.db.auditLog.count({
-        where: { organizationId, action: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_ADDED },
-      }),
+      prisma.db.orm.public.Notification.where({ organizationId, userId })
+        .aggregate((rows) => ({ total: rows.count() }))
+        .then(({ total }) => total),
+    ).resolves.toBe(1);
+    await expect(
+      prisma.db.orm.public.AuditLog.where({
+        organizationId,
+        action: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_ADDED,
+      })
+        .aggregate((rows) => ({ total: rows.count() }))
+        .then(({ total }) => total),
     ).resolves.toBe(1);
   });
 

@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Docker Desktop (required for PostgreSQL, Redis, Garage)
-- Node.js 24+ and pnpm 11.14+ (`corepack enable && corepack prepare pnpm@11.14.0 --activate`)
+- Node.js 26+ and pnpm 12.31+ (`npm install --global pnpm@12.31.0`)
 
 ## Setup
 
@@ -199,7 +199,7 @@ replicas run.
 | Session listing and revocation              | `libs/modules/src/sessions`                    |
 | Audit trail                                 | `libs/modules/src/audit-log`                   |
 | Permissions of each resource                | `libs/shared/src/lib/permission-catalog`       |
-| Prisma schema and migrations                | `prisma/`                                      |
+| Prisma contract and migrations              | `prisma/`                                      |
 | Queue processing                            | `apps/worker`                                  |
 | Cron jobs and outbox relay                  | `apps/scheduler`                               |
 | Database, Redis, and S3 adapters            | `libs/infra/src`                               |

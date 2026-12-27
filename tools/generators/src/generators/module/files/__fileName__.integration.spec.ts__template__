@@ -21,15 +21,11 @@ describe('<%= fileName %>', () => {
 
   beforeEach(async () => {
     await harness.reset();
-    await harness.owner.db.organization.createMany({
-      data: [
-        { id: ORG, name: 'First', slug: 'first' },
-        { id: OTHER_ORG, name: 'Second', slug: 'second' },
-      ],
-    });
-    await harness.owner.db.user.create({
-      data: { id: USER, email: 'member@test.local', name: 'Member' },
-    });
+    await harness.owner.db.orm.public.Organization.createAndCount([
+      { id: ORG, name: 'First', slug: 'first' },
+      { id: OTHER_ORG, name: 'Second', slug: 'second' },
+    ]);
+    await harness.storeUser({ id: USER, email: 'member@test.local', name: 'Member' });
   });
 
   const create = (name: string, organizationId = ORG) =>

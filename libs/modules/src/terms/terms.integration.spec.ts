@@ -20,14 +20,14 @@ const PUBLISHED_AT = new Date('2026-04-01');
 type Harness = ModuleHarness<PrismaService>;
 
 async function seedUsers({ owner }: Harness): Promise<void> {
-  await owner.db.user.createMany({
-    data: [USER, OTHER_USER].map((id) => ({
+  await owner.db.orm.public.User.createAll(
+    [USER, OTHER_USER].map((id) => ({
       id,
       email: `${id}@test.local`,
       name: 'Member',
       updatedAt: new Date(),
     })),
-  });
+  );
 }
 
 interface StoredTerm {
@@ -38,8 +38,12 @@ interface StoredTerm {
 
 async function seedTerm({ owner }: Harness, values: StoredTerm = {}): Promise<string> {
   const id = generateId();
-  await owner.db.term.create({
-    data: { id, type: TERM_TYPE.TERMS_OF_SERVICE, version: id, content: 'body', ...values },
+  await owner.db.orm.public.Term.create({
+    id,
+    type: TERM_TYPE.TERMS_OF_SERVICE,
+    version: id,
+    content: 'body',
+    ...values,
   });
   return id;
 }
@@ -71,7 +75,7 @@ describe('terms', () => {
   const publish = (id: string) => harness.execute(new PublishTermCommand(USER, id));
   const accept = (id: string, ipAddress: string | null = null) =>
     harness.execute(new AcceptTermCommand(USER, id, ipAddress));
-  const storedTerm = (id: string) => harness.owner.db.term.findUniqueOrThrow({ where: { id } });
+  const storedTerm = (id: string) => harness.owner.db.orm.public.Term.where({ id }).firstOrThrow();
 
   describe('create', () => {
     it('stores a draft and reports it', async () => {
@@ -148,7 +152,8 @@ describe('terms', () => {
         () =>
           harness.owner
             .writeTarget()
-            .term.update({ where: { id }, data: { publishedAt: PUBLISHED_AT } }),
+            .orm.public.Term.where({ id })
+            .updateFirst({ publishedAt: PUBLISHED_AT }),
         () => publish(id),
       );
 
@@ -160,7 +165,7 @@ describe('terms', () => {
       const id = await seedTerm(harness);
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().term.delete({ where: { id } }),
+        () => harness.owner.writeTarget().orm.public.Term.where({ id }).deleteFirst(),
         () => publish(id),
       );
 
@@ -265,7 +270,7 @@ describe('terms', () => {
 
   describe('accept', () => {
     const acceptances = () => harness.query(new ListMyTermAcceptancesQuery(USER));
-    const storedAcceptances = () => harness.owner.db.termAcceptance.findMany();
+    const storedAcceptances = () => harness.owner.db.orm.public.TermAcceptance.all();
 
     it('keeps the first acceptance of a version', async () => {
       const id = await seedTerm(harness, { publishedAt: PUBLISHED_AT });
@@ -281,13 +286,11 @@ describe('terms', () => {
     it('lists the acceptances of the caller only, newest first', async () => {
       const older = await seedTerm(harness, { publishedAt: PUBLISHED_AT });
       const newer = await seedTerm(harness, { publishedAt: PUBLISHED_AT });
-      await harness.owner.db.termAcceptance.createMany({
-        data: [
-          { termId: older, userId: USER, acceptedAt: new Date('2026-05-01') },
-          { termId: newer, userId: USER, acceptedAt: new Date('2026-05-02') },
-          { termId: newer, userId: OTHER_USER },
-        ],
-      });
+      await harness.owner.db.orm.public.TermAcceptance.createAll([
+        { termId: older, userId: USER, acceptedAt: new Date('2026-05-01') },
+        { termId: newer, userId: USER, acceptedAt: new Date('2026-05-02') },
+        { termId: newer, userId: OTHER_USER },
+      ]);
 
       expect(await acceptances()).toEqual({
         data: [
@@ -310,7 +313,7 @@ describe('terms', () => {
         () =>
           harness.owner
             .writeTarget()
-            .termAcceptance.create({ data: { termId: id, userId: USER, acceptedAt } }),
+            .orm.public.TermAcceptance.create({ termId: id, userId: USER, acceptedAt }),
         () => accept(id),
       );
 
@@ -336,7 +339,7 @@ describe('terms', () => {
       const id = await seedTerm(harness, { publishedAt: PUBLISHED_AT });
       await accept(id);
 
-      await harness.owner.db.user.delete({ where: { id: USER } });
+      await harness.owner.db.orm.public.User.where({ id: USER }).deleteFirst();
 
       expect(await storedAcceptances()).toMatchObject([{ termId: id, userId: null }]);
     });

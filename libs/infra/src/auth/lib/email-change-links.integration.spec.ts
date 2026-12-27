@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
-import { createMigratedTestDatabase } from '@nestjs-fastify-nx/testing';
+import {
+  createMigratedTestDatabase,
+  untilLockWaits,
+  withDatabase,
+} from '@nestjs-fastify-nx/testing';
 import { type AuthTestDatabase, startAuthTestDatabase } from '../testing/auth-test-database';
 import {
   AUTH_TEST_ORIGIN,
@@ -27,56 +30,26 @@ interface SentMail {
   readonly body: string;
 }
 
-function arriveTogether(expected: number): () => Promise<void> {
-  let arrived = 0;
-  let release = (): void => undefined;
-  const everyone = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return () => {
-    arrived += 1;
-    if (arrived === expected) release();
-    return everyone;
-  };
-}
-
-function withWritesHeldAt(db: PrismaClient, hold: () => Promise<void>): PrismaClient {
-  const verification = new Proxy(db.verification, {
-    get(delegate, property) {
-      if (property !== 'create') return Reflect.get(delegate, property, delegate);
-      const create = delegate.create.bind(delegate);
-      return (args: Parameters<typeof delegate.create>[0]) => hold().then(() => create(args));
-    },
-  });
-  return new Proxy(db, {
-    get: (target, property) =>
-      property === 'verification' ? verification : target[property as keyof PrismaClient],
-  }) as PrismaClient;
-}
-
 describe('Email change links (integration)', () => {
   let database: AuthTestDatabase;
+  let databaseUrl: string;
   let instance: AuthTestInstance;
   let sent: SentMail[];
-  let hold: () => Promise<void>;
   const send = vi.fn<(mail: SentMail) => Promise<void>>();
 
   beforeAll(async () => {
-    database = await startAuthTestDatabase(await createMigratedTestDatabase());
-    hold = () => Promise.resolve();
-    const home = await database.prisma.db.organization.create({
-      data: { name: 'Home', slug: 'home' },
+    const migrated = await createMigratedTestDatabase();
+    databaseUrl = migrated.url;
+    database = await startAuthTestDatabase(migrated);
+    const home = await database.prisma.db.orm.public.Organization.create({
+      name: 'Home',
+      slug: 'home',
     });
-    instance = await createAuthTestInstance(
-      withWritesHeldAt(database.prisma.db, () => hold()),
-      home,
-      { send },
-    );
+    instance = await createAuthTestInstance(database.prisma.db, home, { send });
   });
 
   beforeEach(() => {
     sent = [];
-    hold = () => Promise.resolve();
     send.mockReset().mockImplementation((mail: SentMail) => {
       sent.push(mail);
       return Promise.resolve();
@@ -97,18 +70,19 @@ describe('Email change links (integration)', () => {
   }
 
   async function addressOf(account: SignedInAccount): Promise<string> {
-    return (await database.prisma.db.user.findUniqueOrThrow({ where: { id: account.userId } }))
+    return (await database.prisma.db.orm.public.User.where({ id: account.userId }).firstOrThrow())
       .email;
   }
 
   function usedLinkRecords(): Promise<number> {
-    return database.prisma.db.verification.count({ where: { value: USED_LINK_RECORD } });
+    return database.prisma.db.orm.public.Verification.where({ value: USED_LINK_RECORD })
+      .aggregate((rows) => ({ total: rows.count() }))
+      .then(({ total }) => total);
   }
 
   async function markVerified(account: SignedInAccount): Promise<void> {
-    await database.prisma.db.user.update({
-      where: { id: account.userId },
-      data: { emailVerified: true },
+    await database.prisma.db.orm.public.User.where({ id: account.userId }).updateFirst({
+      emailVerified: true,
     });
   }
 
@@ -177,9 +151,15 @@ describe('Email change links (integration)', () => {
     await markVerified(account);
     const link = await linkSentToTheNewAddress(account, RACE_ADDRESS, RACE_TARGET);
     const recordsBeforeOpening = await usedLinkRecords();
-    hold = arriveTogether(2);
 
-    const outcomes = await Promise.allSettled([openLink(link), openLink(link)]);
+    const outcomes = await withDatabase(databaseUrl, async (db) => {
+      await db.query('BEGIN');
+      await db.query('LOCK TABLE verifications IN SHARE MODE');
+      const opened = Promise.allSettled([openLink(link), openLink(link)]);
+      await untilLockWaits(db, 2);
+      await db.query('COMMIT');
+      return opened;
+    });
 
     expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
     expect(outcomes.find((outcome) => outcome.status === 'rejected')?.reason).toMatchObject({

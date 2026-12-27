@@ -93,7 +93,7 @@ GetUserProfileHandler (@QueryHandler, application/queries/get-user-profile.ts)
 UserRepositoryPort (domain/ports/user-repository.port.ts)  ◄─────┘
   ▲ implements
 PrismaUserRepository (infrastructure/repositories/prisma-user.repository.ts)
-  │ this.prisma.writeTarget().user.findUnique(...)
+  │ this.prisma.writeTarget().orm.public.User.where(...).first()
   ▼
 Postgres
 ```
@@ -410,11 +410,8 @@ here). BullMQ custom `jobId`s must never contain `:`.
 
 An `@Injectable()` implementing a repository port, talking to Prisma — the
 only kind of file in the context that reads or writes a table. A command
-handler imports `PrismaService` only to open `prisma.transaction(...)`. Prisma
-types (`Prisma`, model rows) come from that same barrel, not from
-`@prisma/client` directly (the Prisma 7 `prisma-client` generator emits into
-the database lib and re-exports through its barrel). Create one per
-repository port.
+handler imports `PrismaService` only to open `prisma.transaction(...)`. The row types
+come from that same barrel. Create one per repository port.
 
 ```typescript
 // libs/modules/src/users/infrastructure/repositories/prisma-user.repository.ts
@@ -436,8 +433,8 @@ export class PrismaUserRepository implements UserRepositoryPort {
 
   // writeTarget(), not readTarget() — /users/me reads immediately after sign-up; replica lag would return null.
   async findById(id: string): Promise<User | null> {
-    const raw = await this.prisma.writeTarget().user.findUnique({ where: { id } });
-    return raw ? this.mapToEntity(raw as UserRow) : null;
+    const raw = await this.prisma.writeTarget().orm.public.User.where({ id }).first();
+    return raw ? this.mapToEntity(raw) : null;
   }
 }
 ```
@@ -451,9 +448,9 @@ transaction and silently lose outbox atomicity. See
 [`architecture.md`](./architecture.md) for the read-your-writes rule and
 `docs/contributor-gotchas.md` for the transaction accessor contract.
 
-**Rules**: translate Prisma error codes here (`P2002` → `DomainException` with
-`kind: 'conflict'` and the domain `code`; every other Prisma error is re-thrown
-for the global filter to mask) so callers never see a raw Prisma
+**Rules**: translate database errors here (`isUniqueViolation(error)` → `DomainException` with
+`kind: 'conflict'` and the domain `code`; every other database error is re-thrown
+for the global filter to mask) so callers never see a raw database
 error. This is the only place `User.reconstitute()` runs outside a test
 factory.
 

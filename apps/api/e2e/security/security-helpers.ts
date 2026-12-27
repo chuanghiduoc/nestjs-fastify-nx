@@ -72,8 +72,8 @@ export async function signUp(ctx: TestAppContext, prefix: string): Promise<Actor
     .send({ email, password: TEST_PASSWORD, name: prefix });
   if (res.status !== 200) throw new Error(`sign-up failed: ${res.status}`);
   const userId = res.body.user.id as string;
-  await ctx.prisma.db.user.update({ where: { id: userId }, data: { emailVerified: true } });
-  const membership = await ctx.prisma.db.member.findFirstOrThrow({ where: { userId } });
+  await ctx.prisma.db.orm.public.User.where({ id: userId }).updateFirst({ emailVerified: true });
+  const membership = await ctx.prisma.db.orm.public.Member.where({ userId }).firstOrThrow();
   return {
     email,
     userId,
@@ -119,17 +119,17 @@ export async function join(
   const invitationId = await invite(ctx, owner, owner.organizationId, invitee.email, role);
   const status = await acceptInvitation(ctx, invitee, invitationId);
   if (status !== 200) throw new Error(`accept failed: ${status}`);
-  const member = await ctx.prisma.db.member.findFirstOrThrow({
-    where: { organizationId: owner.organizationId, userId: invitee.userId },
-  });
+  const member = await ctx.prisma.db.orm.public.Member.where({
+    organizationId: owner.organizationId,
+    userId: invitee.userId,
+  }).firstOrThrow();
   return member.id;
 }
 
 export async function ownerCount(ctx: TestAppContext, organizationId: string): Promise<number> {
-  const members = await ctx.prisma.db.member.findMany({
-    where: { organizationId },
-    select: { role: true },
-  });
+  const members = await ctx.prisma.db.orm.public.Member.where({ organizationId })
+    .select('role')
+    .all();
   return members.filter((member) =>
     member.role
       .split(',')

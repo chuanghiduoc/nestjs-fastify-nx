@@ -91,7 +91,7 @@ describe('contract of every route', () => {
 
   it('refuses an id that is not a UUID v7', async () => {
     const { cookie, userId } = await signUp(ctx, 'route-contract');
-    await ctx.prisma.db.user.update({ where: { id: userId }, data: { role: 'ADMIN' } });
+    await ctx.prisma.db.orm.public.User.where({ id: userId }).updateFirst({ role: 'ADMIN' });
     const withId = routes.filter((route) => uuidParametersOf(route).length > 0);
 
     expect(withId.length).toBeGreaterThan(0);

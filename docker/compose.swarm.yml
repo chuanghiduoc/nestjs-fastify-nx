@@ -55,7 +55,7 @@
 #
 # The `migration` service runs once per `stack deploy` with
 # `restart_policy.condition: on-failure` (bounded: 20 attempts, 5s delay) +
-# `replicas: 1`. `prisma migrate deploy` is idempotent, so re-deploys reapply
+# `replicas: 1`. `prisma db migrate` is idempotent, so re-deploys reapply
 # nothing. Swarm ignores `depends_on.condition`, so the migration task may
 # start before Postgres accepts connections — the bounded retry rides out a
 # cold boot without spinning forever on a real misconfiguration.

@@ -11,7 +11,7 @@ const WORKSPACE_ROOT = resolve(import.meta.dirname, '../../../..');
 const barrel = readFileSync(resolve(WORKSPACE_ROOT, 'libs/shared/src/index.ts'), 'utf8');
 const sources = loadWorkspaceSources(WORKSPACE_ROOT);
 const problems = [
-  ...migrationProblems(resolve(WORKSPACE_ROOT, 'prisma/migrations'), PROJECT.frozenMigrations),
+  ...migrationProblems(resolve(WORKSPACE_ROOT, 'prisma/migrations/app'), PROJECT.frozenMigrations),
   ...misplacedSharedExports(barrel, sources).map((problem) => `libs/shared: ${problem}`),
   ...undeclaredEnvReads(sources),
   ...unwiredCode(sources),

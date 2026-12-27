@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { APIError } from 'better-auth/api';
 import type { createAuthMiddleware } from 'better-auth/api';
 import { verifyJWT } from 'better-auth/crypto';
-import { Prisma } from '@nestjs-fastify-nx/infra/database';
+import { isUniqueViolation } from '@nestjs-fastify-nx/infra/database';
 
 const VERIFY_EMAIL_PATH = '/verify-email';
 export const USED_EMAIL_CHANGE_LINK = 'used-email-change-link';
@@ -41,8 +41,4 @@ export async function claimEmailChangeLink(
       message: 'The link was already used',
     });
   }
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 }

@@ -23,16 +23,14 @@ describe('Notifications E2E', () => {
   async function notify(userId: string, organizationId: string): Promise<string> {
     const id = generateId();
     sequence += 1;
-    await ctx.prisma.db.notification.create({
-      data: {
-        id,
-        userId,
-        organizationId,
-        type: 'e2e',
-        title: 'Title',
-        body: 'Body',
-        createdAt: new Date(BASE_TIME + sequence * MINUTE_MS),
-      },
+    await ctx.prisma.db.orm.public.Notification.create({
+      id,
+      userId,
+      organizationId,
+      type: 'e2e',
+      title: 'Title',
+      body: 'Body',
+      createdAt: new Date(BASE_TIME + sequence * MINUTE_MS),
     });
     return id;
   }

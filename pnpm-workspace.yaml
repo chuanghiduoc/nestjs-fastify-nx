@@ -4,7 +4,7 @@ packages:
   - 'libs/composition/*'
   - 'tools/*'
 
-# pnpm 11 ships these two on by default; kept explicit as the repo's stated posture.
+# pnpm ships these two on by default; kept explicit as the repo's stated posture.
 # minimumReleaseAge (1 day) skips just-published releases — the window a compromised package is
 # usually caught and pulled in — and blockExoticSubdeps refuses non-registry transitive sources.
 # `trustPolicy: no-downgrade` is deliberately NOT enabled: it fires on long-trusted packages
@@ -13,7 +13,7 @@ packages:
 minimumReleaseAge: 1440
 blockExoticSubdeps: true
 
-# pnpm 11 no longer reads config from package.json#pnpm or non-auth .npmrc keys —
+# pnpm does not read config from package.json#pnpm or non-auth .npmrc keys —
 # both moved here.
 strictPeerDependencies: true
 autoInstallPeers: true
@@ -22,11 +22,10 @@ autoInstallPeers: true
 # network install on every `pnpm run`/`pnpm nx` and break the offline layer.
 verifyDepsBeforeRun: false
 
-# Deny dependency build scripts by default (was onlyBuiltDependencies). Only the three that
+# Deny dependency build scripts by default (was onlyBuiltDependencies). Only the two that
 # genuinely need to compile/generate at install run; the rest ship prebuilt binaries and worked
 # fine denied under pnpm 10, so they stay denied — deny-by-default, not a blanket allow.
 allowBuilds:
-  '@prisma/engines': true
   nx: true
   prisma: true
   '@parcel/watcher': false
@@ -38,20 +37,33 @@ allowBuilds:
   lefthook: false
   less: false
   msgpackr-extract: false
+  protobufjs: false
   ssh2: false
   unrs-resolver: false
 
+# Each entry patches an advisory that the parent's own range cannot reach, or keeps one copy of a
+# package. Scope an entry to the parent that needs it, and cap it below the next major. Remove an
+# entry when `pnpm audit` stays clean without it. See docs/contributor-gotchas.md.
 overrides:
-  # GHSA-rgw5-rvv9-x895 (high, ReDoS). Capped below the next major per the repo's override policy:
-  # an open-ended `>=` let pnpm cross a major boundary and break a peer (see the
-  # @babel/plugin-transform-modules-systemjs incident documented in docs/contributor-gotchas.md).
-  brace-expansion: '>=5.0.9 <6'
-  yaml: '>=2.8.3 <3'
-  picomatch: '>=4.0.4 <5'
-  # GHSA-5jgf-p345-68v8, GHSA-f65p-4m7j-42xc, GHSA-fph4-wmhf-6fwf, GHSA-jqff-g426-hqxp (high, 7.5).
-  # Reached through @fastify/ajv-compiler (a fastify core dep) and ajv, neither of which offers a
-  # range that resolves 4.1.3, so the floor has to move here. Capped below the next major.
-  fast-uri: '>=4.2.3 <5'
+  # @nestjs/platform-fastify pins an exact fastify. A second copy breaks the FastifyInstance types.
+  fastify: '>=5.12.10 <6'
+  # Better Auth and Terminus declare the Prisma 7 packages as peers. The app uses
+  # @prisma/orm-better-auth and its own health check, so nothing loads these. Without the entries,
+  # pnpm installs @prisma/client 7 next to Prisma 8, or refuses the install.
+  '@better-auth/prisma-adapter>@prisma/client': '-'
+  '@better-auth/prisma-adapter>prisma': '-'
+  'better-auth>@prisma/client': '-'
+  'better-auth>prisma': '-'
+  '@nestjs/terminus>@prisma/client': '-'
+  # GHSA-25mm-r35j-6hgm and 20 more (high). The prisma 8 CLI reaches tar 7 through @vercel/nft.
+  '@mapbox/node-pre-gyp>tar': '>=8.0.2 <9'
+  # GHSA-q8mj-m7cp-5q26, GHSA-x5fp-wj9c-mxmx, GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw (moderate).
+  'typed-rest-client>qs': '>=6.16.1 <7'
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (moderate). css-what 7 has no fix.
+  'css-select>css-what': '>=8.1.0 <9'
+  'svgo>css-what': '>=8.1.0 <9'
+  # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr (high) and four moderate. domutils 3 has no fix.
+  'css-select>domutils': '>=4.1.2 <5'
   # GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-qxr8-q827-836c (moderate). minimatch has no fix
   # below 11.0.8, and glob 13 has none. Move glob 10 together with minimatch: glob 10 reads the parsed
   # pattern of minimatch 9, and with minimatch 11 it returns an empty result without an error.
@@ -62,25 +74,3 @@ overrides:
   'minimatch@9': '>=11.0.10 <12'
   'minimatch@10': '>=11.0.10 <12'
   'minimatch@11': '>=11.0.10 <12'
-  # GHSA-4x64-245j-54h4 (moderate). css-select 6 declares css-what 7, which has no fix.
-  css-what: '>=8.1.0 <9'
-  # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr (high) and four moderate. css-select 6 declares
-  # domutils 3, which has no fix.
-  domutils: '>=4.1.2 <5'
-  fastify: '>=5.12.10 <6'
-  protobufjs: '>=8.0.2 <9'
-  effect: '>=3.22.1 <4'
-  js-yaml: '>=4.3.2 <5'
-  undici: '>=8.12.2 <9'
-  mysql2: '>=3.25.0 <4'
-  probe-image-size: '>=7.5.0 <8'
-  qs: '>=6.16.1 <7'
-  # cookie v2 dropped the `parse`/`serialize` exports. light-my-request@6.6.0 (Fastify core dep, and
-  # what powers app.inject()) still declares ^1.0.1 and calls serialize(), so v2 breaks e2e outright.
-  # Holding every consumer on 1.1.1 also keeps ONE cookie major in the tree: express@5 and engine.io
-  # natively want 0.7.x, and three coexisting majors is what triggers the Nx lockfile-pruning bug
-  # documented in docs/contributor-gotchas.md. @fastify/cookie@11 declares ^2.0.0 but only calls parseCookie() and
-  # stringifySetCookie(), which 1.1.1 already exports as forward-compat aliases — verified against
-  # its source. Re-verify that when bumping @fastify/cookie; lift this pin once light-my-request
-  # moves to cookie v2.
-  cookie: '>=1.1.1 <2'

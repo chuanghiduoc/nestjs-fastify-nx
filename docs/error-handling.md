@@ -126,7 +126,7 @@ is the value to quote in a bug report — it appears on every log line for that 
 | `401`  | `BetterAuthGuard` — missing or invalid session cookie; `ApiKeyGuard` — unknown, revoked or expired key                    | `ApiCommonErrors({ auth: true })`                 |
 | `403`  | `RolesGuard`, `PermissionGuard`, non-ACTIVE account, `DomainException({ kind: 'forbidden' })`                             | `ApiCommonErrors` (implied by `auth`)             |
 | `404`  | `DomainException({ kind: 'not_found' })`, unmatched route                                                                 | `ApiCommonErrors({ notFound: true })`             |
-| `409`  | `DomainException({ kind: 'conflict' })`, Prisma P2002/P2003, in-flight idempotent replay                                  | `ApiCommonErrors({ conflict: true })`             |
+| `409`  | `DomainException({ kind: 'conflict' })`, unique or foreign key violation, in-flight idempotent replay                     | `ApiCommonErrors({ conflict: true })`             |
 | `413`  | `@fastify/multipart` / body limit                                                                                         | `ApiCommonErrors({ payloadTooLarge: true })`      |
 | `415`  | Content-Type with no registered parser                                                                                    | `ApiCommonErrors({ unsupportedMediaType: true })` |
 | `422`  | `ProblemDetailsValidationPipe`, `DomainException({ kind: 'validation' })`, `Idempotency-Key` reused with a different body | `ApiCommonErrors({ validation: true })`           |
@@ -203,8 +203,8 @@ GraphQL, WebSocket handshakes and Bull Board. The rules:
   Sentry under `requestId`.
 - `errors[]` never echoes the rejected value.
 - Response builders strip unknown extension fields (`stack`, `cause`, `internal`, `received`).
-- Prisma errors are mapped by code (P2002/P2003→409, P2025→404, P2023→400, P2028/P2024→503); every
-  other Prisma error becomes a generic 500.
+- Database errors are mapped by SQLSTATE; every
+  other database error becomes a generic 500.
 
 Verified by `global-exception-filter-redaction.spec.ts` and `graphql-error-formatter.spec.ts`.
 

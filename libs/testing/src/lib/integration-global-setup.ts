@@ -1,26 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { globSync } from 'node:fs';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { deployTestMigrations } from './helpers/deploy-test-migrations';
-import { provisionRuntimeRoles, withRuntimeRoleScript } from './helpers/runtime-roles';
+import { provisionRuntimeRoles } from './helpers/runtime-roles';
 import { TEMPLATE_URL_ENV, databaseUrl, withServerClient } from './helpers/test-database';
-import { EPHEMERAL_POSTGRES_COMMAND } from './containers/test-containers';
-import { composeServiceImage } from './containers/compose-image';
+import { ephemeralPostgres } from './containers/test-containers';
 
 const INTEGRATION_SPEC_GLOB = 'src/**/*.integration.spec.ts';
 
 let container: StartedPostgreSqlContainer | undefined;
 
-async function startServer(): Promise<StartedPostgreSqlContainer> {
-  const image = composeServiceImage('postgres');
-  return withRuntimeRoleScript(
-    new PostgreSqlContainer(image).withCommand(EPHEMERAL_POSTGRES_COMMAND),
-  ).start();
-}
-
 export async function setup(): Promise<void> {
   if (globSync(INTEGRATION_SPEC_GLOB).length === 0) return;
-  container = await startServer();
+  container = await ephemeralPostgres().start();
   const server = new URL(container.getConnectionUri());
   const templateName = `it_template_${randomUUID().replaceAll('-', '')}`;
   await withServerClient(server, (client) => client.query(`CREATE DATABASE "${templateName}"`));

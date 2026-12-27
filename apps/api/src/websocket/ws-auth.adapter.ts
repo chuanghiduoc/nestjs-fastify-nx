@@ -168,17 +168,16 @@ export async function revalidateWsSession(auth: BetterAuthInstance, socket: Sock
   } satisfies WsSocketData);
 }
 
+async function acquireLease(redis: Redis, { key, member }: WsConnectionLease): Promise<number> {
+  const now = String(Date.now());
+  const ttlMs = String(WS_CONN_TTL_MS);
+  return Number(await redis.eval(ACQUIRE_CONNECTION_SCRIPT, 1, key, now, ttlMs, member));
+}
+
 export async function renewWsConnectionLease(redis: Redis, socket: Socket): Promise<void> {
   const lease = wsData(socket).connectionLease;
   if (!lease || !socket.connected) return;
-  await redis.eval(
-    ACQUIRE_CONNECTION_SCRIPT,
-    1,
-    lease.key,
-    String(Date.now()),
-    String(WS_CONN_TTL_MS),
-    lease.member,
-  );
+  await acquireLease(redis, lease);
 }
 
 // Frees the per-IP concurrency lease for a socket. Used both on normal disconnect and on graceful
@@ -197,23 +196,13 @@ async function holdConnectionLease(
   ip: string,
   maxConcurrentPerIp: number,
 ): Promise<boolean> {
-  const key = `${WS_CONN_KEY_PREFIX}${clientNetworkKey(ip)}`;
+  const lease = { key: `${WS_CONN_KEY_PREFIX}${clientNetworkKey(ip)}`, member: socket.id };
   try {
-    const count = Number(
-      await redis.eval(
-        ACQUIRE_CONNECTION_SCRIPT,
-        1,
-        key,
-        String(Date.now()),
-        String(WS_CONN_TTL_MS),
-        socket.id,
-      ),
-    );
-    if (count > maxConcurrentPerIp) {
-      await redis.eval(RELEASE_CONNECTION_SCRIPT, 1, key, socket.id);
+    if ((await acquireLease(redis, lease)) > maxConcurrentPerIp) {
+      await redis.eval(RELEASE_CONNECTION_SCRIPT, 1, lease.key, lease.member);
       return false;
     }
-    wsData(socket).connectionLease = { key, member: socket.id };
+    wsData(socket).connectionLease = lease;
     const release = () => {
       void releaseWsConnectionLease(redis, socket).catch(() => undefined);
     };

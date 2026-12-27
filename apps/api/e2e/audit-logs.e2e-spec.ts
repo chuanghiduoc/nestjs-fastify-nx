@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { generateId } from '@nestjs-fastify-nx/shared';
@@ -24,7 +25,7 @@ describe('Audit logs E2E', () => {
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
 
     const prisma = ctx.prisma.db;
-    const membership = await prisma.member.findFirstOrThrow();
+    const membership = await prisma.orm.public.Member.firstOrThrow();
     organizationId = membership.organizationId;
   });
 
@@ -33,16 +34,14 @@ describe('Audit logs E2E', () => {
     overrides: Partial<{ organizationId: string; action: string; resource: string }> = {},
   ): Promise<string> {
     const id = generateId();
-    await ctx.prisma.db.auditLog.create({
-      data: {
-        id,
-        organizationId: overrides.organizationId ?? organizationId,
-        userId: null,
-        action: overrides.action ?? 'organizations.member_added',
-        resource: overrides.resource ?? 'organization',
-        metadata: { source: 'e2e' },
-        createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
-      },
+    await ctx.prisma.db.orm.public.AuditLog.create({
+      id,
+      organizationId: overrides.organizationId ?? organizationId,
+      userId: null,
+      action: overrides.action ?? 'organizations.member_added',
+      resource: overrides.resource ?? 'organization',
+      metadata: { source: 'e2e' },
+      createdAt: new Date(BASE_TIME.getTime() + minutesFromBase * 60_000),
     });
 
     return id;
@@ -50,14 +49,12 @@ describe('Audit logs E2E', () => {
 
   it('returns 403 when the caller role does not carry audit_log:read', async () => {
     const prisma = ctx.prisma.db;
-    await prisma.organizationRole.create({
-      data: {
-        organizationId,
-        role: 'no-audit',
-        permission: JSON.stringify({ file: ['read'] }),
-      },
+    await prisma.orm.public.OrganizationRole.create({
+      organizationId,
+      role: 'no-audit',
+      permission: JSON.stringify({ file: ['read'] }),
     });
-    await prisma.member.updateMany({ data: { role: 'no-audit' } });
+    await prisma.orm.public.Member.where(all()).updateAndCount({ role: 'no-audit' });
 
     const res = await request(ctx.app.getHttpServer())
       .get('/api/v1/audit-logs')
@@ -89,8 +86,9 @@ describe('Audit logs E2E', () => {
 
   it('never returns entries recorded for another organization', async () => {
     const prisma = ctx.prisma.db;
-    const otherOrg = await prisma.organization.create({
-      data: { name: 'Other', slug: `other-${Date.now()}` },
+    const otherOrg = await prisma.orm.public.Organization.create({
+      name: 'Other',
+      slug: `other-${Date.now()}`,
     });
     const mine = await seedEntry(0);
     await seedEntry(1, { organizationId: otherOrg.id });

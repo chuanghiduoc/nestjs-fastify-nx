@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
-import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+import { Client } from 'pg';
 import { createMigratedTestDatabase } from '@nestjs-fastify-nx/testing';
 import { type AuthTestDatabase, startAuthTestDatabase } from '../testing/auth-test-database';
 import {
@@ -11,28 +11,26 @@ import {
   type SignedInAccount,
 } from '../testing/auth-test-instance';
 
+const SESSION_READ = /^\s*(WITH|SELECT)\b[\s\S]*"sessions"/i;
+
 interface SessionReadFault {
   interrupted: number;
 }
 
-function withInterruptibleSessionReads(db: PrismaClient, fault: SessionReadFault): PrismaClient {
-  const sessions = new Proxy(db.session, {
-    get(delegate, property) {
-      if (property !== 'findFirst') return Reflect.get(delegate, property, delegate);
-      const findFirst = delegate.findFirst.bind(delegate);
-      return ((...args: Parameters<typeof delegate.findFirst>) => {
-        if (fault.interrupted > 0) {
-          fault.interrupted -= 1;
-          return Promise.reject(new Error('Session read interrupted'));
-        }
-        return findFirst(...args);
-      }) as typeof delegate.findFirst;
-    },
-  });
-  return new Proxy(db, {
-    get: (target, property) =>
-      property === 'session' ? sessions : target[property as keyof PrismaClient],
-  }) as PrismaClient;
+function interruptSessionReads(fault: SessionReadFault): void {
+  const send = Client.prototype.query as (this: Client, ...args: unknown[]) => unknown;
+  vi.spyOn(Client.prototype, 'query').mockImplementation(function (
+    this: Client,
+    ...args: unknown[]
+  ) {
+    const [statement] = args;
+    const text = typeof statement === 'string' ? statement : (statement as { text: string }).text;
+    if (fault.interrupted > 0 && SESSION_READ.test(text)) {
+      fault.interrupted -= 1;
+      throw new Error('Session read interrupted');
+    }
+    return send.apply(this, args);
+  } as never);
 }
 
 describe('Policy checks when the first session read of a request fails (integration)', () => {
@@ -42,17 +40,18 @@ describe('Policy checks when the first session read of a request fails (integrat
 
   beforeAll(async () => {
     database = await startAuthTestDatabase(await createMigratedTestDatabase());
-    const home = await database.prisma.db.organization.create({
-      data: { name: 'Home', slug: 'home' },
+    const home = await database.prisma.db.orm.public.Organization.create({
+      name: 'Home',
+      slug: 'home',
     });
-    instance = await createAuthTestInstance(
-      withInterruptibleSessionReads(database.prisma.db, fault),
-      home,
-      { send: () => Promise.resolve() },
-    );
+    interruptSessionReads(fault);
+    instance = await createAuthTestInstance(database.prisma.db, home, {
+      send: () => Promise.resolve(),
+    });
   });
 
   afterAll(async () => {
+    vi.restoreAllMocks();
     await database?.close();
   });
 

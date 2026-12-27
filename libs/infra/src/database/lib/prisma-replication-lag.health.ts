@@ -27,16 +27,24 @@ export class PrismaReplicationLagHealthIndicator {
       return indicator.up({ replicaConfigured: false });
     }
 
+    const { dbRead } = this.prisma;
     let rows: LagRow[];
     try {
-      rows = await this.prisma.dbRead.$queryRaw<LagRow[]>`
+      rows = await dbRead.query(
+        dbRead.raw.sql`
          SELECT
            CASE
              WHEN EXISTS (SELECT 1 FROM pg_stat_wal_receiver)
                AND pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0::float
              ELSE EXTRACT(EPOCH FROM (NOW() - pg_last_xact_replay_timestamp()))::float
            END AS lag_seconds,
-           pg_is_in_recovery() AS is_replica`;
+           pg_is_in_recovery() AS is_replica`
+          .returnsRow({
+            lag_seconds: { codecId: 'pg/float8@1', nullable: true },
+            is_replica: 'pg/bool@1',
+          })
+          .build(),
+      );
     } catch (err) {
       this.logger.warn({ err }, 'replica readiness probe failed');
       return indicator.down({ error: SANITIZED_ERROR, message: 'Replica unreachable' });

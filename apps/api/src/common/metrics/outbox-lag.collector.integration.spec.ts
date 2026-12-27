@@ -42,7 +42,7 @@ describe('OutboxLagCollector (integration)', () => {
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    cleaner = new DatabaseCleaner(prisma.db);
+    cleaner = new DatabaseCleaner(database.url);
   }, 90_000);
 
   afterAll(async () => {
@@ -62,22 +62,20 @@ describe('OutboxLagCollector (integration)', () => {
     processed?: boolean;
   }): Promise<void> {
     sequence += 1;
-    await prisma.db.outboxEvent.create({
-      data: {
-        id: `019dd1a5-9235-70db-8d57-5406${String(sequence).padStart(8, '0')}`,
-        organizationId: null,
-        eventType: 'users.registered',
-        aggregateId: '019dd1a5-9235-70db-8d57-540600000000',
-        payload: {
-          schemaVersion: 1,
-          eventId: `event-${sequence}`,
-          occurredAt: '2026-01-01T00:00:00.000Z',
-          payload: {},
-        },
-        attempts: event.attempts,
-        createdAt: new Date(Date.now() - event.ageMinutes * MINUTE_MS),
-        processedAt: event.processed ? new Date() : null,
+    await prisma.db.orm.public.OutboxEvent.create({
+      id: `019dd1a5-9235-70db-8d57-5406${String(sequence).padStart(8, '0')}`,
+      organizationId: null,
+      eventType: 'users.registered',
+      aggregateId: '019dd1a5-9235-70db-8d57-540600000000',
+      payload: {
+        schemaVersion: 1,
+        eventId: `event-${sequence}`,
+        occurredAt: '2026-01-01T00:00:00.000Z',
+        payload: {},
       },
+      attempts: event.attempts,
+      createdAt: new Date(Date.now() - event.ageMinutes * MINUTE_MS),
+      processedAt: event.processed ? new Date() : null,
     });
   }
 

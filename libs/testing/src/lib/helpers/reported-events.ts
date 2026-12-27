@@ -1,4 +1,4 @@
-import type { CleanerDatabase } from './database-cleaner';
+import type { SqlRunner } from './sql-runner';
 
 export interface ReportedEvent {
   readonly eventType: string;
@@ -7,10 +7,14 @@ export interface ReportedEvent {
   readonly payload: unknown;
 }
 
-export function readReportedEvents(db: CleanerDatabase, stream: string): Promise<ReportedEvent[]> {
-  return db.$queryRaw<ReportedEvent[]>`
+export async function readReportedEvents(db: SqlRunner, stream: string): Promise<ReportedEvent[]> {
+  const { rows } = await db.query<ReportedEvent>(
+    `
     SELECT "eventType", "aggregateId", "organizationId", payload -> 'payload' AS payload
       FROM outbox_events
-     WHERE split_part("eventType", '.', 1) = ${stream}
-     ORDER BY "createdAt", id`;
+     WHERE split_part("eventType", '.', 1) = $1
+     ORDER BY "createdAt", id`,
+    [stream],
+  );
+  return rows;
 }

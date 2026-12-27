@@ -1,3 +1,4 @@
+import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import { getQueueToken } from '@nestjs/bullmq';
 import { generateId, QUEUE_NAMES, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 
@@ -23,18 +24,25 @@ export interface MemberValues {
   readonly role?: string;
 }
 
-export function memberRow({
-  userId = generateId(),
-  organizationId = ORG,
-  email = `${userId}@test.local`,
-  name = 'Member',
-  role = SYSTEM_ROLES.MEMBER,
-}: MemberValues = {}) {
-  return {
-    role,
-    organization: { connect: { id: organizationId } },
-    user: { connectOrCreate: { where: { id: userId }, create: { id: userId, email, name } } },
-  };
+interface MemberStore {
+  readonly owner: { readonly db: Pick<PrismaClient, 'orm'> };
+  storeUser(user: { id: string; email: string; name: string }): Promise<void>;
 }
 
-export const OWNER_ROW = memberRow({ userId: OWNER, role: SYSTEM_ROLES.OWNER });
+export async function storeMember(
+  store: MemberStore,
+  {
+    userId = generateId(),
+    organizationId = ORG,
+    email = `${userId}@test.local`,
+    name = 'Member',
+    role = SYSTEM_ROLES.MEMBER,
+  }: MemberValues = {},
+) {
+  await store.storeUser({ id: userId, email, name });
+  return store.owner.db.orm.public.Member.create({ organizationId, userId, role });
+}
+
+export function storeOwner(store: MemberStore) {
+  return storeMember(store, { userId: OWNER, role: SYSTEM_ROLES.OWNER });
+}

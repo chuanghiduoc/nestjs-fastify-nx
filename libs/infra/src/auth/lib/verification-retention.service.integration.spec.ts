@@ -28,17 +28,15 @@ describe('VerificationRetentionService (integration)', () => {
       value: identifier,
       expiresAt: new Date(Date.now() - expiredForMs),
     });
-    await prisma.db.verification.createMany({
-      data: [
-        token('expired', GRACE_MS + MINUTE_MS),
-        token('within-grace', GRACE_MS - MINUTE_MS),
-        token('live', -MINUTE_MS),
-      ],
-    });
+    await prisma.db.orm.public.Verification.createAll([
+      token('expired', GRACE_MS + MINUTE_MS),
+      token('within-grace', GRACE_MS - MINUTE_MS),
+      token('live', -MINUTE_MS),
+    ]);
 
     await expect(new VerificationRetentionService(prisma).purgeExpired()).resolves.toBe(1);
 
-    const remaining = await prisma.db.verification.findMany({ select: { identifier: true } });
+    const remaining = await prisma.db.orm.public.Verification.select('identifier').all();
     expect(remaining.map(({ identifier }) => identifier).sort()).toEqual(['live', 'within-grace']);
   });
 }, 90_000);

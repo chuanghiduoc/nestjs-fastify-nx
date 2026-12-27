@@ -151,32 +151,25 @@ export class BetterAuthGuard implements CanActivate {
     activeScope: ActiveSession,
     userId: string,
   ): Promise<{ organizationId?: string; teamId?: string; memberRole?: string }> {
-    if (!activeScope.activeOrganizationId) return {};
+    const { activeOrganizationId: organizationId, activeTeamId: teamId } = activeScope;
+    if (!organizationId) return {};
 
-    const membership = await this.prisma.writeTarget().member.findUnique({
-      where: {
-        organizationId_userId: {
-          organizationId: activeScope.activeOrganizationId,
-          userId,
-        },
-      },
-      select: { organizationId: true, role: true },
-    });
+    const membership = await this.prisma
+      .writeTarget()
+      .orm.public.Member.whereUnique({ organizationId, userId })
+      .select('role')
+      .first();
     if (!membership) return {};
 
-    const { organizationId, role: memberRole } = membership;
-    if (!activeScope.activeTeamId) return { organizationId, memberRole };
+    const scope = { organizationId, memberRole: membership.role };
+    if (!teamId) return scope;
 
-    const teamMembership = await this.prisma.writeTarget().teamMember.findFirst({
-      where: {
-        teamId: activeScope.activeTeamId,
-        userId,
-        team: { organizationId },
-      },
-      select: { teamId: true },
-    });
-    if (!teamMembership) return { organizationId, memberRole };
-
-    return { organizationId, teamId: teamMembership.teamId, memberRole };
+    const teamMembership = await this.prisma
+      .writeTarget()
+      .orm.public.TeamMember.whereUnique({ teamId, userId })
+      .where((teamMember) => teamMember.team.some({ organizationId }))
+      .select('teamId')
+      .first();
+    return teamMembership ? { ...scope, teamId } : scope;
   }
 }

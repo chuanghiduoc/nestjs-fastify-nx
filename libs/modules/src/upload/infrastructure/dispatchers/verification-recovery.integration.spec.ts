@@ -106,12 +106,12 @@ describe('verification after a scanner outage', () => {
   it('one scan timeout after the outage does not delete the file', async () => {
     const file = fileRow({ status: STORED_FILE_STATUS.VERIFYING });
     const { id, key, organizationId, bucket } = file;
-    await harness.owner.db.storedFile.create({ data: file });
+    await harness.owner.db.orm.public.StoredFile.create(file);
     storage.put(key, PNG);
     const request = { organizationId, key, bucket, declaredContentType: 'image/png' };
     const dispatcher = new BullMqUploadVerificationDispatcher(queue);
     const statusOf = async () =>
-      (await harness.owner.db.storedFile.findUniqueOrThrow({ where: { id } })).status;
+      (await harness.owner.db.orm.public.StoredFile.where({ id }).firstOrThrow()).status;
 
     await dispatcher.dispatch(request);
     await vi.waitFor(async () => expect(await queue.getFailedCount()).toBe(1), {

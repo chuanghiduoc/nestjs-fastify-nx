@@ -30,6 +30,7 @@ import {
   type WsRateLimitOptions,
 } from './ws-auth.adapter';
 import { BoundedConcurrencyLimiter } from './bounded-concurrency';
+import { parseCommaSeparatedList } from '../common/http/comma-separated-list';
 import { DEV_ALLOWED_ORIGINS } from '../common/http/cors-origins';
 import { createApiRedis } from '../common/redis/api-redis.factory';
 import type { EnvConfig } from '../config/env.validation';
@@ -64,10 +65,7 @@ const wsCorsOrigin: (
   cb: (err: Error | null, allow?: boolean) => void,
 ) => void = (origin, cb) => {
   // Resolve per handshake because ConfigModule may load `.env` after this module is imported.
-  const wsOrigins = (process.env['CORS_ORIGINS'] ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const wsOrigins = parseCommaSeparatedList(process.env['CORS_ORIGINS']);
   const isProd = process.env['NODE_ENV'] === 'production';
   if (!origin) return cb(null, true); // same-origin / non-browser
   if (wsOrigins.length > 0) return cb(null, wsOrigins.includes(origin));
@@ -150,8 +148,7 @@ export class NotificationGateway
       windowMs: this.config.get('WS_MESSAGE_RATE_LIMIT_WINDOW_MS', { infer: true }),
     };
 
-    const revalidateMs = this.config.get('WS_SESSION_REVALIDATE_MS', { infer: true });
-    this.revalidateIntervalMs = revalidateMs;
+    this.revalidateIntervalMs = this.config.get('WS_SESSION_REVALIDATE_MS', { infer: true });
     this.revalidateConcurrency = this.config.get('WS_SESSION_REVALIDATE_CONCURRENCY', {
       infer: true,
     });
@@ -160,7 +157,7 @@ export class NotificationGateway
       this.revalidationInFlight = this.revalidateConnectedSockets().finally(() => {
         this.revalidationInFlight = undefined;
       });
-    }, revalidateMs / TICKS_PER_INTERVAL);
+    }, this.revalidateIntervalMs / TICKS_PER_INTERVAL);
     this.revalidationTimer.unref();
 
     this.logger.log('NotificationGateway initialized with Redis adapter');
@@ -178,7 +175,7 @@ export class NotificationGateway
   }
 
   async onApplicationShutdown(): Promise<void> {
-    if (this.revalidationTimer) clearInterval(this.revalidationTimer);
+    clearInterval(this.revalidationTimer);
     this.stopping = true;
     await this.revalidationInFlight;
     // Release each connected socket's per-IP lease before closing the Redis client — otherwise a
@@ -191,11 +188,8 @@ export class NotificationGateway
       );
     }
     // Guard the optional chaining — shutdown can fire before afterInit() ran.
-    const closes: Promise<unknown>[] = [];
-    if (this.pubClient) closes.push(closeQuietly(this.pubClient));
-    if (this.subClient) closes.push(closeQuietly(this.subClient));
-    if (this.rateLimitClient) closes.push(closeQuietly(this.rateLimitClient));
-    await Promise.allSettled(closes);
+    const clients = [this.pubClient, this.subClient, this.rateLimitClient].filter(Boolean);
+    await Promise.allSettled(clients.map((client) => closeQuietly(client)));
   }
 
   private async revalidateConnectedSockets(): Promise<void> {

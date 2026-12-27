@@ -41,7 +41,7 @@ export class AuditLogsController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListAuditLogsCursorFilterDto,
   ): Promise<ListResponseDto<AuditLogResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListAuditLogsCursorQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         action: filter.action,
@@ -52,11 +52,6 @@ export class AuditLogsController {
       }),
     );
 
-    return toCursorListResponse({
-      url: AUDIT_LOGS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: AUDIT_LOGS_PATH, items: data, hasMore, lastCursor });
   }
 }

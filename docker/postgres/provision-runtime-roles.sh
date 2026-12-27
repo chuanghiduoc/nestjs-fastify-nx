@@ -66,9 +66,11 @@ GRANT CONNECT ON DATABASE :"db_name" TO :"api_user", :"worker_user", :"scheduler
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"api_user", :"worker_user", :"scheduler_user";
 
+GRANT USAGE ON SCHEMA prisma TO :"api_user", :"worker_user", :"scheduler_user";
+GRANT SELECT ON TABLE prisma.signatures TO :"api_user", :"worker_user", :"scheduler_user";
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"api_user";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"api_user";
-REVOKE ALL ON TABLE "_prisma_migrations" FROM :"api_user";
 REVOKE UPDATE, DELETE ON TABLE "outbox_events" FROM :"api_user";
 REVOKE UPDATE, DELETE ON TABLE "audit_logs" FROM :"api_user";
 

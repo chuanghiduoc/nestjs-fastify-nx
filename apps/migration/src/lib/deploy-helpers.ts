@@ -33,7 +33,7 @@ export function injectDatabasePassword(
 
 export function isRetryableDeployError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /P1001|P1017|ECONNREFUSED|connection refused|timed out|server closed the connection/i.test(
+  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|timed out|timeout expired|Connection terminated|is starting up/i.test(
     message,
   );
 }

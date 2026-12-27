@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
+import {
+  holdTransactionLock,
+  isUniqueViolation,
+  PrismaService,
+} from '@nestjs-fastify-nx/infra/database';
 import { UPLOAD_LIMITS, type UploadLimits } from '../../application/upload-limits';
 import {
   organizationStorageFull,
@@ -18,27 +22,12 @@ import {
 } from '../../domain/stored-file-status';
 import type { MalwareScanOutcome } from '../../domain/malware-scan-outcome';
 
-interface StoredFileRow {
-  id: string;
-  organizationId: string;
-  userId: string;
-  sourceKey: string;
-  key: string;
-  bucket: string;
-  contentType: string;
-  size: number;
-  etag: string;
+type StoredFileRow = Omit<StoredFileProps, 'status' | 'scanOutcome'> & {
   status: string;
   scanOutcome: string | null;
-}
+};
 
-type StoredFileSelector = { id: string } | { key: string };
-
-const PRISMA_UNIQUE_CONSTRAINT_CODE = 'P2002';
-
-function isUniqueConstraintViolation(error: unknown): boolean {
-  return (error as { code?: string } | null)?.code === PRISMA_UNIQUE_CONSTRAINT_CODE;
-}
+type StoredFileSelector = { id: string } | { key: string } | { sourceKey: string };
 
 // Quarantining an in-flight upload must reach the row even after the owner soft-deleted it,
 // otherwise the infected bytes sit in the bucket until the retention purge. Restricted to the two
@@ -59,16 +48,17 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
     @Inject(UPLOAD_LIMITS) private readonly limits: Pick<UploadLimits, 'maxOrganizationBytes'>,
   ) {}
 
-  private ownedBy<T extends object>(where: T): T & { organizationId: string | undefined } {
-    return { ...where, organizationId: this.prisma.organizationId };
+  private ofCaller<Filter extends object>(filter: Filter): Filter & { organizationId?: string } {
+    const { organizationId } = this.prisma;
+    return organizationId ? { ...filter, organizationId } : filter;
   }
 
-  private async findOne(
-    where: { sourceKey: string } | { key: string } | { id: string },
-  ): Promise<StoredFile | null> {
+  private async findOne(selector: StoredFileSelector): Promise<StoredFile | null> {
     const row = await this.prisma.runTenantScoped(
       (client) =>
-        client.storedFile.findFirst({ where: this.ownedBy({ ...where, deletedAt: null }) }),
+        client.orm.public.StoredFile.where(this.ofCaller(selector))
+          .where({ deletedAt: null })
+          .first(),
       { readOnly: false },
     );
     return row ? this.toDomain(row) : null;
@@ -91,7 +81,7 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
       await this.insertWithinLimit([props]);
       return 'created';
     } catch (err) {
-      if (isUniqueConstraintViolation(err)) return 'duplicate';
+      if (isUniqueViolation(err)) return 'duplicate';
       throw err;
     }
   }
@@ -104,19 +94,17 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
   private insertWithinLimit(files: readonly StoredFileProps[]): Promise<void> {
     const { maxOrganizationBytes } = this.limits;
     const organizationId = files[0]?.organizationId;
-    const lock = `stored-file-creation:${organizationId}`;
     const added = files.reduce((total, { size }) => total + size, 0);
     return this.prisma.runTenantScoped(
       async (client) => {
-        await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
-        const { _sum } = await client.storedFile.aggregate({
-          _sum: { size: true },
-          where: { organizationId, status: { not: STORED_FILE_STATUS.REJECTED } },
-        });
-        if ((_sum.size ?? 0) + added > maxOrganizationBytes) {
+        await holdTransactionLock(client, `stored-file-creation:${organizationId}`);
+        const { stored } = await client.orm.public.StoredFile.where({ organizationId })
+          .where((row) => row.status.neq(STORED_FILE_STATUS.REJECTED))
+          .aggregate((rows) => ({ stored: rows.sum('size') }));
+        if ((stored ?? 0) + added > maxOrganizationBytes) {
           throw organizationStorageFull(maxOrganizationBytes);
         }
-        await client.storedFile.createMany({ data: [...files] });
+        await client.orm.public.StoredFile.createAndCount([...files]);
       },
       { readOnly: false },
     );
@@ -125,15 +113,10 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
   async publishBatch(ids: readonly string[], status: 'READY' | 'VERIFYING'): Promise<void> {
     await this.prisma.runTenantScoped(
       async (client) => {
-        const updated = await client.storedFile.updateMany({
-          where: this.ownedBy({
-            id: { in: [...ids] },
-            status: STORED_FILE_STATUS.FINALIZING,
-            deletedAt: null,
-          }),
-          data: { status },
-        });
-        if (updated.count !== ids.length) {
+        const updated = await client.orm.public.StoredFile.where((row) => row.id.in([...ids]))
+          .where(this.ofCaller({ status: STORED_FILE_STATUS.FINALIZING, deletedAt: null }))
+          .updateAndCount({ status });
+        if (updated !== ids.length) {
           throw new Error('Upload batch changed before publication');
         }
       },
@@ -147,18 +130,15 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
     to: StoredFileStatus,
     fields?: StoredFileTransitionFields,
   ): Promise<boolean> {
-    const where = matchesSoftDeleted(from, to)
-      ? { ...selector, status: from }
-      : { ...selector, status: from, deletedAt: null };
-    const result = await this.prisma.runTenantScoped(
+    const updated = await this.prisma.runTenantScoped(
       (client) =>
-        client.storedFile.updateMany({
-          where: this.ownedBy(where),
-          data: { status: to, ...fields },
-        }),
+        client.orm.public.StoredFile.where(this.ofCaller(selector))
+          .where({ status: from })
+          .with((query) => !matchesSoftDeleted(from, to) && query.where({ deletedAt: null }))
+          .updateAndCount({ status: to, ...fields }),
       { readOnly: false },
     );
-    return result.count > 0;
+    return updated > 0;
   }
 
   transition<From extends StoredFileStatus>(
@@ -181,34 +161,28 @@ export class PrismaStoredFileRepository implements StoredFileRepositoryPort {
 
   async deleteIfStatus(id: string, status: StoredFileStatus): Promise<void> {
     await this.prisma.runTenantScoped(
-      (client) => client.storedFile.deleteMany({ where: this.ownedBy({ id, status }) }),
+      (client) =>
+        client.orm.public.StoredFile.where(this.ofCaller({ id }))
+          .where({ status })
+          .deleteAndCount(),
       { readOnly: false },
     );
   }
 
   async softDelete(id: string): Promise<boolean> {
-    const result = await this.prisma.runTenantScoped(
+    const deleted = await this.prisma.runTenantScoped(
       (client) =>
-        client.storedFile.updateMany({
-          where: this.ownedBy({ id, deletedAt: null }),
-          data: { deletedAt: new Date() },
-        }),
+        client.orm.public.StoredFile.where(this.ofCaller({ id }))
+          .where({ deletedAt: null })
+          .updateAndCount({ deletedAt: new Date() }),
       { readOnly: false },
     );
-    return result.count > 0;
+    return deleted > 0;
   }
 
   private toDomain(row: StoredFileRow): StoredFile {
     return StoredFile.create({
-      id: row.id,
-      organizationId: row.organizationId,
-      userId: row.userId,
-      sourceKey: row.sourceKey,
-      key: row.key,
-      bucket: row.bucket,
-      contentType: row.contentType,
-      size: row.size,
-      etag: row.etag,
+      ...row,
       status: row.status as StoredFileStatus,
       scanOutcome: (row.scanOutcome as MalwareScanOutcome | null) ?? undefined,
     });

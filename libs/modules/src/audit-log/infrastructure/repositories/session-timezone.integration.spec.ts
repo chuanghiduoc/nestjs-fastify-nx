@@ -21,8 +21,7 @@ describe('schema under a session timezone that is not utc', () => {
   it('stores every point in time with its offset', async () => {
     const { rows } = await client.query(
       `SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'
-          AND table_name <> '_prisma_migrations'`,
+        WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'`,
     );
 
     expect(rows).toEqual([]);

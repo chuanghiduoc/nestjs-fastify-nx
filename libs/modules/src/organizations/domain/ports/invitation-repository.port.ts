@@ -33,7 +33,7 @@ export interface FindInvitationsCursorResult {
 
 export interface InvitationRepositoryPort {
   findAllCursor(options: FindInvitationsCursorOptions): Promise<FindInvitationsCursorResult>;
-  findById(organizationId: string, id: string): Promise<InvitationRecord | null>;
+  exists(organizationId: string, id: string): Promise<boolean>;
   /** Compare-and-set from `pending` to `canceled`; false when the row was no longer pending. */
   cancelPending(organizationId: string, id: string): Promise<boolean>;
   deleteExpired(retentionDays: number, limit: number): Promise<number>;

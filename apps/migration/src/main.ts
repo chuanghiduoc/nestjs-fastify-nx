@@ -6,7 +6,7 @@ import {
   runWithRetry,
 } from './lib/deploy-helpers';
 
-// One-shot CLI: `prisma migrate deploy` → optional seed → exit. injectDatabasePassword
+// One-shot CLI: `prisma db migrate` → optional seed → exit. injectDatabasePassword
 // is inlined (not imported from libs/shared) because scope:migration has an empty
 // boundary allow-list — schema rollouts must stay decoupled from runtime business code.
 
@@ -72,8 +72,8 @@ async function bootstrap(): Promise<void> {
   try {
     await runWithRetry(
       {
-        command: 'node_modules/.bin/prisma migrate deploy',
-        label: 'prisma migrate deploy',
+        command: 'node_modules/.bin/prisma db migrate --no-advance-ref',
+        label: 'prisma db migrate',
         run,
         log,
       },
@@ -88,7 +88,7 @@ async function bootstrap(): Promise<void> {
       },
     );
   } catch (err) {
-    fail('prisma migrate deploy failed after retries', err);
+    fail('prisma db migrate failed after retries', err);
   }
 
   // RUN_SEED gate keeps routine deploys from touching user data.

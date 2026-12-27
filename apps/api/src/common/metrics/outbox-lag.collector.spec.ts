@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OutboxLagCollector } from './outbox-lag.collector';
 import type { MetricsService } from './metrics.service';
 import type { MetricsLeaderService } from './metrics-leader.service';
+import { rawSqlStub } from '@nestjs-fastify-nx/testing';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { ConfigService } from '@nestjs/config';
 import type { EnvConfig } from '../../config/env.validation';
@@ -26,10 +27,8 @@ function makeLeader(isLeader: boolean): LeaderStub {
 }
 
 function makeMockPrisma(lagSeconds: number | null, parkedEvents = 0): PrismaService {
-  const $queryRaw = vi
-    .fn()
-    .mockResolvedValue([{ lag_seconds: lagSeconds, parked_events: parkedEvents }]);
-  return { writeTarget: () => ({ $queryRaw }) } as unknown as PrismaService;
+  const query = vi.fn().mockResolvedValue([{ lagSeconds, parkedEvents }]);
+  return { writeTarget: () => ({ raw: rawSqlStub(), query }) } as unknown as PrismaService;
 }
 
 function makeMockMetrics(): MetricsService {
@@ -55,7 +54,7 @@ describe('OutboxLagCollector', () => {
 
     await collector.collect();
 
-    expect(prisma.writeTarget().$queryRaw).not.toHaveBeenCalled();
+    expect(prisma.writeTarget().query).not.toHaveBeenCalled();
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
   });
 
@@ -67,18 +66,18 @@ describe('OutboxLagCollector', () => {
 
     await collector.collect();
 
-    expect(prisma.writeTarget().$queryRaw).toHaveBeenCalledOnce();
+    expect(prisma.writeTarget().query).toHaveBeenCalledOnce();
     expect(metrics.outboxLagSeconds.set).not.toHaveBeenCalled();
     expect(metrics.outboxParkedEvents.set).not.toHaveBeenCalled();
   });
 
-  it('sets the gauge to the lag_seconds returned by the query', async () => {
+  it('sets the gauge to the lagSeconds returned by the query', async () => {
     await collector.collect();
 
     expect(metrics.outboxLagSeconds.set).toHaveBeenCalledWith(42.5);
   });
 
-  it('sets the parked gauge to the parked_events returned by the query', async () => {
+  it('sets the parked gauge to the parkedEvents returned by the query', async () => {
     prisma = makeMockPrisma(42.5, 3);
     collector = new OutboxLagCollector(prisma, metrics, makeLeader(true), makeConfig());
 
@@ -87,7 +86,7 @@ describe('OutboxLagCollector', () => {
     expect(metrics.outboxParkedEvents.set).toHaveBeenCalledWith(3);
   });
 
-  it('sets the gauge to 0 when lag_seconds is null (no unprocessed events)', async () => {
+  it('sets the gauge to 0 when lagSeconds is null (no unprocessed events)', async () => {
     prisma = makeMockPrisma(null);
     collector = new OutboxLagCollector(prisma, metrics, makeLeader(true), makeConfig());
 
@@ -97,7 +96,7 @@ describe('OutboxLagCollector', () => {
   });
 
   it('does not update the gauge when the query rejects — gauge stays stale', async () => {
-    vi.mocked(prisma.writeTarget().$queryRaw).mockRejectedValueOnce(new Error('timeout'));
+    vi.mocked(prisma.writeTarget().query).mockRejectedValueOnce(new Error('timeout'));
 
     await expect(collector.collect()).resolves.toBeUndefined();
 

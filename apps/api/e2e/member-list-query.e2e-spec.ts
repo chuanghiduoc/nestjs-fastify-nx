@@ -92,4 +92,14 @@ describe('GET /api/auth/organization/list-members', () => {
 
     expect(filtered.body).toMatchObject({ total: 1, members: [{ userId: member.userId }] });
   });
+
+  it('filters by the date of the membership', async () => {
+    const boundary = '2026-01-01T00:00:00.000Z';
+    const since = { filterField: 'createdAt', filterValue: boundary };
+
+    const after = await list({ ...since, filterOperator: 'gte' }).expect(200);
+    const before = await list({ ...since, filterOperator: 'lt' }).expect(200);
+
+    expect([after.body.total, before.body.total]).toEqual([1, 0]);
+  });
 });

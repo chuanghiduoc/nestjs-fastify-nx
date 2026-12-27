@@ -1,35 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { Prisma } from '@nestjs-fastify-nx/infra/database';
-import {
-  keysetAfter,
-  takePage,
-  type CursorPageSlice,
-  type DecodedCursor,
-} from '@nestjs-fastify-nx/shared';
-import { Term, type TermType } from './term.entity';
+import { isUniqueViolation, PrismaService } from '@nestjs-fastify-nx/infra/database';
+import { takePage, type CursorPageSlice } from '@nestjs-fastify-nx/shared';
+import { Term, type TermProps, type TermType } from './term.entity';
 import type { TermAcceptanceRecord, TermPage, TermRepositoryPort } from './term-repository.port';
 import { termVersionTaken } from './term-errors';
 
-type TermRow = {
-  id: string;
-  type: string;
-  version: string;
-  content: string;
-  publishedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
+type TermRow = Omit<TermProps, 'type'> & { type: string };
 
 function toEntity(row: TermRow): Term {
   return Term.reconstitute({ ...row, type: row.type as TermType });
-}
-
-function publishedBefore({ createdAt: publishedAt, id }: DecodedCursor): Prisma.TermWhereInput {
-  return {
-    publishedAt: { lte: publishedAt },
-    OR: [{ publishedAt: { lt: publishedAt } }, { publishedAt, id: { lt: id } }],
-  };
 }
 
 @Injectable()
@@ -37,53 +16,67 @@ export class PrismaTermRepository implements TermRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async findPublished({ startingAfter, limit }: TermPage): Promise<CursorPageSlice<Term>> {
-    const rows = await this.prisma.readTarget().term.findMany({
-      where: startingAfter ? publishedBefore(startingAfter) : { publishedAt: { not: null } },
-      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
+    const rows = await this.prisma
+      .readTarget()
+      .orm.public.Term.where((row) => row.publishedAt.isNotNull())
+      .orderBy([(row) => row.publishedAt.desc(), (row) => row.id.desc()])
+      .with(
+        (query) =>
+          startingAfter &&
+          query
+            .where((row) => row.publishedAt.lte(startingAfter.createdAt))
+            .cursor({ publishedAt: startingAfter.createdAt, id: startingAfter.id }),
+      )
+      .limit(limit + 1)
+      .all();
     const { items, hasMore } = takePage(rows, limit);
     return { items: items.map(toEntity), hasMore };
   }
 
   async findDrafts({ startingAfter, limit }: TermPage): Promise<CursorPageSlice<Term>> {
-    const rows = await this.prisma.writeTarget().term.findMany({
-      where: { publishedAt: null, ...(startingAfter && keysetAfter(startingAfter)) },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
+    const rows = await this.prisma
+      .writeTarget()
+      .orm.public.Term.where({ publishedAt: null })
+      .orderBy([(row) => row.createdAt.desc(), (row) => row.id.desc()])
+      .with(
+        (query) =>
+          startingAfter &&
+          query.where((row) => row.createdAt.lte(startingAfter.createdAt)).cursor(startingAfter),
+      )
+      .limit(limit + 1)
+      .all();
     const { items, hasMore } = takePage(rows, limit);
     return { items: items.map(toEntity), hasMore };
   }
 
   async findLatestPublished(type: TermType): Promise<Term | null> {
-    const row = await this.prisma.readTarget().term.findFirst({
-      where: { type, publishedAt: { not: null } },
-      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
-    });
+    const row = await this.prisma
+      .readTarget()
+      .orm.public.Term.where({ type })
+      .where((row) => row.publishedAt.isNotNull())
+      .orderBy([(row) => row.publishedAt.desc(), (row) => row.id.desc()])
+      .first();
     return row ? toEntity(row) : null;
   }
 
   async findById(id: string): Promise<Term | null> {
-    const row = await this.prisma.writeTarget().term.findUnique({ where: { id } });
+    const row = await this.prisma.writeTarget().orm.public.Term.where({ id }).first();
     return row ? toEntity(row) : null;
   }
 
   async create(term: Term): Promise<void> {
     try {
-      await this.prisma.writeTarget().term.create({
-        data: {
-          id: term.id,
-          type: term.type,
-          version: term.version,
-          content: term.content,
-          publishedAt: term.publishedAt,
-          createdAt: term.createdAt,
-          updatedAt: term.updatedAt,
-        },
+      await this.prisma.writeTarget().orm.public.Term.select('id').create({
+        id: term.id,
+        type: term.type,
+        version: term.version,
+        content: term.content,
+        publishedAt: term.publishedAt,
+        createdAt: term.createdAt,
+        updatedAt: term.updatedAt,
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (isUniqueViolation(err)) {
         throw termVersionTaken();
       }
       throw err;
@@ -93,9 +86,10 @@ export class PrismaTermRepository implements TermRepositoryPort {
   // Compare-and-set on the unpublished row so two concurrent publishes cannot move the date that
   // records when the document became binding.
   async publish(id: string, publishedAt: Date): Promise<boolean> {
-    const { count } = await this.prisma
+    const count = await this.prisma
       .writeTarget()
-      .term.updateMany({ where: { id, publishedAt: null }, data: { publishedAt } });
+      .orm.public.Term.where({ id, publishedAt: null })
+      .updateAndCount({ publishedAt });
     return count > 0;
   }
 
@@ -105,30 +99,22 @@ export class PrismaTermRepository implements TermRepositoryPort {
     acceptedAt: Date;
     ipAddress: string | null;
   }): Promise<void> {
-    await this.prisma.writeTarget().termAcceptance.createMany({
-      data: {
-        termId: input.termId,
-        userId: input.userId,
-        acceptedAt: input.acceptedAt,
-        ipAddress: input.ipAddress,
-      },
-      // Acceptance is a point in time that already happened; re-submitting must not move it.
-      skipDuplicates: true,
-    });
+    await this.prisma
+      .writeTarget()
+      .orm.public.TermAcceptance.createAndCount([input], { onConflict: 'skip' });
   }
 
   async findAcceptances(userId: string): Promise<TermAcceptanceRecord[]> {
-    const rows = await this.prisma.readTarget().termAcceptance.findMany({
-      where: { userId },
-      include: { term: { select: { type: true, version: true } } },
-      orderBy: { acceptedAt: 'desc' },
-    });
+    const rows = await this.prisma
+      .readTarget()
+      .orm.public.TermAcceptance.where({ userId })
+      .select('termId', 'acceptedAt')
+      .include('term', (term) => term.select('type', 'version'))
+      .orderBy((row) => row.acceptedAt.desc())
+      .all();
 
-    return rows.map((row) => ({
-      termId: row.termId,
-      type: row.term.type as TermType,
-      version: row.term.version,
-      acceptedAt: row.acceptedAt,
-    }));
+    return rows.flatMap(({ term, termId, acceptedAt }) =>
+      term ? [{ termId, type: term.type as TermType, version: term.version, acceptedAt }] : [],
+    );
   }
 }

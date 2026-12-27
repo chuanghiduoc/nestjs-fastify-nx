@@ -54,7 +54,7 @@ describe('OutboxRelayService on a connection that stops answering', () => {
   it('gives up on the silent claim and delivers the event through a new connection', async () => {
     const bus = { publish: vi.fn().mockResolvedValue(undefined) } as unknown as EventBusService;
     const relay = new OutboxRelayService(prisma, bus);
-    await prisma.db.user.create({ data: { name: 'A', email: 'a@example.com' } });
+    await prisma.db.orm.public.User.create({ name: 'A', email: 'a@example.com' });
 
     swallowNextClaim = true;
     await vi.waitFor(

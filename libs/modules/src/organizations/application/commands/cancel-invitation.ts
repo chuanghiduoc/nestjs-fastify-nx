@@ -23,8 +23,7 @@ export class CancelInvitationHandler implements ICommandHandler<CancelInvitation
   async execute(command: CancelInvitationCommand): Promise<void> {
     if (await this.invitations.cancelPending(command.organizationId, command.id)) return;
 
-    const existing = await this.invitations.findById(command.organizationId, command.id);
-    if (!existing) throw invitationNotFound();
-    throw invitationNotPending();
+    const exists = await this.invitations.exists(command.organizationId, command.id);
+    throw exists ? invitationNotPending() : invitationNotFound();
   }
 }

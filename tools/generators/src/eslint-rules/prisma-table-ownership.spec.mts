@@ -6,20 +6,10 @@ import { createTableOwnershipRule } from './prisma-table-ownership.mjs';
 import { loadPrismaSchema } from './prisma-schema.mjs';
 import { TABLE_OWNERS, type TableGrant } from './table-ownership.map.mjs';
 
-const MODULE_CLIENT = '../../../../generated/prisma/client';
-const APP_CLIENT = '../../../generated/prisma/client';
-
-const BASE_GRANTS: readonly TableGrant[] = [
+const GRANTS: readonly TableGrant[] = [
   { accessor: 'modules/organizations', model: 'User', reason: 'fixture', test: 'fixture' },
   { accessor: 'apps/scheduler', model: 'User', reason: 'fixture', test: 'fixture' },
 ];
-
-const MEMBERSHIP_GRANT: TableGrant = {
-  accessor: 'modules/users',
-  model: 'Member',
-  reason: 'fixture',
-  test: 'fixture',
-};
 
 function ruleWith(grants: readonly TableGrant[]) {
   return createTableOwnershipRule({ models: loadPrismaSchema(), owners: TABLE_OWNERS, grants });
@@ -27,372 +17,225 @@ function ruleWith(grants: readonly TableGrant[]) {
 
 const USERS_FILE = fixtureFile('libs/modules/src/users/sample.ts');
 const ORGANIZATIONS_FILE = fixtureFile('libs/modules/src/organizations/sample.ts');
-const SCHEDULER_FILE = fixtureFile('apps/scheduler/src/sample.ts');
-const INFRA_FILE = fixtureFile('libs/infra/src/auth/sample.ts');
 const FEATURE_FLAGS_FILE = fixtureFile('libs/modules/src/feature-flags/sample.ts');
+const INFRA_FILE = fixtureFile('libs/infra/src/auth/sample.ts');
+const SCHEDULER_FILE = fixtureFile('apps/scheduler/src/sample.ts');
 
-function moduleCode(body: string): string {
-  return `import type { PrismaClient, TransactionClient, UserWhereInput } from '${MODULE_CLIENT}';
+function code(body: string): string {
+  return `import type { DatabaseQueries, ModelFields, PrismaClient, TransactionClient } from '@fixture/database';
 declare const db: PrismaClient;
 declare const tx: TransactionClient;
-export async function run(): Promise<unknown> {
-  const unused: UserWhereInput | undefined = undefined;
-  void unused;
+declare const queries: DatabaseQueries;
+export type Row = ModelFields<'User'>;
+export function run(): unknown {
+  void [db, tx, queries];
   ${body}
 }
 `;
 }
 
-function appCode(body: string): string {
-  return `import type { PrismaClient } from '${APP_CLIENT}';
-declare const db: PrismaClient;
-export async function run(): Promise<unknown> {
-  ${body}
-}
-`;
-}
+const foreignWrite = [{ messageId: 'foreignWrite' }];
 
-const ruleTester = typedRuleTester();
+type Case = [name: string, body: string];
 
-ruleTester.run('libs-groups/prisma-table-ownership', ruleWith(BASE_GRANTS), {
+const OWNED: Case[] = [
+  ['the client', 'return db.orm.public.User.all();'],
+  ['a transaction', "return tx.orm.public.User.where({ id: 'u' }).deleteAndCount();"],
+  ['the active client', 'return queries.orm.public.User.all();'],
+  ['a variable', 'const users = db.orm.public.User; return users.deleteAll();'],
+  ['destructuring', 'const { User } = db.orm.public; return User.all();'],
+  ['the SQL builder', "return db.sql.public.users.update({ name: 'n' }).build();"],
+  ['raw SQL', 'return db.raw.sql`DELETE FROM "users"`.affectedCount().build();'],
+  [
+    'an object that has the name of a relation',
+    "const dto = { memberships: ['m'], user: { id: 'u' } }; return [dto.memberships, dto.user.id];",
+  ],
+];
+
+const GRANTED: Case[] = [
+  ['a read of rows', "return db.orm.public.User.where({ id: 'u' }).select('id').all();"],
+  ['a read under a computed name', "return db.orm.public['User'].first();"],
+  ['a prepared read', "return db.orm.public.User.where({ id: 'u' }).prepared.first();"],
+  ['an aggregate', 'return db.orm.public.User.aggregate((rows) => ({ total: rows.count() }));'],
+  ['an include', "return db.orm.public.Member.include('user').all();"],
+  [
+    'a filter on a relation',
+    "return db.orm.public.Member.where((row) => row.user.some({ id: 'u' })).all();",
+  ],
+  ['a select of the SQL builder', "return db.sql.public.users.select('id').build();"],
+  [
+    'a joined table',
+    'return db.sql.public.members.innerJoin(db.sql.public.users, (f, fns) => fns.eq(f.members.userId, f.users.id)).select((f) => ({ id: f.users.id })).build();',
+  ],
+  ['the columns of a table', 'return db.sql.public.users.columns.id;'],
+  [
+    'a source of an update in raw SQL',
+    'return db.raw.sql`UPDATE organizations o SET name = u.name FROM users u WHERE u.id = o.id`.affectedCount().build();',
+  ],
+];
+
+const FOREIGN_READS: [name: string, body: string, messageId: string][] = [
+  ['the client', 'return db.orm.public.FeatureFlag.all();', 'foreignModel'],
+  ['a transaction', 'return tx.orm.public.Member.first();', 'foreignModel'],
+  ['a computed name', "return db.orm.public['FeatureFlag'].all();", 'foreignModel'],
+  ['an include', "return db.orm.public.User.include('memberships').all();", 'foreignRelation'],
+  [
+    'a filter on a relation',
+    'return db.orm.public.User.where((row) => row.memberships.some()).all();',
+    'foreignRelation',
+  ],
+  [
+    'a destructured filter on a relation',
+    'return db.orm.public.User.where(({ memberships }) => memberships.none()).all();',
+    'foreignRelation',
+  ],
+  [
+    'a condition that a function builds',
+    'return (row: Row) => row.memberships.some();',
+    'foreignRelation',
+  ],
+  ['the SQL builder', "return db.sql.public.members.select('id').build();", 'foreignTable'],
+  [
+    'a joined table',
+    'return db.sql.public.users.innerJoin(db.sql.public.members, (f, fns) => fns.eq(f.members.userId, f.users.id)).select((f) => ({ id: f.users.id })).build();',
+    'foreignTable',
+  ],
+  [
+    'raw SQL',
+    'return db.raw.sql`SELECT "key" FROM "feature_flags"`.returnsRow({ key: \'pg/text@1\' }).build();',
+    'foreignTable',
+  ],
+  [
+    'a raw tag that a variable holds',
+    "const { sql } = db.raw; return sql`SELECT 1 FROM members`.returnsRow({ one: 'pg/int4@1' }).build();",
+    'foreignTable',
+  ],
+  [
+    'a raw fragment in the SQL builder',
+    "return db.sql.public.users.select('id').where((f, fns) => fns.raw`EXISTS (SELECT 1 FROM members m WHERE m.\"userId\" = ${f.id})`.returns('pg/bool@1')).build();",
+    'foreignTable',
+  ],
+  [
+    'a raw fragment in a filter',
+    'return db.orm.public.User.where((row, { fns }) => fns.raw`EXISTS (SELECT 1 FROM members m WHERE m."userId" = ${row.id})`.returns(\'pg/bool@1\')).all();',
+    'foreignTable',
+  ],
+];
+
+const FOREIGN_WRITES: Case[] = [
+  ['a create', "return db.orm.public.User.create({ email: 'a@b.c' });"],
+  ['an update', "return db.orm.public.User.where({ id: 'u' }).updateAndCount({ name: 'n' });"],
+  ['a delete', "return db.orm.public.User.where({ id: 'u' }).deleteAll();"],
+  ['an upsert', "return db.orm.public.User['upsert']({ create: { email: 'a@b.c' }, update: {} });"],
+  ['a model in a variable', 'const users = db.orm.public.User; return users.all();'],
+  ['a destructured model', 'const { User } = db.orm.public; return User.all();'],
+  ['a query that leaves the statement', "return db.orm.public.User.where({ id: 'u' });"],
+  [
+    'an insert of the SQL builder',
+    "return db.sql.public.users.insert([{ email: 'a@b.c' }]).build();",
+  ],
+  ['a table in a variable', "const { users } = db.sql.public; return users.select('id').build();"],
+  ['a delete in raw SQL', 'return db.raw.sql`DELETE FROM "users"`.affectedCount().build();'],
+  [
+    'a delete in raw SQL that returns rows',
+    "return db.raw.sql`DELETE FROM users RETURNING id`.returnsRow({ id: 'pg/uuid@1' }).build();",
+  ],
+  [
+    'a nested create',
+    "return db.orm.public.Member.where({ id: 'm' }).updateFirst({ user: (user) => user.create({ email: 'a@b.c' }) });",
+  ],
+  [
+    'a nested connect',
+    "return db.orm.public.Member.where({ id: 'm' }).updateFirst({ user: (user) => user.connect({ id: 'u' }) });",
+  ],
+];
+
+const UNREADABLE: Case[] = [
+  [
+    'a model name from a variable',
+    "const name = 'User' as 'User' | 'Member'; return db.orm.public[name];",
+  ],
+  [
+    'a relation name from a variable',
+    "const relation = 'memberships' as const; return db.orm.public.User.include(relation).all();",
+  ],
+  [
+    'SQL from a function call',
+    'return (parts: TemplateStringsArray) => db.raw.sql(parts).affectedCount().build();',
+  ],
+];
+
+typedRuleTester().run('libs-groups/prisma-table-ownership', ruleWith(GRANTS), {
   valid: [
-    { code: moduleCode('return db.user.findMany();'), filename: USERS_FILE },
-    { code: moduleCode('return tx.user.findMany();'), filename: USERS_FILE },
-    {
-      code: moduleCode('return db.user.findMany({ include: { memberships: false } });'),
+    ...OWNED.map(([name, body]) => ({
+      name: `an owned table through ${name}`,
+      code: code(body),
       filename: USERS_FILE,
-    },
-    {
-      code: moduleCode("return db.user.findUnique({ where: { id: 'u' } });"),
+    })),
+    ...GRANTED.map(([name, body]) => ({
+      name: `a granted table through ${name}`,
+      code: code(body),
       filename: ORGANIZATIONS_FILE,
-    },
-    { code: appCode('return db.user.findMany();'), filename: SCHEDULER_FILE },
+    })),
     {
-      code: moduleCode('return db.$queryRaw`SELECT "id" FROM "users"`;'),
-      filename: USERS_FILE,
+      name: 'a granted table in an app',
+      code: code('return db.orm.public.User.all();'),
+      filename: SCHEDULER_FILE,
     },
     {
-      code: moduleCode(
-        "const session = { user: { id: 'u' } }; const req = { user: { id: 'u' } }; const dto = { team: 't' }; return [session.user.id, req.user.id, dto.team];",
+      name: 'an owned table in infra',
+      code: code('return db.orm.public.Account.all();'),
+      filename: INFRA_FILE,
+    },
+    {
+      name: 'a column alias that has the name of a table',
+      code: code(
+        'return db.raw.sql`SELECT id AS "users" FROM feature_flags`.returnsRow({ users: \'pg/uuid@1\' }).build();',
       ),
-      filename: USERS_FILE,
-    },
-    {
-      code: moduleCode('const summary = { memberships: [] }; return summary;'),
-      filename: USERS_FILE,
-    },
-    { code: moduleCode('return db.account.findMany();'), filename: INFRA_FILE },
-    { code: moduleCode("return db.user['findMany']();"), filename: ORGANIZATIONS_FILE },
-    {
-      code: moduleCode('const users = db.user; return users.deleteMany({});'),
-      filename: USERS_FILE,
-    },
-    {
-      code: moduleCode('return db.$queryRaw`SELECT id AS "users" FROM feature_flags`;'),
       filename: FEATURE_FLAGS_FILE,
-    },
-    {
-      code: moduleCode(
-        'return db.$executeRaw`UPDATE organizations o SET name = u.name FROM users u WHERE u.id = o.id`;',
-      ),
-      filename: ORGANIZATIONS_FILE,
     },
   ],
   invalid: [
-    {
-      code: moduleCode('return db.featureFlag.findMany();'),
+    ...FOREIGN_READS.map(([name, body, messageId]) => ({
+      name: `a foreign read through ${name}`,
+      code: code(body),
       filename: USERS_FILE,
-      errors: [{ messageId: 'foreignDelegate' }],
-    },
-    {
-      code: moduleCode('return db.featureFlag.findMany();'),
-      filename: INFRA_FILE,
-      errors: [{ messageId: 'foreignDelegate' }],
-    },
-    {
-      code: moduleCode('return tx.member.findMany();'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignDelegate' }],
-    },
-    {
-      code: appCode('return db.featureFlag.findMany();'),
-      filename: SCHEDULER_FILE,
-      errors: [{ messageId: 'foreignDelegate' }],
-    },
-    {
-      code: moduleCode("return db['featureFlag'].findMany();"),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignDelegate' }],
-    },
-    {
-      code: moduleCode('const { member } = tx; return member.findMany();'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode('return db.member.deleteMany({});'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: appCode('return db.user.deleteMany({});'),
-      filename: SCHEDULER_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode('const { user } = db; return user.findMany();'),
+      errors: [{ messageId }],
+    })),
+    ...FOREIGN_WRITES.map(([name, body]) => ({
+      name: `a write to a granted table through ${name}`,
+      code: code(body),
       filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode("return db.user.create({ data: { email: 'a@b.c' } });"),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode("return db.user['update']({ where: { id: 'u' }, data: { name: 'n' } });"),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode('const users = db.user; return users.deleteMany({});'),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode('const users = db.user; return users.findMany();'),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode("return db.$executeRawUnsafe('TRUNCATE users');"),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode(
-        "return db.$executeRaw`UPDATE users u SET name = o.name FROM organizations o WHERE o.id = 'o'`;",
-      ),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode('return db.$queryRaw`SELECT 1 FROM members m, "feature_flags" f`;'),
+      errors: foreignWrite,
+    })),
+    ...UNREADABLE.map(([name, body]) => ({
+      name,
+      code: code(body),
       filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRawTable' }, { messageId: 'foreignRawTable' }],
-    },
+      errors: [{ messageId: 'unreadableQuery' }],
+    })),
     {
-      code: moduleCode(
-        "const where: UserWhereInput = { memberships: { some: { organizationId: 'o' } } }; return db.user.findMany({ where });",
-      ),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: moduleCode(
-        "return db.user.findMany({ where: { memberships: { some: { organizationId: 'o' } } } });",
-      ),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: moduleCode(
-        'return db.user.findMany({ include: { memberships: { select: { role: true } } } });',
-      ),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: moduleCode('return db.user.findMany({ select: { id: true, memberships: true } });'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: moduleCode(
-        'const include = { memberships: true }; return db.user.findMany({ include });',
-      ),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: moduleCode('return db.organization.findMany({ include: { _count: true } });'),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: moduleCode(
-        'const scoped = Math.random() > 0.5; return db.user.findMany({ where: { ...(scoped ? { memberships: { some: {} } } : {}), OR: [{ memberships: { none: {} } }] } });',
+      name: 'a foreign read through each level of a nested include',
+      code: code(
+        "return db.orm.public.User.include('sessions', (sessions) => sessions.include('activeTeam')).all();",
       ),
       filename: USERS_FILE,
       errors: [{ messageId: 'foreignRelation' }, { messageId: 'foreignRelation' }],
     },
     {
-      code: moduleCode('return db.$queryRaw`SELECT "key" FROM "feature_flags"`;'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRawTable' }],
+      name: 'a foreign table in infra',
+      code: code('return db.orm.public.FeatureFlag.all();'),
+      filename: INFRA_FILE,
+      errors: [{ messageId: 'foreignModel' }],
     },
     {
-      code: appCode(
-        'return db.$executeRawUnsafe(\'DELETE FROM "members" WHERE "role" = $1\', \'x\');',
+      name: 'a foreign table in an app',
+      code: code(
+        "return db.raw.sql`SELECT sf.id FROM stored_files sf LEFT JOIN organizations o ON o.id = sf.id`.returnsRow({ id: 'pg/uuid@1' }).build();",
       ),
       filename: SCHEDULER_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
+      errors: [{ messageId: 'foreignTable' }, { messageId: 'foreignTable' }],
     },
-    {
-      code: moduleCode('return db.$executeRaw`DELETE FROM "users"`;'),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: moduleCode(
-        "return db.$queryRawUnsafe('DELETE FROM users WHERE id = $1 RETURNING id', 'u');",
-      ),
-      filename: ORGANIZATIONS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    {
-      code: appCode(
-        'return db.$queryRaw`SELECT sf.id FROM stored_files sf LEFT JOIN organizations o ON o.id = sf."organizationId"`;',
-      ),
-      filename: SCHEDULER_FILE,
-      errors: [{ messageId: 'foreignRawTable' }, { messageId: 'foreignRawTable' }],
-    },
-  ],
-});
-
-function queriesCode(names: string, body: string): string {
-  return `import { ${names} } from '../../../../queries';\n${moduleCode(body)}`;
-}
-
-ruleTester.run(
-  'libs-groups/prisma-table-ownership (values kept elsewhere)',
-  ruleWith(BASE_GRANTS),
-  {
-    valid: [
-      {
-        name: 'imported constants and a helper without a relation',
-        code: queriesCode(
-          'SUMMARY, WITHOUT_MEMBERSHIPS, byEmail',
-          "return [db.user.findMany({ select: SUMMARY, where: byEmail('a@b.c') }), db.user.findMany({ include: WITHOUT_MEMBERSHIPS })];",
-        ),
-        filename: USERS_FILE,
-      },
-      {
-        name: 'variables of scalar data',
-        code: moduleCode(
-          "const row: { id: string; email?: string; createdAt: Date } = JSON.parse('{}'); const ids: string[] = []; const { email = 'a@b.c' } = row; return [db.user.findMany({ where: { ...row, email, OR: ids.map((id) => ({ id })) }, take: ids.length }), db.user.create({ data: { email } })];",
-        ),
-        filename: USERS_FILE,
-      },
-    ],
-    invalid: [
-      ...[
-        ['an imported constant', 'WITH_MEMBERSHIPS', '{ include: WITH_MEMBERSHIPS }'],
-        ['an imported constant under a namespace', 'QUERIES', '{ include: QUERIES.include }'],
-        ['an imported constant that is spread', 'QUERIES', '{ ...QUERIES }'],
-        ['an imported function', 'byRole', "{ where: { AND: [byRole('owner')] } }"],
-      ].map(([name, imported, query]) => ({
-        name,
-        code: queriesCode(imported, `return db.user.findMany(${query});`),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'foreignRelation' }],
-      })),
-      {
-        name: 'a function of the same file without a return type',
-        code: moduleCode(
-          'const withMemberships = () => ({ memberships: true }); return db.user.findMany({ include: withMemberships() });',
-        ),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'foreignRelation' }],
-      },
-      {
-        name: 'a list spread into a filter',
-        code: moduleCode(
-          "const filters = [{ memberships: { some: { role: 'owner' } } }]; return db.user.findMany({ where: { AND: [...filters] } });",
-        ),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'foreignRelation' }],
-      },
-      {
-        name: 'a computed relation key',
-        code: moduleCode("return db.user.findMany({ include: { ['memberships']: true } });"),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'foreignRelation' }],
-      },
-      ...[
-        ['a function without a body', 'savedFilter', '{ where: savedFilter() }'],
-        ['an awaited value', 'savedInclude', '{ include: await savedInclude() }'],
-      ].map(([name, imported, query]) => ({
-        name,
-        code: queriesCode(imported, `return db.user.findMany(${query});`),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'unresolvedQuery' }],
-      })),
-      {
-        name: 'a parameter that can hold a relation',
-        code: moduleCode(
-          'const find = (where: UserWhereInput) => db.user.findMany({ where }); return find({});',
-        ),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'unresolvedQuery' }],
-      },
-      {
-        name: 'a mapped list of nested writes',
-        code: moduleCode(
-          "const emails: string[] = []; const [data] = emails.map((email) => ({ email, memberships: { create: [{ organizationId: 'o' }] } })); return db.user.create({ data });",
-        ),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'unresolvedQuery' }],
-      },
-    ],
-  },
-);
-
-ruleTester.run('libs-groups/prisma-table-ownership (raw SQL out of sight)', ruleWith(BASE_GRANTS), {
-  valid: [
-    {
-      name: 'a method that has the name of an SQL fragment',
-      code: moduleCode("const { join } = { join: () => 'x' }; return [join(), ['a'].join('/')];"),
-      filename: USERS_FILE,
-    },
-  ],
-  invalid: [
-    ...[
-      ['destructured', 'const { $queryRaw } = db; return $queryRaw`SELECT 1`;'],
-      ['renamed', 'const { $executeRaw: run } = tx; return run`DELETE FROM members`;'],
-      [
-        'taken in a parameter',
-        'return db.$transaction(async ({ $queryRaw }) => $queryRaw`SELECT 1`);',
-      ],
-      ['kept in a variable', 'const query = db.$queryRaw; return query`SELECT 1`;'],
-      ['bound', 'return db.$queryRaw.bind(db)`SELECT 1`;'],
-    ].map(([name, body]) => ({
-      name: `a raw method ${name}`,
-      code: moduleCode(body),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'detachedRawMethod' }],
-    })),
-    {
-      name: 'a delegate taken in the parameter of a transaction',
-      code: moduleCode('return db.$transaction(async ({ member }) => member.findMany());'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignWrite' }],
-    },
-    ...[
-      ['a renamed import', 'import { Prisma as P2 }', 'P2.sql`SELECT 1`'],
-      ['a variable', 'import { Prisma }', '(() => { const P = Prisma; return P.join([]); })()'],
-      [
-        'destructuring',
-        'import { Prisma }',
-        '(() => { const { sql } = Prisma; return sql`SELECT 1`; })()',
-      ],
-      ['the module namespace', 'import * as db', 'db.Prisma.sql`SELECT 1`'],
-    ].map(([name, imported, expression]) => ({
-      name: `an SQL fragment through ${name}`,
-      code: `${imported} from '${MODULE_CLIENT}';\nexport const fragment = ${expression};\n`,
-      filename: USERS_FILE,
-      errors: [{ messageId: 'sqlFragment' }],
-    })),
   ],
 });
 
@@ -458,7 +301,7 @@ describe('rawSqlTables', () => {
     expect(tables.get('members')).toBe('read');
   });
 
-  it('marks only the written table of an execute method as written', () => {
+  it('marks only the written table of a statement that writes as written', () => {
     const tables = rawSqlTables(
       'UPDATE organizations o SET name = u.name FROM users u WHERE u.id = o.id',
       'write',
@@ -492,37 +335,6 @@ describe('rawSqlTables', () => {
   });
 });
 
-ruleTester.run(
-  'libs-groups/prisma-table-ownership (declared membership grant)',
-  ruleWith([...BASE_GRANTS, MEMBERSHIP_GRANT]),
-  {
-    valid: [
-      {
-        code: moduleCode(
-          "const where: UserWhereInput = { memberships: { some: { organizationId: 'o' } } }; return db.user.findMany({ where, include: { memberships: { select: { role: true } } } });",
-        ),
-        filename: USERS_FILE,
-      },
-    ],
-    invalid: [
-      {
-        code: moduleCode(
-          "return db.user.create({ data: { email: 'a@b.c', memberships: { create: [{ organizationId: 'o' }] } } });",
-        ),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'foreignWrite' }],
-      },
-      {
-        code: moduleCode(
-          "return db.user.update({ where: { id: 'u' }, data: { memberships: { create: [{ organizationId: 'o' }] } } });",
-        ),
-        filename: USERS_FILE,
-        errors: [{ messageId: 'foreignWrite' }],
-      },
-    ],
-  },
-);
-
 describe('prisma-table-ownership with a model that has no owner', () => {
   it('stops lint and names the model', () => {
     const owners = Object.fromEntries(
@@ -541,43 +353,12 @@ describe('prisma-table-ownership without type information', () => {
     const config = {
       files: ['**/*.ts'],
       languageOptions: { parser: tseslint.parser },
-      plugins: { ownership: { rules: { 'prisma-table-ownership': ruleWith(BASE_GRANTS) } } },
+      plugins: { ownership: { rules: { 'prisma-table-ownership': ruleWith(GRANTS) } } },
       rules: { 'ownership/prisma-table-ownership': 'error' as const },
     };
 
     expect(() =>
-      linter.verify(moduleCode('return db.user.findMany();'), config, { filename: USERS_FILE }),
+      linter.verify(code('return db.orm.public.User.all();'), config, { filename: USERS_FILE }),
     ).toThrow(/type information/);
   });
-});
-
-const ACCESS_FILTER = `${'../'.repeat(10)}libs/core/src/lib/authorization/access-filter`;
-const AUTHORIZATION_PORT = `${'../'.repeat(10)}libs/core/src/lib/authorization/authorization.port`;
-
-function filteredCode(base: string, narrowing = 'filter'): string {
-  return `import type { PrismaClient, UserWhereInput } from '${MODULE_CLIENT}';
-import { applyAccessFilter } from '${ACCESS_FILTER}';
-import type { AccessFilter } from '${AUTHORIZATION_PORT}';
-declare const db: PrismaClient;
-export async function run(filter: AccessFilter): Promise<unknown> {
-  const where = applyAccessFilter<UserWhereInput>(${base}, ${narrowing});
-  return where === null ? [] : db.user.findMany({ where });
-}
-`;
-}
-
-ruleTester.run('a query that applyAccessFilter() narrows', ruleWith([]), {
-  valid: [{ code: filteredCode("{ email: 'a@b.example' }"), filename: USERS_FILE }],
-  invalid: [
-    {
-      code: filteredCode('{ memberships: { some: {} } }'),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-    {
-      code: filteredCode('{}', "{ kind: 'predicate', where: { memberships: { some: {} } } }"),
-      filename: USERS_FILE,
-      errors: [{ messageId: 'foreignRelation' }],
-    },
-  ],
 });

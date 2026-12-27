@@ -50,7 +50,7 @@ export class RecordAuditLogHandler implements ICommandHandler<RecordAuditLogComm
   ) {}
 
   async execute(command: RecordAuditLogCommand): Promise<void> {
-    // id derived from eventId so outbox redelivery reproduces the same PK; repo treats P2002 as no-op.
+    // id derived from eventId so outbox redelivery reproduces the same PK; repo treats a duplicate as no-op.
     const entry = AuditLog.create({ id: command.eventId, ...command });
 
     await this.repository.append(entry);

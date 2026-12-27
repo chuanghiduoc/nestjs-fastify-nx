@@ -13,7 +13,10 @@ export class DatabaseHeartbeatService {
     if (this.running) return;
     this.running = true;
     try {
-      await this.prisma.writeTarget().$queryRaw`SELECT 1`;
+      const client = this.prisma.writeTarget();
+      await client.query(
+        client.raw.sql`SELECT 1 AS alive`.returnsRow({ alive: 'pg/int4@1' }).build(),
+      );
       this.logger.debug('DB heartbeat OK');
     } catch (error) {
       this.logger.error({ err: error }, 'DB heartbeat failed');

@@ -83,48 +83,14 @@ const REJECTED: [string, string, string, string][] = [
     'class C { constructor(private readonly h: CreateOrderHandler) {} }',
     SYNTAX,
   ],
-  [
-    'SQL from a string in a repository',
-    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
-    'class R { f(sql: string) { return this.prisma.writeTarget().$queryRawUnsafe(sql); } }',
-    SYNTAX,
-  ],
-  [
-    'SQL from a string in the database folder',
-    'libs/infra/src/database/lib/orders.ts',
-    'class R { f(sql: string) { return this.client.$executeRawUnsafe(sql); } }',
-    SYNTAX,
-  ],
-  [
-    'an SQL fragment from a string',
-    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
-    'const column = Prisma.raw(name);',
-    SYNTAX,
-  ],
-  [
-    'an SQL fragment built outside the statement',
-    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
-    'const filter = Prisma.sql`AND "status" = ${status}`;',
-    SYNTAX,
-  ],
-  [
-    'an SQL fragment built in the database folder',
-    'libs/infra/src/database/lib/orders.ts',
-    'const list = Prisma.join(ids);',
-    SYNTAX,
-  ],
-  [
-    'an SQL object passed to $queryRaw',
-    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
-    'class R { f(statement: Sql) { return this.prisma.writeTarget().$queryRaw(statement); } }',
-    SYNTAX,
-  ],
-  [
-    'an SQL object passed to $executeRaw',
-    `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
-    'class R { f(statement: Sql) { return this.prisma.writeTarget().$executeRaw(statement); } }',
-    SYNTAX,
-  ],
+  ...['orm.public.Order.cursor(after)', 'orm.public.Order.orderBy(newest).cursor(after).all()'].map(
+    (query): [string, string, string, string] => [
+      `a cursor without a bound: ${query}`,
+      `${CTX}/infrastructure/repositories/prisma-order.repository.ts`,
+      `const page = ${query};`,
+      SYNTAX,
+    ],
+  ),
   ...[
     "vi.mock('../infrastructure/prisma-order.repository');",
     "vi.doMock('@nestjs-fastify-nx/infra/database', () => ({}));",

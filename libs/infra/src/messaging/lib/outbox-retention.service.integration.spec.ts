@@ -33,7 +33,7 @@ describe('OutboxRetentionService (integration)', () => {
     process.env['DATABASE_URL'] = database.url;
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    cleaner = new DatabaseCleaner(prisma.db);
+    cleaner = new DatabaseCleaner(database.url);
     retention = new OutboxRetentionService(prisma);
   }, 90_000);
 
@@ -46,21 +46,19 @@ describe('OutboxRetentionService (integration)', () => {
 
   async function seed(aggregateId: string, { ageMs, ...state }: EventState): Promise<string> {
     const id = generateId();
-    await prisma.db.outboxEvent.create({
-      data: {
-        id,
-        aggregateId,
-        eventType: 'users.registered',
-        payload: {},
-        createdAt: new Date(Date.now() - ageMs),
-        ...state,
-      },
+    await prisma.db.orm.public.OutboxEvent.create({
+      id,
+      aggregateId,
+      eventType: 'users.registered',
+      payload: {},
+      createdAt: new Date(Date.now() - ageMs),
+      ...state,
     });
     return id;
   }
 
   async function remaining(): Promise<string[]> {
-    const rows = await prisma.db.outboxEvent.findMany({ select: { aggregateId: true } });
+    const rows = await prisma.db.orm.public.OutboxEvent.select('aggregateId').all();
     return rows.map(({ aggregateId }) => aggregateId).sort();
   }
 

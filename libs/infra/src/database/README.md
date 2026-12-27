@@ -1,7 +1,7 @@
 # database
 
-Prisma 7 integration for the workspace. Owns `PrismaService` (the single
-`PrismaClient` instance, transaction propagation through AsyncLocalStorage) and
+Prisma 8 integration for the workspace. Owns `PrismaService` (the single
+Prisma client, transaction propagation through AsyncLocalStorage) and
 the `DatabaseModule` that wires it globally.
 
 **Tag**: `scope:infra` — consumed by feature modules' repository adapters in
@@ -53,8 +53,7 @@ import {
 the disconnect back to `onModuleDestroy` reintroduces in-flight 500s on every
 rolling deploy.
 
-## Driver adapter
+## Contract
 
-Configured with `@prisma/adapter-pg`. Native PostgreSQL 18 features such as
-`uuidv7()` work without engine workarounds; the Rust query engine binary is not
-shipped. The client is generated into `libs/infra/src/database/generated/prisma`.
+`pnpm db:generate` writes `prisma/contract.prisma` as `contract.json` and `contract.d.ts` into
+`libs/infra/src/database/generated/prisma`. `pnpm install` also does this. Git ignores the folder.

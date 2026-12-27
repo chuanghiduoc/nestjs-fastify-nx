@@ -4,6 +4,7 @@ import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import {
   SYSTEM_ROLE_PERMISSIONS,
   isSystemRole,
+  parseMemberRoles,
   parsePermissionStatements,
   type Permission,
 } from '@nestjs-fastify-nx/shared';
@@ -96,15 +97,14 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
   }
 
   private async membershipRole(principal: UserPrincipal): Promise<string | null> {
-    const membership = await this.prisma.writeTarget().member.findUnique({
-      where: {
-        organizationId_userId: {
-          organizationId: principal.organizationId,
-          userId: principal.userId,
-        },
-      },
-      select: { role: true },
-    });
+    const membership = await this.prisma
+      .writeTarget()
+      .orm.public.Member.whereUnique({
+        organizationId: principal.organizationId,
+        userId: principal.userId,
+      })
+      .select('role')
+      .first();
     return membership?.role ?? null;
   }
 
@@ -112,16 +112,11 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
     organizationId: string,
     rawRole: string,
   ): Promise<readonly Permission[]> {
-    // Better Auth stores a comma-separated list when a member holds several roles.
-    const roles = rawRole
-      .split(',')
-      .map((role) => role.trim())
-      .filter((role) => role.length > 0);
-
     const granted = new Set<Permission>();
     const customRoleNames: string[] = [];
 
-    for (const role of roles) {
+    // Better Auth stores a comma-separated list when a member holds several roles.
+    for (const role of parseMemberRoles(rawRole)) {
       if (isSystemRole(role)) {
         for (const permission of SYSTEM_ROLE_PERMISSIONS[role]) granted.add(permission);
       } else {
@@ -131,10 +126,12 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
 
     if (customRoleNames.length === 0) return [...granted];
 
-    const customRoles = await this.prisma.writeTarget().organizationRole.findMany({
-      where: { organizationId, role: { in: customRoleNames } },
-      select: { role: true, permission: true },
-    });
+    const customRoles = await this.prisma
+      .writeTarget()
+      .orm.public.OrganizationRole.where({ organizationId })
+      .where((customRole) => customRole.role.in(customRoleNames))
+      .select('role', 'permission')
+      .all();
 
     for (const customRole of customRoles) {
       try {

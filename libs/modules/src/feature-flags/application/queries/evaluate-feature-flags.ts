@@ -26,11 +26,8 @@ export class EvaluateFeatureFlagsHandler implements IQueryHandler<
   async execute(query: EvaluateFeatureFlagsQuery): Promise<EvaluatedFlagsDto> {
     const all = await this.flags.findAll(query.organizationId);
 
-    const evaluated: Record<string, boolean> = {};
-    for (const flag of all) {
-      evaluated[flag.key] = flag.isEnabledFor(query.subjectId);
-    }
-
-    return { flags: evaluated };
+    return {
+      flags: Object.fromEntries(all.map((flag) => [flag.key, flag.isEnabledFor(query.subjectId)])),
+    };
   }
 }

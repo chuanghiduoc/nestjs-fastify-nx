@@ -83,7 +83,7 @@ digits, `-` and `_` in them. `gen-env.sh` generates passwords that obey this rul
 | `PGBOUNCER_QUERY_TIMEOUT`   | `30`      | Query limit in seconds. The pooler drops `DATABASE_STATEMENT_TIMEOUT_MS` |
 | `DATABASE_DIRECT_URL`       | _(unset)_ | Direct Postgres URL for Prisma CLI and migrations                        |
 
-Set `DATABASE_DIRECT_URL` in your `.env` when running `prisma migrate dev` locally
+Set `DATABASE_DIRECT_URL` in your `.env` when running `prisma db migrate` locally
 against a stack that is already using this overlay:
 
 ```bash

@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { I18nService } from 'nestjs-i18n';
 import type { Socket } from 'socket.io';
@@ -25,8 +26,9 @@ describe('WebSocket session read (integration)', () => {
   }
 
   async function createOrganization(userId: string): Promise<string> {
-    const { id } = await prisma.db.organization.create({
-      data: { name: 'Personal', slug: `personal-${userId}` },
+    const { id } = await prisma.db.orm.public.Organization.create({
+      name: 'Personal',
+      slug: `personal-${userId}`,
     });
     return id;
   }
@@ -58,7 +60,7 @@ describe('WebSocket session read (integration)', () => {
   }
 
   it('reports a revoked session as a refusal', async () => {
-    await prisma.db.session.deleteMany();
+    await prisma.db.orm.public.Session.where(all()).deleteAndCount();
 
     expect(isSessionRefusal(await readFailure())).toBe(true);
   });

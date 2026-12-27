@@ -20,9 +20,12 @@ export class PrismaHealthIndicator {
 
   async isHealthy(key: string): Promise<HealthIndicatorResult> {
     const indicator = this.healthIndicator.check(key);
+    const client = this.prisma.writeTarget();
     try {
       await withTimeout(
-        this.prisma.writeTarget().$queryRaw`SELECT 1`,
+        client
+          .query(client.raw.sql`SELECT 1 AS alive`.returnsRow({ alive: 'pg/int4@1' }).build())
+          .toArray(),
         PROBE_TIMEOUT_MS,
         'Health probe',
       );

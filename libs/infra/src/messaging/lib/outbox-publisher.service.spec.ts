@@ -3,21 +3,23 @@ import { OutboxPublisher } from './outbox-publisher.service';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
 
-class FakeOutboxEventDelegate {
-  readonly created: Array<Record<string, unknown>> = [];
-  readonly createMany = vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
-    this.created.push(...data);
-    return { count: data.length };
+type OutboxRow = Record<string, unknown>;
+
+class FakeOutbox {
+  readonly created: OutboxRow[] = [];
+  readonly execute = vi.fn((rows: OutboxRow[]) => {
+    this.created.push(...rows);
+    return Promise.resolve({ affectedRows: rows.length });
   });
+  readonly sql = {
+    public: { outbox_events: { insert: (rows: OutboxRow[]) => ({ build: () => rows }) } },
+  };
 }
 
-function buildPrisma(
-  delegate: FakeOutboxEventDelegate,
-  currentTransaction?: object,
-): PrismaService {
+function buildPrisma(outbox: FakeOutbox, currentTransaction?: object): PrismaService {
   return {
     currentTransaction,
-    writeTarget: () => ({ outboxEvent: delegate }),
+    writeTarget: () => outbox,
   } as unknown as PrismaService;
 }
 
@@ -33,18 +35,18 @@ function buildEvent(overrides: Partial<DomainEvent> = {}): DomainEvent {
 }
 
 describe('OutboxPublisher', () => {
-  let outbox: FakeOutboxEventDelegate;
+  let outbox: FakeOutbox;
   let publisher: OutboxPublisher;
 
   beforeEach(() => {
-    outbox = new FakeOutboxEventDelegate();
+    outbox = new FakeOutbox();
     publisher = new OutboxPublisher(buildPrisma(outbox, {}));
   });
 
   it('persists a single event with type, aggregate id and serialized payload', async () => {
     await publisher.publish(buildEvent());
 
-    expect(outbox.createMany).toHaveBeenCalledOnce();
+    expect(outbox.execute).toHaveBeenCalledOnce();
     expect(outbox.created).toHaveLength(1);
     const [row] = outbox.created;
     expect(row['id']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -60,7 +62,7 @@ describe('OutboxPublisher', () => {
     });
   });
 
-  it('persists multiple events in a single createMany call', async () => {
+  it('persists multiple events in a single statement', async () => {
     await publisher.publishAll([
       buildEvent({ eventId: 'evt-1', aggregateId: 'user-1' }),
       buildEvent({
@@ -71,7 +73,7 @@ describe('OutboxPublisher', () => {
       }),
     ]);
 
-    expect(outbox.createMany).toHaveBeenCalledOnce();
+    expect(outbox.execute).toHaveBeenCalledOnce();
     expect(outbox.created).toHaveLength(2);
     expect(outbox.created[1]).toMatchObject({
       eventType: 'users.logged_in',
@@ -84,16 +86,16 @@ describe('OutboxPublisher', () => {
     const outsideTransaction = new OutboxPublisher(buildPrisma(outbox));
 
     await expect(outsideTransaction.publish(buildEvent())).rejects.toThrow(/add a job to a queue/);
-    expect(outbox.createMany).not.toHaveBeenCalled();
+    expect(outbox.execute).not.toHaveBeenCalled();
   });
 
   it('is a no-op when called with an empty event array', async () => {
     await publisher.publishAll([]);
-    expect(outbox.createMany).not.toHaveBeenCalled();
+    expect(outbox.execute).not.toHaveBeenCalled();
   });
 
   it('propagates persistence failures so the surrounding transaction can roll back', async () => {
-    outbox.createMany.mockRejectedValueOnce(new Error('unique violation'));
+    outbox.execute.mockRejectedValueOnce(new Error('unique violation'));
     await expect(publisher.publish(buildEvent())).rejects.toThrow('unique violation');
   });
 });

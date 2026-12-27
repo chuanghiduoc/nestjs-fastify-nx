@@ -99,8 +99,12 @@ describe('startAuthTestDatabase with a migrated database', () => {
       DATABASE_POOL_MAX: '2',
       BETTER_AUTH_URL: AUTH_TEST_ORIGIN,
     });
-    const rows = await started.prisma.db.$queryRaw<{ name: string }[]>`
-      SELECT current_database() AS name`;
+    const rows = await started.prisma.db.query(
+      started.prisma.db.raw.sql`
+      SELECT current_database() AS name`
+        .returnsRow({ name: 'pg/text@1' })
+        .build(),
+    );
     expect(rows[0]?.name).toBe(databaseName(real.url));
     await started.close();
 

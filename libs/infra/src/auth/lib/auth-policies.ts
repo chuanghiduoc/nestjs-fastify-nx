@@ -1,5 +1,5 @@
 import type { DomainException } from '@nestjs-fastify-nx/core';
-import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import type { DatabaseQueries } from '@nestjs-fastify-nx/infra/database';
 import type { Permission } from '@nestjs-fastify-nx/shared';
 import type { AuthenticatedApiKey } from './api-key.types';
 
@@ -44,7 +44,7 @@ export interface OrganizationPolicy {
   refusalOf(error: unknown): DomainException | undefined;
 }
 
-export type OrganizationPolicyFactory = (client: PrismaClient) => OrganizationPolicy;
+export type OrganizationPolicyFactory = (client: DatabaseQueries) => OrganizationPolicy;
 
 export interface ApiKeyAuthenticator {
   recognizes(candidate: string): boolean;

@@ -1,22 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isCompilableTrustedProxyList,
-  parseTrustedProxies,
-  resolveTrustedProxies,
-} from './trusted-proxies';
+import { parseCommaSeparatedList } from './comma-separated-list';
+import { isCompilableTrustedProxyList, resolveTrustedProxies } from './trusted-proxies';
 
-describe('parseTrustedProxies', () => {
+describe('parseCommaSeparatedList', () => {
   it('returns an empty list when the variable is unset', () => {
-    expect(parseTrustedProxies(undefined)).toEqual([]);
+    expect(parseCommaSeparatedList(undefined)).toEqual([]);
   });
 
   // `TRUST_PROXY_CIDRS=` in a .env file arrives as "", not undefined.
   it('returns an empty list for a set-but-empty value', () => {
-    expect(parseTrustedProxies('')).toEqual([]);
+    expect(parseCommaSeparatedList('')).toEqual([]);
   });
 
   it('trims entries and drops empty ones', () => {
-    expect(parseTrustedProxies(' 10.0.0.0/8 , ,172.16.0.0/12,')).toEqual([
+    expect(parseCommaSeparatedList(' 10.0.0.0/8 , ,172.16.0.0/12,')).toEqual([
       '10.0.0.0/8',
       '172.16.0.0/12',
     ]);

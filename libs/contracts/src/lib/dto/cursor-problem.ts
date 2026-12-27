@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '../errors/error-codes';
+import { fieldProblem } from '../errors/field-problem';
 import { I18N_KEYS } from '../i18n-keys';
 
 /**
@@ -8,18 +9,11 @@ import { I18N_KEYS } from '../i18n-keys';
  * `decodeStartingAfter(startingAfter, invalidCursorProblem())`.
  */
 export function invalidCursorProblem(path = 'startingAfter') {
-  return {
-    kind: 'malformed' as const,
-    title: I18N_KEYS.common.bad_request,
+  return fieldProblem({
+    kind: 'malformed',
     code: ERROR_CODES.INVALID_CURSOR,
     messageKey: I18N_KEYS.errors.pagination.invalid_cursor,
-    violations: [
-      {
-        path,
-        code: ERROR_CODES.INVALID_CURSOR,
-        message: `${path} is not a valid cursor`,
-        messageKey: I18N_KEYS.errors.pagination.invalid_cursor,
-      },
-    ],
-  };
+    path,
+    message: `${path} is not a valid cursor`,
+  });
 }

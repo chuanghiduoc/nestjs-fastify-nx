@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { keysetAfter, takePage } from '@nestjs-fastify-nx/shared';
+import { takePage } from '@nestjs-fastify-nx/shared';
 import type {
   Find<%= className %>CursorOptions,
   Find<%= className %>CursorResult,
@@ -14,14 +14,14 @@ export class Prisma<%= className %>Repository implements <%= className %>Reposit
 
   async create(record: <%= className %>Record): Promise<void> {
     await this.prisma.runTenantScoped(
-      (client) => client.<%= propertyName %>.create({ data: { ...record } }),
+      ({ orm }) => orm.public.<%= className %>.create({ ...record }),
       { readOnly: false },
     );
   }
 
   async findById(organizationId: string, id: string): Promise<<%= className %>Record | null> {
     return this.prisma.runTenantScoped(
-      (client) => client.<%= propertyName %>.findFirst({ where: { organizationId, id } }),
+      ({ orm }) => orm.public.<%= className %>.where({ organizationId, id }).first(),
       { readOnly: false },
     );
   }
@@ -29,23 +29,23 @@ export class Prisma<%= className %>Repository implements <%= className %>Reposit
   async findAllCursor(
     options: Find<%= className %>CursorOptions,
   ): Promise<Find<%= className %>CursorResult> {
-    const where = options.startingAfter
-      ? {
-          organizationId: options.organizationId,
-          AND: [keysetAfter(options.startingAfter)],
-        }
-      : { organizationId: options.organizationId };
-
+    const { organizationId, startingAfter, limit } = options;
     const rows = await this.prisma.runTenantScoped(
-      (client) =>
-        client.<%= propertyName %>.findMany({
-          where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: options.limit + 1,
-        }),
+      ({ orm }) =>
+        orm.public.<%= className %>.where({ organizationId })
+          .orderBy([(row) => row.createdAt.desc(), (row) => row.id.desc()])
+          .with(
+            (query) =>
+              startingAfter &&
+              query
+                .where((row) => row.createdAt.lte(startingAfter.createdAt))
+                .cursor(startingAfter),
+          )
+          .limit(limit + 1)
+          .all(),
       { readOnly: true },
     );
 
-    return takePage(rows, options.limit);
+    return takePage(rows, limit);
   }
 }

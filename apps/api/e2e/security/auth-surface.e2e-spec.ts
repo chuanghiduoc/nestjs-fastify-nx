@@ -27,7 +27,9 @@ describe('Auth surface hardening', () => {
 
   async function banned(prefix: string) {
     const user = await signUp(ctx, prefix);
-    await ctx.prisma.db.user.update({ where: { id: user.userId }, data: { status: 'BANNED' } });
+    await ctx.prisma.db.orm.public.User.where({ id: user.userId }).updateFirst({
+      status: 'BANNED',
+    });
     return user;
   }
 
@@ -116,7 +118,7 @@ describe('Auth surface hardening', () => {
       .expect(200);
     const token = await mailedToken(ctx, user.email, EMAIL_TEMPLATES.ACCOUNT_DELETION);
 
-    const stored = await ctx.prisma.db.verification.findMany({ select: { identifier: true } });
+    const stored = await ctx.prisma.db.orm.public.Verification.select('identifier').all();
 
     expect(stored).toHaveLength(1);
     expect(stored[0]?.identifier).not.toContain(token);
@@ -153,7 +155,9 @@ describe('Auth surface hardening', () => {
       .set('Cookie', cookieHeaderFromSetCookies(start.headers['set-cookie']))
       .expect(302);
 
-    const account = await ctx.prisma.db.account.findFirstOrThrow({ where: { user: { email } } });
+    const account = await ctx.prisma.db.orm.public.Account.where((row) =>
+      row.user.some({ email }),
+    ).firstOrThrow();
     expect(account.idToken).toBeNull();
   });
 });

@@ -7,14 +7,23 @@ export class PrismaAuditLogPartitionRepository implements AuditLogPartitionRepos
   constructor(private readonly prisma: PrismaService) {}
 
   async ensureMonth(monthsAhead: number): Promise<void> {
-    await this.prisma.writeTarget()
-      .$executeRaw`SELECT ensure_audit_log_partition(NOW() + (${monthsAhead} || ' months')::interval)`;
+    const client = this.prisma.writeTarget();
+    await client.execute(
+      client.raw
+        .sql`SELECT ensure_audit_log_partition(NOW() + make_interval(months => ${monthsAhead}))`
+        .affectedCount()
+        .build(),
+    );
   }
 
   async dropBefore(firstKeptMonth: Date): Promise<number> {
     const month = firstKeptMonth.toISOString().slice(0, 10);
-    const [result] = await this.prisma.writeTarget().$queryRaw<{ dropped: number }[]>`
-      SELECT drop_expired_audit_log_partitions(${month}::date) AS dropped`;
-    return Number(result.dropped);
+    const client = this.prisma.writeTarget();
+    const [result] = await client.query(
+      client.raw.sql`SELECT drop_expired_audit_log_partitions(${month}::date) AS dropped`
+        .returnsRow({ dropped: 'pg/int4@1' })
+        .build(),
+    );
+    return result.dropped;
   }
 }

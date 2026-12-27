@@ -1,27 +1,23 @@
 # syntax=docker/dockerfile:1
 
-ARG NODE_VERSION=24.18.0-alpine3.24
-ARG NODE_DIGEST=sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
-ARG PNPM_VERSION=11.14.0
+ARG NODE_VERSION=26.15.1-alpine3.25
+ARG NODE_DIGEST=sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+ARG PNPM_VERSION=12.31.0
 
 FROM node:${NODE_VERSION}@${NODE_DIGEST} AS base
 ARG PNPM_VERSION
 RUN apk add --no-cache tzdata gcompat \
-    && corepack enable \
-    && corepack prepare pnpm@${PNPM_VERSION} --activate
+    && npm install --global pnpm@${PNPM_VERSION}
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
+    PRISMA_DISABLE_TELEMETRY=1 \
     CI=1
 WORKDIR /app
 
 FROM node:${NODE_VERSION}@${NODE_DIGEST} AS runtime
 RUN apk upgrade --no-cache \
     && apk add --no-cache tini tzdata gcompat \
-    && rm -rf /usr/local/lib/node_modules/npm \
-              /usr/local/lib/node_modules/corepack \
-              /usr/local/bin/npm /usr/local/bin/npx \
-              /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
-              /opt/yarn-* \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
     && addgroup --system --gid 1001 appgroup \
     && adduser --system --uid 1001 --ingroup appgroup appuser \
     && install -d -o appuser -g appgroup -m 0750 /var/lib/app/storage /var/lib/app/upload-spool
@@ -43,26 +39,26 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm config set store-dir /pnpm/store \
-    && pnpm install --offline --frozen-lockfile
-RUN pnpm prisma generate
+    && pnpm install --offline --frozen-lockfile --trust-lockfile
+RUN pnpm prisma contract emit
 
 FROM workspace AS build-prod
 ENV NODE_ENV=production
-RUN --mount=type=cache,id=nx-v24-linux,target=/nx,sharing=locked \
+RUN --mount=type=cache,id=nx-v26-linux,target=/nx,sharing=locked \
     --mount=type=cache,id=webpack-cache-linux-v2,target=/app/.cache/webpack,sharing=locked \
     pnpm nx run-many --target=build --projects=api,worker,scheduler,migration \
       --configuration=production --output-style=static
 
 FROM workspace AS build-dev
 ENV NODE_ENV=development
-RUN --mount=type=cache,id=nx-v24-linux,target=/nx,sharing=locked \
+RUN --mount=type=cache,id=nx-v26-linux,target=/nx,sharing=locked \
     --mount=type=cache,id=webpack-cache-linux-v2,target=/app/.cache/webpack,sharing=locked \
     pnpm nx run-many --target=build --projects=api,worker,scheduler \
       --configuration=development --output-style=static
 
 FROM workspace AS build-migration-dev
 ENV NODE_ENV=production
-RUN --mount=type=cache,id=nx-v24-linux,target=/nx,sharing=locked \
+RUN --mount=type=cache,id=nx-v26-linux,target=/nx,sharing=locked \
     --mount=type=cache,id=webpack-cache-linux-v2,target=/app/.cache/webpack,sharing=locked \
     pnpm nx build migration --configuration=production --output-style=static
 
@@ -76,9 +72,8 @@ COPY docker/merge-service-manifests.mjs ./merge-service-manifests.mjs
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     node merge-service-manifests.mjs api.json worker.json scheduler.json \
     && pnpm config set store-dir /pnpm/store \
-    && pnpm install --prod --ignore-scripts --no-frozen-lockfile --config.auto-install-peers=false \
-    && find node_modules/.pnpm -path '*/@prisma/client/runtime/*' \
-         \( -name '*sqlserver*' -o -name '*sqlite*' -o -name '*mysql*' -o -name '*cockroachdb*' \) -delete
+    && pnpm install --prod --ignore-scripts --no-frozen-lockfile \
+         --config.auto-install-peers=false --config.strict-peer-dependencies=false
 
 FROM base AS runtime-dev-deps
 ENV NODE_ENV=production
@@ -90,37 +85,26 @@ COPY docker/merge-service-manifests.mjs ./merge-service-manifests.mjs
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     node merge-service-manifests.mjs api.json worker.json scheduler.json \
     && pnpm config set store-dir /pnpm/store \
-    && pnpm install --prod --ignore-scripts --no-frozen-lockfile --config.auto-install-peers=false \
-    && find node_modules/.pnpm -path '*/@prisma/client/runtime/*' \
-         \( -name '*sqlserver*' -o -name '*sqlite*' -o -name '*mysql*' -o -name '*cockroachdb*' \) -delete
+    && pnpm install --prod --ignore-scripts --no-frozen-lockfile \
+         --config.auto-install-peers=false --config.strict-peer-dependencies=false
 
 FROM base AS migration-deps
 ENV NODE_ENV=production
 COPY --from=build-prod /app/dist/apps/migration/package.json ./
 COPY pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY prisma ./prisma
-COPY prisma.config.ts ./prisma.config.ts
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm config set store-dir /pnpm/store \
     && pnpm install --prod --ignore-scripts --no-frozen-lockfile \
-         --config.auto-install-peers=false --config.strict-peer-dependencies=false \
-    && pnpm prisma generate \
-    && find node_modules/.pnpm -path '*/@prisma/client/runtime/*' \
-         \( -name '*sqlserver*' -o -name '*sqlite*' -o -name '*mysql*' -o -name '*cockroachdb*' \) -delete
+         --config.auto-install-peers=false --config.strict-peer-dependencies=false
 
 FROM base AS migration-dev-deps
 ENV NODE_ENV=production
 COPY --from=build-migration-dev /app/dist/apps/migration/package.json ./
 COPY pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY prisma ./prisma
-COPY prisma.config.ts ./prisma.config.ts
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm config set store-dir /pnpm/store \
     && pnpm install --prod --ignore-scripts --no-frozen-lockfile \
-         --config.auto-install-peers=false --config.strict-peer-dependencies=false \
-    && pnpm prisma generate \
-    && find node_modules/.pnpm -path '*/@prisma/client/runtime/*' \
-         \( -name '*sqlserver*' -o -name '*sqlite*' -o -name '*mysql*' -o -name '*cockroachdb*' \) -delete
+         --config.auto-install-peers=false --config.strict-peer-dependencies=false
 
 FROM runtime AS app
 ENV NODE_ENV=production \
@@ -147,23 +131,27 @@ EXPOSE 3000 9229
 CMD ["node", "dist/apps/api/main.js"]
 
 FROM runtime AS migration
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    PRISMA_DISABLE_TELEMETRY=1
 COPY --from=migration-deps --chown=appuser:appgroup /app/node_modules ./node_modules
 COPY --from=build-prod --chown=appuser:appgroup /app/dist/apps/migration ./dist
 COPY --from=build-prod --chown=appuser:appgroup /app/prisma ./prisma
 COPY --from=build-prod --chown=appuser:appgroup /app/prisma.config.ts ./prisma.config.ts
+COPY --from=build-prod --chown=appuser:appgroup /app/libs/infra/src/database/generated/prisma/contract.json ./libs/infra/src/database/generated/prisma/contract.json
 COPY --chown=appuser:appgroup package.json ./package.json
 LABEL org.opencontainers.image.title="nestjs-fastify-nx-migration" \
-      org.opencontainers.image.description="One-shot Prisma migrate + optional admin seed." \
+      org.opencontainers.image.description="One-shot Prisma migration + optional admin seed." \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="nestjs-fastify-nx"
 CMD ["sh", "-c", "DATABASE_URL=\"${DATABASE_DIRECT_URL:-$DATABASE_URL}\" node dist/main.js"]
 
 FROM runtime AS migration-dev
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    PRISMA_DISABLE_TELEMETRY=1
 COPY --from=migration-dev-deps --chown=appuser:appgroup /app/node_modules ./node_modules
 COPY --from=build-migration-dev --chown=appuser:appgroup /app/dist/apps/migration ./dist
 COPY --from=build-migration-dev --chown=appuser:appgroup /app/prisma ./prisma
 COPY --from=build-migration-dev --chown=appuser:appgroup /app/prisma.config.ts ./prisma.config.ts
+COPY --from=build-migration-dev --chown=appuser:appgroup /app/libs/infra/src/database/generated/prisma/contract.json ./libs/infra/src/database/generated/prisma/contract.json
 COPY --chown=appuser:appgroup package.json ./package.json
 CMD ["sh", "-c", "DATABASE_URL=\"${DATABASE_DIRECT_URL:-$DATABASE_URL}\" node dist/main.js"]

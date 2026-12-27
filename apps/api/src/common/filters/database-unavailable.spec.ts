@@ -11,7 +11,7 @@ async function statusOfAQuery(port: number): Promise<number> {
   vi.stubEnv('DATABASE_CONNECTION_TIMEOUT_MS', '200');
   const prisma = new PrismaService();
   try {
-    const failure = await prisma.db.$queryRaw`SELECT 1`.catch((error: unknown) => error);
+    const failure = await prisma.db.orm.public.User.first().catch((error: unknown) => error);
     return normalizeException(failure).status;
   } finally {
     await prisma.onApplicationShutdown();

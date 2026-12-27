@@ -57,7 +57,10 @@ describe('Organization invariants', () => {
 
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'organization_owner_required' });
-    expect(await ctx.prisma.db.verification.count()).toBe(0);
+    expect(
+      (await ctx.prisma.db.orm.public.Verification.aggregate((rows) => ({ total: rows.count() })))
+        .total,
+    ).toBe(0);
     expect(await ownerCount(ctx, owner.organizationId)).toBe(1);
   });
 
@@ -79,7 +82,13 @@ describe('Organization invariants', () => {
 
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'organization_owner_required' });
-    expect(await ctx.prisma.db.user.count({ where: { id: owner.userId } })).toBe(1);
+    expect(
+      (
+        await ctx.prisma.db.orm.public.User.where({ id: owner.userId }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(1);
     expect(await ownerCount(ctx, owner.organizationId)).toBe(1);
   });
 
@@ -94,9 +103,9 @@ describe('Organization invariants', () => {
       .send({ organizationId: owner.organizationId })
       .expect(200);
 
-    const organization = await ctx.prisma.db.organization.findUnique({
-      where: { id: owner.organizationId },
-    });
+    const organization = await ctx.prisma.db.orm.public.Organization.where({
+      id: owner.organizationId,
+    }).first();
     expect(organization).toBeNull();
   });
 
@@ -125,9 +134,10 @@ describe('Organization invariants', () => {
     const second = await signUp(ctx, 'owner-b');
     const organizationId = first.organizationId;
     const secondMemberId = await join(ctx, first, second, SYSTEM_ROLES.OWNER);
-    const firstMember = await ctx.prisma.db.member.findFirstOrThrow({
-      where: { organizationId, userId: first.userId },
-    });
+    const firstMember = await ctx.prisma.db.orm.public.Member.where({
+      organizationId,
+      userId: first.userId,
+    }).firstOrThrow();
 
     const stepDown = (cookie: string, memberId: string) =>
       request(ctx.app.getHttpServer())
@@ -148,9 +158,10 @@ describe('Organization invariants', () => {
     const { organizationId } = first;
     const secondId = await join(ctx, first, second, SYSTEM_ROLES.OWNER);
     await join(ctx, first, await signUp(ctx, 'third'), SYSTEM_ROLES.MEMBER);
-    const { id: firstId } = await ctx.prisma.db.member.findFirstOrThrow({
-      where: { organizationId, userId: first.userId },
-    });
+    const { id: firstId } = await ctx.prisma.db.orm.public.Member.where({
+      organizationId,
+      userId: first.userId,
+    }).firstOrThrow();
     const demote = (actor: Actor, memberId: string) =>
       request(ctx.app.getHttpServer())
         .post('/api/auth/organization/update-member-role')

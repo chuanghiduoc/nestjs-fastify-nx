@@ -75,13 +75,13 @@ describe('injectDatabasePassword', () => {
 
 describe('isRetryableDeployError', () => {
   it('retries connection-class failures only', () => {
-    expect(isRetryableDeployError(new Error('P1001: cannot reach database server'))).toBe(true);
+    expect(isRetryableDeployError(new Error('connect ECONNREFUSED 127.0.0.1:5432'))).toBe(true);
     expect(isRetryableDeployError(new Error('ECONNREFUSED 127.0.0.1:5432'))).toBe(true);
     expect(isRetryableDeployError(new Error('migration failed: syntax error'))).toBe(false);
   });
 
   it('reads the failure that a child process prints on stderr', () => {
-    const script = "console.error('P1001: cannot reach database server');process.exit(1)";
+    const script = "console.error('connect ECONNREFUSED 127.0.0.1:5432');process.exit(1)";
     const deploy = () =>
       execFileSync(process.execPath, ['-e', script], { stdio: ['inherit', 'pipe', 'pipe'] });
 
@@ -93,7 +93,7 @@ describe('runWithRetry', () => {
   it('retries a transient failure and then succeeds', async () => {
     const run = vi.fn();
     run.mockImplementationOnce(() => {
-      throw new Error('P1001: cannot reach database server');
+      throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
     });
     const log = vi.fn();
 

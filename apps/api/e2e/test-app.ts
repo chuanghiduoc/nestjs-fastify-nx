@@ -170,7 +170,7 @@ async function bootstrapTestApp(): Promise<TestAppContext> {
   await app.init();
   await fastify.ready();
 
-  const cleaner = new DatabaseCleaner(prisma.db);
+  const cleaner = new DatabaseCleaner(adminDbUrl ?? dbUrl);
   return { app, cleaner, prisma };
 }
 

@@ -4,7 +4,12 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
 import Redis from 'ioredis';
 import { closeQuietly } from './close-quietly';
-import { QUEUE_COMMAND_OPTIONS, queueRedisBackend } from './queue-connection';
+import {
+  QUEUE_COMMAND_OPTIONS,
+  queueEndpoint,
+  queueRedisBackend,
+  type RedisQueueEnv,
+} from './queue-connection';
 
 /**
  * DI token for the shared ioredis client connected to the BullMQ Redis
@@ -15,13 +20,6 @@ import { QUEUE_COMMAND_OPTIONS, queueRedisBackend } from './queue-connection';
  * detail; the token still resolves to the underlying ioredis instance.
  */
 export const REDIS_QUEUE_CLIENT = 'REDIS_QUEUE_CLIENT';
-
-interface RedisQueueEnv {
-  REDIS_QUEUE_HOST: string;
-  REDIS_QUEUE_PORT: number;
-  REDIS_QUEUE_PREFIX: string;
-  REDIS_QUEUE_PASSWORD?: string;
-}
 
 /**
  * Wraps the ioredis client used by processors for idempotency guards.
@@ -35,12 +33,7 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
   readonly client: Redis;
 
   constructor(config: ConfigService<RedisQueueEnv, true>) {
-    this.client = new Redis({
-      host: config.get('REDIS_QUEUE_HOST', { infer: true }),
-      port: config.get('REDIS_QUEUE_PORT', { infer: true }),
-      password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
-      ...QUEUE_COMMAND_OPTIONS,
-    });
+    this.client = new Redis({ ...queueEndpoint(config), ...QUEUE_COMMAND_OPTIONS });
     this.client.on('error', () => undefined);
   }
 
@@ -54,32 +47,23 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
     BullModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService<RedisQueueEnv, true>) => {
-        const host: string = config.get('REDIS_QUEUE_HOST', { infer: true });
-        const port: number = config.get('REDIS_QUEUE_PORT', { infer: true });
-        const prefix: string = config.get('REDIS_QUEUE_PREFIX', { infer: true });
-        const password = config.get('REDIS_QUEUE_PASSWORD', { infer: true });
-
-        return {
-          connection: {
-            host,
-            port,
-            password,
-            maxRetriesPerRequest: null,
-            retryStrategy: redisReconnectStrategy,
-          },
-          backendFactory: queueRedisBackend,
-          prefix,
-          defaultJobOptions: {
-            attempts: 3,
-            backoff: { type: 'exponential', delay: 1000 },
-            // Keep the 100 most-recent successes and 500 most-recent failures
-            // for post-mortem; age cap prevents unbounded growth.
-            removeOnComplete: { count: 100, age: 24 * 3600 },
-            removeOnFail: { count: 500, age: 7 * 24 * 3600 },
-          },
-        };
-      },
+      useFactory: (config: ConfigService<RedisQueueEnv, true>) => ({
+        connection: {
+          ...queueEndpoint(config),
+          maxRetriesPerRequest: null,
+          retryStrategy: redisReconnectStrategy,
+        },
+        backendFactory: queueRedisBackend,
+        prefix: config.get('REDIS_QUEUE_PREFIX', { infer: true }),
+        defaultJobOptions: {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 1000 },
+          // Keep the 100 most-recent successes and 500 most-recent failures
+          // for post-mortem; age cap prevents unbounded growth.
+          removeOnComplete: { count: 100, age: 24 * 3600 },
+          removeOnFail: { count: 500, age: 7 * 24 * 3600 },
+        },
+      }),
     }),
   ],
   exports: [BullModule],

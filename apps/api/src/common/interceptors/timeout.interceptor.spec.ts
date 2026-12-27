@@ -3,9 +3,8 @@ import { HttpException, type CallHandler, type ExecutionContext } from '@nestjs/
 import { HEADERS_METADATA } from '@nestjs/common/constants';
 import type { ConfigService } from '@nestjs/config';
 import type { Reflector } from '@nestjs/core';
-import { firstValueFrom, of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { delay } from 'rxjs/operators';
-import { Subscriber } from 'rxjs';
 import type { EnvConfig } from '../../config/env.validation';
 import { TimeoutInterceptor, subscribeWithLateCapture } from './timeout.interceptor';
 
@@ -218,10 +217,12 @@ describe('TimeoutInterceptor', () => {
           harness.completed = true;
         },
       };
-      subscribeWithLateCapture(source, new Subscriber(harness), timeoutMs, {
-        timeoutError: () => 'TIMEOUT',
-        onLateValue: (value) => harness.received.push(`late:${String(value)}`),
-      });
+      new Observable((subscriber) =>
+        subscribeWithLateCapture(source, subscriber, timeoutMs, {
+          timeoutError: () => 'TIMEOUT',
+          onLateValue: (value) => harness.received.push(`late:${String(value)}`),
+        }),
+      ).subscribe(harness);
       return Object.assign(harness, { source });
     }
 

@@ -12,12 +12,9 @@ import { RedisThrottlerStorage } from './redis-throttler.storage';
 export class ThrottlerRedisStorage implements OnModuleDestroy {
   private readonly logger = new Logger('ThrottlerRedis');
   private readonly redis: Redis;
-  private readonly inner: ThrottlerStorage;
-  private readonly failOpen: boolean;
   readonly storage: ThrottlerStorage;
 
   constructor(config: ConfigService<EnvConfig, true>) {
-    this.failOpen = config.get('THROTTLER_FAIL_OPEN', { infer: true });
     this.redis = createApiRedis(
       {
         host: config.get('REDIS_CACHE_HOST', { infer: true }),
@@ -29,24 +26,23 @@ export class ThrottlerRedisStorage implements OnModuleDestroy {
     this.redis.on('error', (err: Error) => {
       this.logger.error({ err }, 'ioredis error');
     });
-    this.inner = new RedisThrottlerStorage(this.redis);
+    const storage = new RedisThrottlerStorage(this.redis);
+    const failOpen = config.get('THROTTLER_FAIL_OPEN', { infer: true });
+    this.storage = failOpen ? this.wrapFailOpen(storage) : storage;
 
-    this.storage = this.failOpen ? this.wrapFailOpen(this.inner) : this.inner;
-
-    if (this.failOpen) {
+    if (failOpen) {
       this.logger.log('Throttler storage fail-open enabled');
     }
   }
 
   private wrapFailOpen(inner: ThrottlerStorage): ThrottlerStorage {
-    const logger = this.logger;
     return {
       increment: async (...args) => {
         const [key, ttl] = args;
         try {
           return await inner.increment(...args);
         } catch (err) {
-          logger.warn({ err, key }, 'Throttler storage increment failed; failing open');
+          this.logger.warn({ err, key }, 'Throttler storage increment failed; failing open');
           return {
             totalHits: 0,
             timeToExpire: Math.ceil(ttl / 1000),

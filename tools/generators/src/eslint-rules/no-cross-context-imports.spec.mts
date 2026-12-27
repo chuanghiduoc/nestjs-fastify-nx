@@ -346,7 +346,7 @@ typeScriptRuleTester.run('libs-groups/no-cross-context-imports (TypeScript synta
     ...[
       `export { UsersModule } from './users';`,
       `import { PrismaService } from '${INFRA}/database';`,
-      'export const purge = (client: PrismaClient) => client.member.deleteMany({});',
+      'export const purge = (client: PrismaClient) => client.orm.public.Member.deleteAll();',
     ].map((code) => ({
       name: `a group-root file: ${code}`,
       code,

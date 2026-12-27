@@ -52,7 +52,7 @@ describe('audit log records', () => {
   });
   const deliver = (delivered: DomainEvent) =>
     harness.module.get(EventBusService, { strict: false }).publish(delivered);
-  const records = () => harness.owner.db.auditLog.findMany();
+  const records = () => harness.owner.db.orm.public.AuditLog.all();
 
   it('keep the origin of an event of a user that has no organization', async () => {
     const registered = event({
@@ -196,19 +196,17 @@ describe('audit log list', () => {
 
   async function seedRecord(createdAt: Date, values: StoredRecord = {}): Promise<string> {
     const id = generateId();
-    await harness.owner.db.auditLog.create({
-      data: {
-        id,
-        organizationId: ORG,
-        userId: ACTOR,
-        action: 'users.registered',
-        resource: 'user',
-        metadata: { source: 'seed' },
-        ipAddress: '203.0.113.5',
-        userAgent: 'curl/8',
-        createdAt,
-        ...values,
-      },
+    await harness.owner.db.orm.public.AuditLog.create({
+      id,
+      organizationId: ORG,
+      userId: ACTOR,
+      action: 'users.registered',
+      resource: 'user',
+      metadata: { source: 'seed' },
+      ipAddress: '203.0.113.5',
+      userAgent: 'curl/8',
+      createdAt,
+      ...values,
     });
     return id;
   }
@@ -311,20 +309,20 @@ describe('audit log partitions', () => {
   };
   const createPartition = (monthsAhead: number) => {
     const month = new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth() + monthsAhead, 1));
-    return harness.owner.db.$executeRaw`SELECT ensure_audit_log_partition(${month})`;
+    return harness.sql('SELECT ensure_audit_log_partition($1)', [month]);
   };
   const partitions = async () => {
-    const rows = await harness.owner.db.$queryRaw<{ name: string }[]>`
+    const rows = await harness.sql<{ name: string }>(`
       SELECT child.relname::text AS name
         FROM pg_inherits
         JOIN pg_class child ON child.oid = pg_inherits.inhrelid
-       WHERE pg_inherits.inhparent = 'public.audit_logs'::regclass`;
+       WHERE pg_inherits.inhparent = 'public.audit_logs'::regclass`);
     return rows.map(({ name }) => name).sort();
   };
 
   it('exist for the current month and the next two months', async () => {
     for (const name of [partitionOf(0), partitionOf(1), partitionOf(2)]) {
-      await harness.owner.db.$executeRawUnsafe(`DROP TABLE IF EXISTS "${name}"`);
+      await harness.sql(`DROP TABLE IF EXISTS "${name}"`);
     }
 
     await harness.asSystem(() => harness.execute(new EnsureAuditLogPartitionsCommand()));

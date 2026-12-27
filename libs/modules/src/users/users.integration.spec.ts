@@ -47,8 +47,12 @@ describe('users', () => {
   const times = { createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-02') };
   const seedUser = async () => {
     const id = generateId();
-    await harness.owner.db.user.create({
-      data: { id, email: 'ada@test.local', name: 'Ada', role: 'ADMIN', ...times },
+    await harness.owner.db.orm.public.User.create({
+      id,
+      email: 'ada@test.local',
+      name: 'Ada',
+      role: 'ADMIN',
+      ...times,
     });
     return id;
   };
@@ -86,15 +90,13 @@ describe('users', () => {
 
   it('report the registration, the login and the logout in the published format', async () => {
     const userId = await seedUser();
-    const session = await harness.owner.db.session.create({
-      data: {
-        userId,
-        token: 'session-token',
-        expiresAt: new Date(Date.now() + DAY_MS),
-        ipAddress: '203.0.113.5',
-      },
+    const session = await harness.owner.db.orm.public.Session.create({
+      userId,
+      token: 'session-token',
+      expiresAt: new Date(Date.now() + DAY_MS),
+      ipAddress: '203.0.113.5',
     });
-    await harness.owner.db.session.delete({ where: { id: session.id } });
+    await harness.owner.db.orm.public.Session.where({ id: session.id }).deleteFirst();
 
     const reported = await harness.reportedEvents('users');
     const payloadOf = (eventType: string) =>
@@ -135,14 +137,12 @@ describe('inactive user purge', () => {
 
   async function seedUser(name: string, status: UserStatusValue, unchangedForMs: number) {
     const id = generateId();
-    await harness.owner.db.user.create({
-      data: {
-        id,
-        name,
-        email: `${name}@test.local`,
-        status,
-        statusChangedAt: new Date(Date.now() - unchangedForMs),
-      },
+    await harness.owner.db.orm.public.User.create({
+      id,
+      name,
+      email: `${name}@test.local`,
+      status,
+      statusChangedAt: new Date(Date.now() - unchangedForMs),
     });
     return id;
   }
@@ -150,7 +150,7 @@ describe('inactive user purge', () => {
     seedUser(name, USER_STATUS.INACTIVE, RETENTION_MS + MINUTE_MS);
   const purge = () => harness.asSystem(() => harness.execute(new PurgeInactiveUsersCommand()));
   const remaining = async () => {
-    const users = await harness.owner.db.user.findMany({ select: { name: true } });
+    const users = await harness.owner.db.orm.public.User.select('name').all();
     return users.map(({ name }) => name).sort();
   };
 
@@ -171,15 +171,15 @@ describe('inactive user purge', () => {
       const owner = await seedExpired('owner');
       const member = await seedUser('member', USER_STATUS.ACTIVE, 0);
       await seedExpired('expired');
-      await harness.owner.db.organization.create({
-        data: { id: organizationId, name: 'Shared', slug: 'shared' },
+      await harness.owner.db.orm.public.Organization.create({
+        id: organizationId,
+        name: 'Shared',
+        slug: 'shared',
       });
-      await harness.owner.db.member.createMany({
-        data: [
-          { organizationId, userId: owner, role: SYSTEM_ROLES.OWNER },
-          { organizationId, userId: member, role: SYSTEM_ROLES.MEMBER },
-        ],
-      });
+      await harness.owner.db.orm.public.Member.createAll([
+        { organizationId, userId: owner, role: SYSTEM_ROLES.OWNER },
+        { organizationId, userId: member, role: SYSTEM_ROLES.MEMBER },
+      ]);
 
       expect(await purge()).toEqual({ purged: 1, retained: 1 });
       expect(await remaining()).toEqual(['member', 'owner']);
@@ -203,7 +203,8 @@ describe('inactive user purge', () => {
       () =>
         harness.owner
           .writeTarget()
-          .user.update({ where: { id }, data: { status: USER_STATUS.ACTIVE } }),
+          .orm.public.User.where({ id })
+          .updateFirst({ status: USER_STATUS.ACTIVE }),
       purge,
     );
 
@@ -213,13 +214,13 @@ describe('inactive user purge', () => {
 
   it('fails when the database refuses the deletion for another reason', async () => {
     await seedExpired('expired');
-    await harness.owner.db.$executeRaw`REVOKE DELETE ON users FROM scheduler_user`;
+    await harness.sql('REVOKE DELETE ON users FROM scheduler_user');
 
     try {
       await expect(purge()).rejects.toThrow();
       expect(await remaining()).toEqual(['expired']);
     } finally {
-      await harness.owner.db.$executeRaw`GRANT DELETE ON users TO scheduler_user`;
+      await harness.sql('GRANT DELETE ON users TO scheduler_user');
     }
   });
 });

@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { Prisma, type TransactionClient } from '@nestjs-fastify-nx/infra/database';
+import {
+  PrismaService,
+  isConstraintViolation,
+  isUniqueViolation,
+  type TransactionClient,
+} from '@nestjs-fastify-nx/infra/database';
 import {
   groupPermissionsByResource,
   parsePermissionStatements,
@@ -9,6 +13,7 @@ import {
 import {
   MAX_ROLES_PER_ORGANIZATION,
   OrganizationRole,
+  type OrganizationRoleProps,
 } from '../../domain/entities/organization-role.entity';
 import type {
   OrganizationRoleRepositoryPort,
@@ -18,26 +23,13 @@ import type {
 import { roleAlreadyExists, roleLimitReached } from '../../application/organization-errors';
 import { lockAndCountRoles } from './lock-and-count-roles.query';
 
-type OrganizationRoleRow = {
-  id: string;
-  organizationId: string;
-  role: string;
-  permission: string;
-  createdAt: Date;
-  updatedAt: Date | null;
-  version: number;
-};
+type OrganizationRoleRow = Omit<OrganizationRoleProps, 'permissions'> & { permission: string };
 
 function permissionStatements(permissions: readonly Permission[]): string {
   return JSON.stringify(groupPermissionsByResource(permissions));
 }
 
-const RAW_QUERY_FAILED = 'P2010';
 const HELD_ROLE_CONSTRAINT = 'organization_roles_unheld';
-
-type DriverAdapterFailure = {
-  driverAdapterError?: { cause?: { constraint?: { index?: string } } };
-};
 
 type DeleteUnlessHeldRow = {
   found: boolean;
@@ -45,15 +37,10 @@ type DeleteUnlessHeldRow = {
   deleted: boolean;
 };
 
-function toEntity(row: OrganizationRoleRow): OrganizationRole {
+function toEntity({ permission, ...row }: OrganizationRoleRow): OrganizationRole {
   return OrganizationRole.reconstitute({
-    id: row.id,
-    organizationId: row.organizationId,
-    role: row.role,
-    permissions: parsePermissionStatements(row.permission).granted,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    version: row.version,
+    ...row,
+    permissions: parsePermissionStatements(permission).granted,
   });
 }
 
@@ -65,31 +52,24 @@ export function toDeletionOutcome(row: DeleteUnlessHeldRow | undefined): RoleDel
   return row.holders > 0 ? 'in_use' : 'not_found';
 }
 
-function isHeldRoleRejection(err: unknown): boolean {
-  return (
-    err instanceof Prisma.PrismaClientKnownRequestError &&
-    err.code === RAW_QUERY_FAILED &&
-    (err.meta as DriverAdapterFailure | undefined)?.driverAdapterError?.cause?.constraint?.index ===
-      HELD_ROLE_CONSTRAINT
-  );
-}
-
 @Injectable()
 export class PrismaOrganizationRoleRepository implements OrganizationRoleRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(organizationId: string): Promise<OrganizationRole[]> {
-    const rows = await this.prisma.readTarget().organizationRole.findMany({
-      where: { organizationId },
-      orderBy: { role: 'asc' },
-    });
+    const rows = await this.prisma
+      .readTarget()
+      .orm.public.OrganizationRole.where({ organizationId })
+      .orderBy((row) => row.role.asc())
+      .all();
     return rows.map(toEntity);
   }
 
   async findByName(organizationId: string, role: string): Promise<OrganizationRole | null> {
-    const row = await this.prisma.writeTarget().organizationRole.findUnique({
-      where: { organizationId_role: { organizationId, role } },
-    });
+    const row = await this.prisma
+      .writeTarget()
+      .orm.public.OrganizationRole.where({ organizationId, role })
+      .first();
     return row ? toEntity(row) : null;
   }
 
@@ -97,7 +77,7 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
     try {
       await this.prisma.transaction((client) => this.insertWithinLimit(client, role));
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (isUniqueViolation(err)) {
         throw roleAlreadyExists();
       }
       throw err;
@@ -106,21 +86,20 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
 
   async update(role: OrganizationRole): Promise<RoleUpdateOutcome> {
     const client = this.prisma.writeTarget();
-    const { count } = await client.organizationRole.updateMany({
-      where: {
-        id: role.id,
-        organizationId: role.organizationId,
-        role: role.role,
-        version: role.version,
-      },
-      data: { permission: permissionStatements(role.permissions) },
-    });
+    const count = await client.orm.public.OrganizationRole.where({
+      id: role.id,
+      organizationId: role.organizationId,
+      role: role.role,
+      version: role.version,
+    }).updateAndCount({ permission: permissionStatements(role.permissions) });
     if (count > 0) return 'updated';
 
-    const current = await client.organizationRole.findUnique({
-      where: { organizationId_role: { organizationId: role.organizationId, role: role.role } },
-      select: { id: true },
-    });
+    const current = await client.orm.public.OrganizationRole.where({
+      organizationId: role.organizationId,
+      role: role.role,
+    })
+      .select('id')
+      .first();
     return current ? 'stale' : 'not_found';
   }
 
@@ -131,7 +110,7 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
       );
       return toDeletionOutcome(row);
     } catch (err) {
-      if (isHeldRoleRejection(err)) return 'in_use';
+      if (isConstraintViolation(err, HELD_ROLE_CONSTRAINT)) return 'in_use';
       throw err;
     }
   }
@@ -142,14 +121,12 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
   ): Promise<void> {
     const defined = await lockAndCountRoles(client, role.organizationId);
     if (defined >= MAX_ROLES_PER_ORGANIZATION) throw roleLimitReached();
-    await client.organizationRole.create({
-      data: {
-        id: role.id,
-        organizationId: role.organizationId,
-        role: role.role,
-        permission: permissionStatements(role.permissions),
-        createdAt: role.createdAt,
-      },
+    await client.orm.public.OrganizationRole.create({
+      id: role.id,
+      organizationId: role.organizationId,
+      role: role.role,
+      permission: permissionStatements(role.permissions),
+      createdAt: role.createdAt,
     });
   }
 
@@ -158,13 +135,12 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
     organizationId: string,
     role: string,
   ): Promise<DeleteUnlessHeldRow | undefined> {
-    await client.$executeRaw`
-      SELECT 1
-        FROM "organization_roles"
-       WHERE "organizationId" = ${organizationId}::uuid
-         AND "role" = ${role}
-         FOR UPDATE`;
-    const rows = await client.$queryRaw<DeleteUnlessHeldRow[]>`
+    await client.orm.public.OrganizationRole.where({ organizationId, role })
+      .select('id')
+      .forUpdate()
+      .all();
+    const [outcome] = await client.query(
+      client.raw.sql`
       WITH target AS (
         SELECT "id"
           FROM "organization_roles"
@@ -195,7 +171,10 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
       SELECT EXISTS (SELECT 1 FROM target) AS "found",
              (SELECT "count" FROM holders) AS "holders",
              EXISTS (SELECT 1 FROM deleted) AS "deleted"
-    `;
-    return rows[0];
+    `
+        .returnsRow({ found: 'pg/bool@1', holders: 'pg/int4@1', deleted: 'pg/bool@1' })
+        .build(),
+    );
+    return outcome;
   }
 }

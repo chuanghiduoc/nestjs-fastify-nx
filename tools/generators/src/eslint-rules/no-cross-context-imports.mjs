@@ -1,4 +1,6 @@
+import { posix } from 'node:path';
 import { CONTRACT_EDGES, INFRA_EDGES, INFRA_NAMESPACES } from './context-edges.map.mjs';
+import { normalizePath, sequenceIndex } from './prisma-access.mjs';
 
 const CONTRACT_FOLDER = 'contract';
 const CONTRACT_PURE_SOURCES = ['zod', '@nestjs-fastify-nx/shared'];
@@ -27,18 +29,6 @@ function groupsOf({ contractEdges, infraEdges, infraNamespaces }) {
 }
 
 const GROUP_BARREL = 'index';
-
-function splitPath(filename) {
-  return String(filename ?? '')
-    .replace(/\\/g, '/')
-    .split('/');
-}
-
-function findRootIndex(segments, root) {
-  return segments.findIndex((segment, index) =>
-    root.every((expected, offset) => segments[index + offset] === expected),
-  );
-}
 
 function findEdgeCycle(edges) {
   const finished = new Set();
@@ -71,7 +61,7 @@ function folderOf(segments, index, { namespaces }) {
 }
 
 function isGroupRoot(segments, group) {
-  const rootIndex = findRootIndex(segments, group.root);
+  const rootIndex = sequenceIndex(segments, group.root);
   if (rootIndex === -1) return false;
   const [candidate, ...nested] = segments.slice(rootIndex + group.root.length);
   if (nested.length > 0) return false;
@@ -79,7 +69,7 @@ function isGroupRoot(segments, group) {
 }
 
 function folderAtRoot(segments, group) {
-  const rootIndex = findRootIndex(segments, group.root);
+  const rootIndex = sequenceIndex(segments, group.root);
   if (rootIndex === -1) return undefined;
   const candidateIndex = rootIndex + group.root.length;
   const candidate = folderOf(segments, candidateIndex, group);
@@ -99,9 +89,9 @@ function contractRootOf(segments, group, folderIndex) {
 }
 
 function importerGroupOf(filename, groups) {
-  const segments = splitPath(filename);
+  const segments = normalizePath(filename).split('/');
   for (const group of groups) {
-    const rootIndex = findRootIndex(segments, group.root);
+    const rootIndex = sequenceIndex(segments, group.root);
     if (rootIndex === -1) continue;
     const folderIndex = rootIndex + group.root.length;
     return {
@@ -111,7 +101,7 @@ function importerGroupOf(filename, groups) {
       contractRoot: contractRootOf(segments, group, folderIndex),
     };
   }
-  return { group: undefined, folder: undefined, contractRoot: undefined };
+  return {};
 }
 
 function isInside(segments, prefix) {
@@ -119,28 +109,15 @@ function isInside(segments, prefix) {
 }
 
 function resolveRelativeSpecifier(filename, specifier) {
-  const segments = splitPath(filename);
-  if (segments.length === 0) return undefined;
-  const stack = segments.slice(0, -1);
-  for (const segment of String(specifier).replace(/\\/g, '/').split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') {
-      if (stack.length === 0) return undefined;
-      stack.pop();
-      continue;
-    }
-    stack.push(segment);
-  }
-  return stack;
+  return posix.join(posix.dirname(normalizePath(filename)), normalizePath(specifier)).split('/');
 }
 
 function importFacts(source, groups) {
   for (const group of groups) {
     if (!source.startsWith(group.package)) continue;
     const rest = source.slice(group.package.length);
-    if (rest === '') return { group, kind: 'root' };
-    if (!rest.startsWith('/')) return undefined;
-    const segments = rest.slice(1).split('/').filter(Boolean);
+    if (rest && !rest.startsWith('/')) return undefined;
+    const segments = rest.split('/').filter(Boolean);
     if (segments.length === 0) return { group, kind: 'root' };
     const subpath = segments.join('/');
     const contract =
@@ -152,9 +129,8 @@ function importFacts(source, groups) {
   return undefined;
 }
 
-function crossFolderAllowed(group, importerFolder, importedFolder) {
-  if (!group.allowedEdges) return false;
-  return (group.allowedEdges[importerFolder] ?? []).includes(importedFolder);
+function hasEdge(edges, importerFolder, importedFolder) {
+  return edges?.[importerFolder]?.includes(importedFolder) ?? false;
 }
 
 function isEmptyExport(statement) {
@@ -164,11 +140,6 @@ function isEmptyExport(statement) {
     !statement.source &&
     statement.specifiers.length === 0
   );
-}
-
-function contractEdgeDeclared(group, importerFolder, importedFolder) {
-  if (!group.contractEdges) return false;
-  return (group.contractEdges[importerFolder] ?? []).includes(importedFolder);
 }
 
 export function createCrossContextRule(edges) {
@@ -201,7 +172,7 @@ export function createCrossContextRule(edges) {
       },
     },
     create(context) {
-      const importer = importerGroupOf(context.filename ?? context.physicalFilename, groups);
+      const importer = importerGroupOf(context.filename, groups);
       const importerGroup = importer.group;
 
       function reportImpureContract(sourceNode) {
@@ -214,11 +185,7 @@ export function createCrossContextRule(edges) {
 
       function checkRelative(sourceNode) {
         if (!importerGroup || !importer.folder) return;
-        const resolved = resolveRelativeSpecifier(
-          context.filename ?? context.physicalFilename,
-          sourceNode?.value,
-        );
-        if (!resolved) return;
+        const resolved = resolveRelativeSpecifier(context.filename, sourceNode.value);
         if (importer.contractRoot && !isInside(resolved, importer.contractRoot)) {
           reportImpureContract(sourceNode);
           return;
@@ -234,7 +201,7 @@ export function createCrossContextRule(edges) {
         const target = folderAtRoot(resolved, importerGroup);
         if (!target) return;
         if (target.folder === importer.folder) return;
-        if (crossFolderAllowed(importerGroup, importer.folder, target.folder)) return;
+        if (hasEdge(importerGroup.allowedEdges, importer.folder, target.folder)) return;
         context.report({
           node: sourceNode,
           messageId: target.contract ? 'relativeContractImport' : 'crossContext',
@@ -247,7 +214,7 @@ export function createCrossContextRule(edges) {
       }
 
       function checkContractEdge(sourceNode, facts) {
-        if (contractEdgeDeclared(importerGroup, importer.folder, facts.folder)) return;
+        if (hasEdge(importerGroup.contractEdges, importer.folder, facts.folder)) return;
         context.report({
           node: sourceNode,
           messageId: 'undeclaredContractEdge',
@@ -293,7 +260,7 @@ export function createCrossContextRule(edges) {
           checkContractEdge(sourceNode, facts);
           return;
         }
-        if (crossFolderAllowed(importerGroup, importer.folder, facts.folder)) return;
+        if (hasEdge(importerGroup.allowedEdges, importer.folder, facts.folder)) return;
         context.report({
           node: sourceNode,
           messageId: 'crossContext',
@@ -346,9 +313,6 @@ export function createCrossContextRule(edges) {
         ExportNamedDeclaration: (node) => checkSource(node.source),
         ExportAllDeclaration: (node) => checkSource(node.source),
         ImportExpression: (node) => checkSpecifierNode(node.source),
-        CallExpression: (node) => {
-          if (node.callee?.type === 'Import') checkSpecifierNode(node.arguments?.[0]);
-        },
         TSImportType: (node) => checkSpecifierNode(node.source ?? node.argument?.literal),
         TSImportEqualsDeclaration: (node) => {
           if (node.moduleReference?.type === 'TSExternalModuleReference') {

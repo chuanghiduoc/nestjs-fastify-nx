@@ -5,7 +5,7 @@ import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/test
 import { PurgeExpiredInvitationsCommand } from './application/commands/purge-expired-invitations';
 import { PurgeMemberlessOrganizationsCommand } from './application/commands/purge-memberless-organizations';
 import { OrganizationsMaintenanceModule } from './organizations-maintenance.module';
-import { ORG, ORGANIZATIONS, OTHER_ORG, OWNER, OWNER_ROW } from './testing/organization-rows';
+import { ORG, ORGANIZATIONS, OTHER_ORG, OWNER, storeOwner } from './testing/organization-rows';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -27,22 +27,22 @@ describe('organization maintenance', () => {
 
   beforeEach(async () => {
     await harness.reset();
-    await harness.owner.db.organization.createMany({ data: ORGANIZATIONS });
-    await harness.owner.db.member.create({ data: OWNER_ROW });
+    await harness.owner.db.orm.public.Organization.createAll(ORGANIZATIONS);
+    await storeOwner(harness);
   });
 
   describe('purge of expired invitations', () => {
     const purge = () =>
       harness.asSystem(() => harness.execute(new PurgeExpiredInvitationsCommand()));
     const seedInvitations = (invitations: readonly { status?: string; expiresAt: Date }[]) =>
-      harness.owner.db.invitation.createMany({
-        data: invitations.map((invitation, index) => ({
+      harness.owner.db.orm.public.Invitation.createAll(
+        invitations.map((invitation, index) => ({
           organizationId: ORG,
           inviterId: OWNER,
           email: `guest-${index}@test.local`,
           ...invitation,
         })),
-      });
+      );
 
     beforeEach(() => {
       for (const setting of ['RETENTION_DAYS', 'BATCH_SIZE', 'MAX_BATCHES']) {
@@ -64,7 +64,9 @@ describe('organization maintenance', () => {
 
       await expect(purge()).resolves.toBe(2);
 
-      expect(await harness.owner.db.invitation.findMany()).toMatchObject([{ expiresAt: recent }]);
+      expect(await harness.owner.db.orm.public.Invitation.all()).toMatchObject([
+        { expiresAt: recent },
+      ]);
     });
 
     it('stops at the configured number of batches', async () => {
@@ -80,26 +82,23 @@ describe('organization maintenance', () => {
   it('deletes the organizations that have no member for one day', async () => {
     const { db } = harness.owner;
     const abandoned = generateId();
-    await db.organization.create({
-      data: {
-        id: abandoned,
-        name: 'Abandoned',
-        slug: 'abandoned',
-        createdAt: ago(DAY_MS + MINUTE_MS),
-        teams: { create: { name: 'Platform' } },
-      },
+    await db.orm.public.Organization.create({
+      id: abandoned,
+      name: 'Abandoned',
+      slug: 'abandoned',
+      createdAt: ago(DAY_MS + MINUTE_MS),
+      teams: (teams) => teams.create([{ name: 'Platform' }]),
     });
-    await db.organization.update({
-      where: { id: OTHER_ORG },
-      data: { createdAt: ago(DAY_MS - MINUTE_MS) },
+    await db.orm.public.Organization.where({ id: OTHER_ORG }).updateFirst({
+      createdAt: ago(DAY_MS - MINUTE_MS),
     });
-    await db.organization.update({ where: { id: ORG }, data: { createdAt: ago(2 * DAY_MS) } });
+    await db.orm.public.Organization.where({ id: ORG }).updateFirst({ createdAt: ago(2 * DAY_MS) });
 
     await expect(
       harness.asSystem(() => harness.execute(new PurgeMemberlessOrganizationsCommand())),
     ).resolves.toBe(1);
 
-    const remaining = await db.organization.findMany({ select: { id: true } });
+    const remaining = await db.orm.public.Organization.select('id').all();
     expect(remaining.map(({ id }) => id).sort()).toEqual([ORG, OTHER_ORG].sort());
   });
 });

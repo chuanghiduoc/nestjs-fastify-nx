@@ -78,9 +78,10 @@ const CONVENTIONS = [
       'A boolean flag selects between two operations. Write two functions, or name the states.',
   },
   {
-    selector: 'MemberExpression[property.name=/^.(execute|query)RawUnsafe$/]',
+    selector:
+      'CallExpression[callee.property.name="cursor"]:not(:has(CallExpression[callee.property.name=/^(lte|gte)$/]))',
     message:
-      'SQL from a string permits injection. Use the tagged template $executeRaw or $queryRaw.',
+      'cursor() alone reads every row before the cursor. Put where((row) => row.createdAt.lte(cursor.createdAt)) before it.',
   },
   {
     selector:
@@ -97,11 +98,6 @@ const CONVENTIONS = [
     message: 'Log the context as fields, then throw the original error.',
   },
   {
-    selector: 'MemberExpression[object.name="Prisma"][property.name=/^(raw|sql|join|empty)$/]',
-    message:
-      'Lint reads the tables of a statement from one template. Write the full SQL in $queryRaw or $executeRaw, and use = ANY(${ids}) for a list.',
-  },
-  {
     selector: 'Literal[regex.pattern=/\\{8\\}.*\\{4\\}.*\\{12\\}|a-f[^\\]]*\\]\\{36\\}/i]',
     message:
       'Do not write a regular expression for a UUID. Use ParseUUIDPipe, @IsUUID() or isPostgresUuid().',
@@ -115,11 +111,6 @@ const CONVENTIONS = [
     selector: `Literal[regex.pattern=/${ISO_DATE_PATTERN}/]`,
     message:
       'Do not write a regular expression for an ISO date. Use @IsISO8601(), z.iso.date() or z.iso.datetime().',
-  },
-  {
-    selector: 'CallExpression[callee.property.name=/^.(execute|query)Raw$/]',
-    message:
-      'Lint reads the tables of a statement from one template. Use $queryRaw and $executeRaw as a template tag.',
   },
   {
     selector:

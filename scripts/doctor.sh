@@ -4,8 +4,8 @@
 # Checks:
 #   - Docker daemon running
 #   - Docker Compose v2 available
-#   - Node.js >= 24
-#   - pnpm >= 11
+#   - Node.js >= 26
+#   - pnpm >= 12
 #   - .env file exists
 #   - .env drift against .env.example
 #   - Ports free: 3000, 5432, 6379, 6380, 9000, 1025, 8025
@@ -27,7 +27,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo ""
   echo "Verifies all prerequisites for running the dev stack:"
   echo "  - Docker daemon and Compose v2"
-  echo "  - Node.js >= 24, pnpm >= 11"
+  echo "  - Node.js >= 26, pnpm >= 12"
   echo "  - .env file present with required keys"
   echo "  - Host ports free: 3000 5432 6379 6380 9000 1025 8025"
   echo ""
@@ -108,33 +108,33 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 3. Node.js >= 24
+# 3. Node.js >= 26
 # ---------------------------------------------------------------------------
 step "Checking Node.js version..."
 if command -v node >/dev/null 2>&1; then
   NODE_VER=$(node --version)
-  if version_gte "${NODE_VER}" "24.0.0"; then
+  if version_gte "${NODE_VER}" "26.0.0"; then
     pass "Node.js ${NODE_VER}"
   else
-    fail "Node.js ${NODE_VER} found but >= 24 required — use nvm/fnm to switch: 'nvm use 24'"
+    fail "Node.js ${NODE_VER} found but >= 26 required — use nvm/fnm to switch: 'nvm use 26'"
   fi
 else
   fail "Node.js not found — install from https://nodejs.org or via nvm"
 fi
 
 # ---------------------------------------------------------------------------
-# 4. pnpm >= 11
+# 4. pnpm >= 12
 # ---------------------------------------------------------------------------
 step "Checking pnpm version..."
 if command -v pnpm >/dev/null 2>&1; then
   PNPM_VER=$(pnpm --version)
-  if version_gte "${PNPM_VER}" "11.0.0"; then
+  if version_gte "${PNPM_VER}" "12.0.0"; then
     pass "pnpm ${PNPM_VER}"
   else
-    fail "pnpm ${PNPM_VER} found but >= 11 required — run: 'corepack enable && corepack prepare pnpm@11.14.0 --activate'"
+    fail "pnpm ${PNPM_VER} found but >= 12 required — run: 'npm install --global pnpm@12.31.0'"
   fi
 else
-  fail "pnpm not found — run: 'corepack enable && corepack prepare pnpm@11.14.0 --activate'"
+  fail "pnpm not found — run: 'npm install --global pnpm@12.31.0'"
 fi
 
 # ---------------------------------------------------------------------------

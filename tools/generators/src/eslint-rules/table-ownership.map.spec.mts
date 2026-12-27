@@ -24,7 +24,7 @@ function folderExists(accessor: string): boolean {
 describe('TABLE_OWNERS', () => {
   const models = loadPrismaSchema();
 
-  it('names an owner for every model in prisma/schema.prisma', () => {
+  it('names an owner for every model in prisma/contract.prisma', () => {
     const unowned = [...models.keys()].filter((model) => !TABLE_OWNERS[model]);
     expect(unowned).toEqual([]);
   });
