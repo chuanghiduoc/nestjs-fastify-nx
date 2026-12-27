@@ -1,4 +1,5 @@
-import { applyDecorators, Controller, Get, HttpStatus, UseGuards } from '@nestjs/common';
+import { totalmem } from 'node:os';
+import { Controller, Get, HttpStatus, UseGuards } from '@nestjs/common';
 import { RouteConfig } from '@nestjs/platform-fastify';
 import { HealthCheck, HealthCheckService, MemoryHealthIndicator } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -6,17 +7,14 @@ import { ApiOkResponse, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '
 import { ApiCommonErrors, buildProblemExample } from '@nestjs-fastify-nx/contracts';
 import { Public } from '@nestjs-fastify-nx/infra/auth';
 import { MetricsIpAllowGuard } from '../metrics/metrics-ip-allow.guard';
+import { PROBLEM_CONTENT_TYPE } from '../filters/problem-details.helper';
 import { CoreHealthProbes, DeepHealthProbes } from './health-probes';
 
 // 80% of cgroup limit — headroom for GC pauses; falls back to 1 GiB when cgroup is undetectable.
+// A container without a limit reports a value far above the memory of the machine.
 function resolveHeapThreshold(): number {
-  const max = (
-    process as NodeJS.Process & { constrainedMemory?: () => number }
-  ).constrainedMemory?.();
-  if (typeof max === 'number' && max > 0) {
-    return Math.floor(max * 0.8);
-  }
-  return 1024 * 1024 * 1024;
+  const max = process.constrainedMemory();
+  return max > 0 && max <= totalmem() ? Math.floor(max * 0.8) : 1024 * 1024 * 1024;
 }
 
 const HEAP_THRESHOLD_BYTES = resolveHeapThreshold();
@@ -76,33 +74,29 @@ class LivenessResponseDto {
   timestamp!: string;
 }
 
-const PROBLEM_JSON = 'application/problem+json';
-
 // A health failure is a ServiceUnavailableException the global filter renders as problem+json with
 // a `checks` map. @HealthCheck's own swagger is turned off so it cannot document the other shape.
 function ApiServiceUnavailableProblem(description: string) {
-  return applyDecorators(
-    ApiResponse({
-      status: HttpStatus.SERVICE_UNAVAILABLE,
-      description,
-      content: {
-        [PROBLEM_JSON]: {
-          schema: { $ref: '#/components/schemas/ProblemDetailsDto' },
-          // Status-matched example: without it Swagger/Scalar renders the schema's default 404 body
-          // under the 503 tab. Includes the `checks` extension the filter attaches for probe failures.
-          example: {
-            ...buildProblemExample({
-              status: HttpStatus.SERVICE_UNAVAILABLE,
-              code: 'service_unavailable',
-              title: 'Service Unavailable',
-              detail: description,
-            }),
-            checks: { redis_cache: { status: 'down', message: 'redis_cache check failed' } },
-          },
+  return ApiResponse({
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description,
+    content: {
+      [PROBLEM_CONTENT_TYPE]: {
+        schema: { $ref: '#/components/schemas/ProblemDetailsDto' },
+        // Status-matched example: without it Swagger/Scalar renders the schema's default 404 body
+        // under the 503 tab. Includes the `checks` extension the filter attaches for probe failures.
+        example: {
+          ...buildProblemExample({
+            status: HttpStatus.SERVICE_UNAVAILABLE,
+            code: 'service_unavailable',
+            title: 'Service Unavailable',
+            detail: description,
+          }),
+          checks: { redis_cache: { status: 'down', message: 'redis_cache check failed' } },
         },
       },
-    }),
-  );
+    },
+  });
 }
 
 @ApiTags('health')

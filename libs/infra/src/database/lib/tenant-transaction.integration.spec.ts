@@ -31,7 +31,11 @@ it('refuses a second organization that joins the same transaction at the same ti
     Promise.allSettled(
       [ORG_A, ORG_B].map((organizationId) =>
         prisma.runInOrganization(organizationId, () =>
-          prisma.withTenantContext((client) => client.storedFile.count()),
+          prisma.withTenantContext((client) =>
+            client.orm.public.StoredFile.aggregate((rows) => ({ total: rows.count() })).then(
+              ({ total }) => total,
+            ),
+          ),
         ),
       ),
     ),

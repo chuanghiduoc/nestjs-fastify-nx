@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { Client } from 'pg';
@@ -181,7 +182,7 @@ describe('Organizations E2E', () => {
 
   describe('invitation flow', () => {
     beforeEach(async () => {
-      await ctx.prisma.db.user.updateMany({ data: { emailVerified: true } });
+      await ctx.prisma.db.orm.public.User.where(all()).updateAndCount({ emailVerified: true });
     });
 
     it('creates a pending invitation scoped to the inviting organization', async () => {

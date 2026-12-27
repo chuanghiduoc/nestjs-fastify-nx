@@ -33,8 +33,8 @@ describe('Audit security regressions', () => {
   it.each(['BANNED', 'INACTIVE'])(
     'rejects %s users on raw auth routes and fresh sign-in',
     async (status) => {
-      const membership = await ctx.prisma.db.member.findFirstOrThrow({ where: { userId } });
-      await ctx.prisma.db.user.update({ where: { id: userId }, data: { status } });
+      const membership = await ctx.prisma.db.orm.public.Member.where({ userId }).firstOrThrow();
+      await ctx.prisma.db.orm.public.User.where({ id: userId }).updateFirst({ status });
       await request(ctx.app.getHttpServer())
         .post('/api/auth/organization/update')
         .set('Cookie', cookie)
@@ -48,9 +48,9 @@ describe('Audit security regressions', () => {
         .post('/api/auth/sign-in/email')
         .send({ email, password })
         .expect(403);
-      const org = await ctx.prisma.db.organization.findUniqueOrThrow({
-        where: { id: membership.organizationId },
-      });
+      const org = await ctx.prisma.db.orm.public.Organization.where({
+        id: membership.organizationId,
+      }).firstOrThrow();
       expect(org.name).not.toBe('Forbidden change');
       await request(ctx.app.getHttpServer())
         .post('/api/auth/sign-out')
@@ -67,10 +67,11 @@ describe('Audit security regressions', () => {
       .send({ name: 'Team organization', slug: `audit-${randomUUID()}` })
       .expect(200);
     const organizationId = response.body.id as string;
-    const team = await ctx.prisma.db.team.findFirstOrThrow({ where: { organizationId } });
-    const member = await ctx.prisma.db.teamMember.findFirstOrThrow({
-      where: { teamId: team.id, userId },
-    });
+    const team = await ctx.prisma.db.orm.public.Team.where({ organizationId }).firstOrThrow();
+    const member = await ctx.prisma.db.orm.public.TeamMember.where({
+      teamId: team.id,
+      userId,
+    }).firstOrThrow();
     expect(team.memberCount).toBe(1);
     expect(member.membershipKey).toEqual(expect.any(String));
   });
@@ -86,11 +87,12 @@ describe('Audit security regressions', () => {
           .set('Idempotency-Key', key)
           .send({ contentType: 'image/png' });
       await send().expect(201);
-      if (kind === 'session') await ctx.prisma.db.session.deleteMany({ where: { userId } });
+      if (kind === 'session')
+        await ctx.prisma.db.orm.public.Session.where({ userId }).deleteAndCount();
       if (kind === 'permission')
-        await ctx.prisma.db.member.updateMany({ where: { userId }, data: { role: 'viewer' } });
+        await ctx.prisma.db.orm.public.Member.where({ userId }).updateAndCount({ role: 'viewer' });
       if (kind === 'status')
-        await ctx.prisma.db.user.update({ where: { id: userId }, data: { status: 'BANNED' } });
+        await ctx.prisma.db.orm.public.User.where({ id: userId }).updateFirst({ status: 'BANNED' });
       const denied = await send();
       expect(denied.status).toBe(kind === 'session' ? 401 : 403);
       expect(denied.headers['idempotent-replayed']).toBeUndefined();
@@ -131,13 +133,13 @@ describe('Audit security regressions', () => {
         .set('Idempotency-Key', key)
         .send({ contentType: 'image/png' });
     const first = await send().expect(201);
-    const org = await ctx.prisma.db.organization.create({
-      data: { name: 'Second', slug: `second-${randomUUID()}` },
+    const org = await ctx.prisma.db.orm.public.Organization.create({
+      name: 'Second',
+      slug: `second-${randomUUID()}`,
     });
-    await ctx.prisma.db.member.create({ data: { organizationId: org.id, userId, role: 'owner' } });
-    await ctx.prisma.db.session.updateMany({
-      where: { userId },
-      data: { activeOrganizationId: org.id },
+    await ctx.prisma.db.orm.public.Member.create({ organizationId: org.id, userId, role: 'owner' });
+    await ctx.prisma.db.orm.public.Session.where({ userId }).updateAndCount({
+      activeOrganizationId: org.id,
     });
     const second = await send().expect(201);
     expect(second.headers['idempotent-replayed']).toBeUndefined();

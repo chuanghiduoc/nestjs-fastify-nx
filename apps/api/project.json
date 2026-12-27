@@ -11,7 +11,7 @@
         "^build",
         {
           "projects": ["infra"],
-          "target": "prisma-generate",
+          "target": "prisma-contract",
           "params": "ignore"
         }
       ],
@@ -63,7 +63,7 @@
       "dependsOn": [
         {
           "projects": ["infra"],
-          "target": "prisma-generate",
+          "target": "prisma-contract",
           "params": "ignore"
         }
       ],

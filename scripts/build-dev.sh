@@ -50,7 +50,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 fi
 
 # `migration` is built alongside the long-running services so source changes
-# in prisma.config.ts / schema.prisma / prisma/migrations / apps/migration
+# in prisma.config.ts / contract.prisma / prisma/migrations / apps/migration
 # always pick up — compose `up` reuses any pre-existing migration image silently,
 # so excluding it from the build list silently ships stale migration logic.
 DEFAULT_SERVICES=(api worker scheduler migration)
@@ -189,10 +189,6 @@ if printf '%s\n' "${SERVICES[@]}" | grep -qx api; then
     exit 1
   fi
 fi
-
-# Compose tags as `<project>-<service>:latest`; project name defaults to the
-# directory name unless COMPOSE_PROJECT_NAME is set. Used by the build report below.
-COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(basename "$(pwd)")}"
 
 # --- Build report -----------------------------------------------------------
 echo ""

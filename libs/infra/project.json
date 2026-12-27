@@ -5,24 +5,24 @@
   "sourceRoot": "libs/infra/src",
   "tags": ["scope:infra"],
   "targets": {
-    "prisma-generate": {
+    "prisma-contract": {
       "executor": "nx:run-commands",
       "cache": true,
       "inputs": [
         "sharedGlobals",
-        "{workspaceRoot}/prisma/schema.prisma",
+        "{workspaceRoot}/prisma/contract.prisma",
         "{workspaceRoot}/prisma.config.ts",
         {
-          "externalDependencies": ["prisma", "@prisma/client"]
+          "externalDependencies": ["prisma", "@prisma/orm-postgres"]
         }
       ],
       "outputs": ["{projectRoot}/src/database/generated/prisma"],
       "options": {
-        "command": "prisma generate"
+        "command": "prisma contract emit"
       }
     },
     "typecheck": {
-      "dependsOn": ["prisma-generate", "^typecheck"],
+      "dependsOn": ["prisma-contract", "^typecheck"],
       "inputs": [
         "sharedGlobals",
         "{projectRoot}/package.json",
@@ -32,7 +32,7 @@
         "{projectRoot}/tsconfig.spec.json",
         "{projectRoot}/src/**/*.ts",
         "{projectRoot}/vitest.config.mts",
-        "{workspaceRoot}/prisma/schema.prisma",
+        "{workspaceRoot}/prisma/contract.prisma",
         "{workspaceRoot}/prisma.config.ts",
         {
           "dependentTasksOutputFiles": "**/*.{d.ts,d.cts,d.mts,tsbuildinfo}",
@@ -45,7 +45,7 @@
       ]
     },
     "test": {
-      "dependsOn": ["prisma-generate"]
+      "dependsOn": ["prisma-contract"]
     }
   }
 }

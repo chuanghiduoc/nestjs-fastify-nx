@@ -10,12 +10,12 @@ import { UpdateTeamCommand } from './application/commands/update-team';
 import { ListTeamsQuery, type ListTeamsFilters } from './application/queries/list-teams';
 import { OrganizationsModule } from './organizations.module';
 import {
-  memberRow,
+  storeMember,
   ORG,
   ORGANIZATIONS,
   OTHER_ORG,
   OWNER,
-  OWNER_ROW,
+  storeOwner,
   WITHOUT_EMAIL_QUEUE,
   type MemberValues,
 } from './testing/organization-rows';
@@ -38,12 +38,12 @@ describe('teams', () => {
 
   beforeEach(async () => {
     await harness.reset();
-    await harness.owner.db.organization.createMany({ data: ORGANIZATIONS });
-    await harness.owner.db.member.create({ data: OWNER_ROW });
+    await harness.owner.db.orm.public.Organization.createAll(ORGANIZATIONS);
+    await storeOwner(harness);
   });
 
   const seedMember = async (values: MemberValues = {}) =>
-    (await harness.owner.db.member.create({ data: memberRow(values) })).userId;
+    (await storeMember(harness, values)).userId;
   const create = (name: string) => harness.execute(new CreateTeamCommand(ORG, name));
   const rename = (id: string, name: string) =>
     harness.execute(new UpdateTeamCommand(ORG, id, name));
@@ -55,10 +55,10 @@ describe('teams', () => {
     values: { organizationId?: string; createdAt?: Date } = {},
   ) {
     const id = generateId();
-    await harness.owner.db.team.create({ data: { id, organizationId: ORG, name, ...values } });
+    await harness.owner.db.orm.public.Team.create({ id, organizationId: ORG, name, ...values });
     return id;
   }
-  const storedTeam = (id: string) => harness.owner.db.team.findUnique({ where: { id } });
+  const storedTeam = (id: string) => harness.owner.db.orm.public.Team.where({ id }).first();
 
   describe('create', () => {
     it('stores a team without members', async () => {
@@ -86,7 +86,7 @@ describe('teams', () => {
     it('fails when the organization does not exist', async () => {
       await expect(
         harness.execute(new CreateTeamCommand(generateId(), 'Platform')),
-      ).rejects.toMatchObject({ code: 'P2003' });
+      ).rejects.toMatchObject({ sqlState: '23503' });
     });
   });
 
@@ -96,9 +96,9 @@ describe('teams', () => {
       const newer = await seedTeam('Newer', { createdAt: new Date('2026-07-02') });
       await seedTeam('Other', { organizationId: OTHER_ORG });
       const colleague = await seedMember();
-      await harness.owner.db.teamMember.createMany({
-        data: [OWNER, colleague].map((userId) => ({ teamId: older, userId })),
-      });
+      await harness.owner.db.orm.public.TeamMember.createAll(
+        [OWNER, colleague].map((userId) => ({ teamId: older, userId })),
+      );
 
       expect(await list()).toMatchObject({
         hasMore: false,
@@ -150,7 +150,7 @@ describe('teams', () => {
   describe('rename', () => {
     it('changes the name and keeps the number of members', async () => {
       const id = await seedTeam('Platform');
-      await harness.owner.db.teamMember.create({ data: { teamId: id, userId: OWNER } });
+      await harness.owner.db.orm.public.TeamMember.create({ teamId: id, userId: OWNER });
 
       const renamed = await rename(id, 'Core');
 
@@ -177,7 +177,8 @@ describe('teams', () => {
       const id = await seedTeam('Platform');
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().team.update({ where: { id }, data: { name: 'Core' } }),
+        () =>
+          harness.owner.writeTarget().orm.public.Team.where({ id }).updateFirst({ name: 'Core' }),
         () => rename(id, 'Infrastructure'),
       );
 
@@ -193,7 +194,8 @@ describe('teams', () => {
       const id = await seedTeam('Platform');
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().team.update({ where: { id }, data: { memberCount: 1 } }),
+        () =>
+          harness.owner.writeTarget().orm.public.Team.where({ id }).updateFirst({ memberCount: 1 }),
         () => rename(id, 'Core'),
       );
 
@@ -205,7 +207,7 @@ describe('teams', () => {
       const id = await seedTeam('Platform');
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().team.delete({ where: { id } }),
+        () => harness.owner.writeTarget().orm.public.Team.where({ id }).deleteFirst(),
         () => rename(id, 'Core'),
       );
 

@@ -14,12 +14,12 @@ import { ListInvitationsQuery } from './application/queries/list-invitations';
 import { organizationCreatedPayloadSchema, organizationMemberAddedPayloadSchema } from './contract';
 import { OrganizationsModule } from './organizations.module';
 import {
-  memberRow,
+  storeMember,
   ORG,
   ORGANIZATIONS,
   OTHER_ORG,
   OWNER,
-  OWNER_ROW,
+  storeOwner,
   WITHOUT_EMAIL_QUEUE,
   type MemberValues,
 } from './testing/organization-rows';
@@ -33,26 +33,23 @@ const OPTIONS = {
 
 type Harness = ModuleHarness<PrismaService>;
 
-async function seedOrganizations({ owner }: Harness): Promise<void> {
-  await owner.db.organization.createMany({ data: ORGANIZATIONS });
-  await owner.db.member.create({ data: OWNER_ROW });
+async function seedOrganizations(harness: Harness): Promise<void> {
+  await harness.owner.db.orm.public.Organization.createAll(ORGANIZATIONS);
+  await storeOwner(harness);
 }
-const seedMember = ({ owner }: Harness, values: MemberValues = {}) =>
-  owner.db.member.create({ data: memberRow(values) });
+const seedMember = (harness: Harness, values: MemberValues = {}) => storeMember(harness, values);
 const ensurePersonal = (harness: Harness, userId: string) =>
   harness.execute(new EnsurePersonalOrganizationCommand(userId));
 const seedInvitation = (
   { owner }: Harness,
   values: { status?: string; expiresAt?: Date; organizationId?: string } = {},
 ) =>
-  owner.db.invitation.create({
-    data: {
-      organizationId: ORG,
-      inviterId: OWNER,
-      email: `${generateId()}@test.local`,
-      expiresAt: new Date(Date.now() + MINUTE_MS),
-      ...values,
-    },
+  owner.db.orm.public.Invitation.create({
+    organizationId: ORG,
+    inviterId: OWNER,
+    email: `${generateId()}@test.local`,
+    expiresAt: new Date(Date.now() + MINUTE_MS),
+    ...values,
   });
 
 describe('organizations', () => {
@@ -72,7 +69,7 @@ describe('organizations', () => {
       await seedOrganizations(harness);
       await seedMember(harness);
       await seedMember(harness, { organizationId: OTHER_ORG });
-      await owner.db.team.create({ data: { organizationId: ORG, name: 'Platform' } });
+      await owner.db.orm.public.Team.create({ organizationId: ORG, name: 'Platform' });
       await seedInvitation(harness);
       await seedInvitation(harness, { expiresAt: new Date(Date.now() - MINUTE_MS) });
       await seedInvitation(harness, { status: 'accepted' });
@@ -101,8 +98,10 @@ describe('organizations', () => {
     const ensure = () => ensurePersonal(harness, USER);
 
     beforeEach(() =>
-      harness.owner.db.user.create({
-        data: { id: USER, name: '  Workspace Owner  ', email: 'person@test.local' },
+      harness.owner.db.orm.public.User.create({
+        id: USER,
+        name: '  Workspace Owner  ',
+        email: 'person@test.local',
       }),
     );
 
@@ -111,11 +110,11 @@ describe('organizations', () => {
 
       const id = await ensure();
 
-      const { name, slug } = await db.organization.findUniqueOrThrow({ where: { id } });
+      const { name, slug } = await db.orm.public.Organization.where({ id }).firstOrThrow();
       expect(name).toBe('Workspace Owner');
       expect(slug).toMatch(/^ws-[a-f0-9]{32}$/);
       expect(slug).not.toContain(USER.replace(/-/g, ''));
-      expect(await db.member.findMany()).toMatchObject([
+      expect(await db.orm.public.Member.all()).toMatchObject([
         { organizationId: id, userId: USER, role: SYSTEM_ROLES.OWNER },
       ]);
       const reported = await harness.reportedEvents('organizations');
@@ -133,12 +132,12 @@ describe('organizations', () => {
     });
 
     it('gets the first part of the email address when the user has no name', async () => {
-      await harness.owner.db.user.update({ where: { id: USER }, data: { name: '  ' } });
+      await harness.owner.db.orm.public.User.where({ id: USER }).updateFirst({ name: '  ' });
 
       const id = await ensure();
 
       expect(
-        await harness.owner.db.organization.findUniqueOrThrow({ where: { id } }),
+        await harness.owner.db.orm.public.Organization.where({ id }).firstOrThrow(),
       ).toMatchObject({ name: 'person' });
     });
 
@@ -147,21 +146,31 @@ describe('organizations', () => {
       await seedOrganizations(harness);
       await seedMember(harness, { userId: USER, organizationId: OTHER_ORG });
       await seedMember(harness, { userId: USER });
-      await db.member.updateMany({
-        where: { userId: USER, organizationId: ORG },
-        data: { createdAt: new Date('2026-01-01') },
+      await db.orm.public.Member.where({ userId: USER, organizationId: ORG }).updateAndCount({
+        createdAt: new Date('2026-01-01'),
       });
 
       expect(await ensure()).toBe(ORG);
-      expect(await db.organization.count()).toBe(2);
+      expect(
+        (await db.orm.public.Organization.aggregate((rows) => ({ total: rows.count() }))).total,
+      ).toBe(2);
     });
 
     it('is created one time for simultaneous sessions', async () => {
       const ids = await Promise.all(Array.from({ length: 5 }, ensure));
 
       expect(new Set(ids).size).toBe(1);
-      expect(await harness.owner.db.organization.count()).toBe(1);
-      expect(await harness.owner.db.member.count()).toBe(1);
+      expect(
+        (
+          await harness.owner.db.orm.public.Organization.aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(1);
+      expect(
+        (await harness.owner.db.orm.public.Member.aggregate((rows) => ({ total: rows.count() })))
+          .total,
+      ).toBe(1);
     });
 
     it('goes with the transaction of the caller', async () => {
@@ -174,7 +183,13 @@ describe('organizations', () => {
         }),
       ).rejects.toThrow('sign-up failed');
 
-      expect(await harness.owner.db.organization.count()).toBe(0);
+      expect(
+        (
+          await harness.owner.db.orm.public.Organization.aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(0);
       expect(await harness.reportedEvents('organizations')).toEqual([]);
     });
   });

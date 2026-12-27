@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { Readable } from 'node:stream';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
@@ -93,35 +94,34 @@ describe('upload', () => {
       { userId: ADMIN, role: SYSTEM_ROLES.ADMIN },
       { userId: VIEWER, role: SYSTEM_ROLES.VIEWER },
     ];
-    await db.organization.createMany({
-      data: [
-        { id: ORG, name: 'First', slug: 'first' },
-        { id: OTHER_ORG, name: 'Second', slug: 'second' },
-      ],
-    });
-    await db.user.createMany({
-      data: members.map(({ userId }) => ({
+    await db.orm.public.Organization.createAll([
+      { id: ORG, name: 'First', slug: 'first' },
+      { id: OTHER_ORG, name: 'Second', slug: 'second' },
+    ]);
+    await db.orm.public.User.createAll(
+      members.map(({ userId }) => ({
         id: userId,
         email: `${userId}@test.local`,
         name: 'Member',
         updatedAt: new Date(),
       })),
-    });
-    await db.member.createMany({
-      data: members.map((member) => ({ organizationId: ORG, ...member })),
-    });
+    );
+    await db.orm.public.Member.createAll(
+      members.map((member) => ({ organizationId: ORG, ...member })),
+    );
   }
 
   async function seed(values: Partial<StoredFileRow> = {}): Promise<StoredFileRow> {
     const file = fileRow({ organizationId: ORG, userId: USER, ...values });
-    await harness.owner.db.storedFile.create({ data: file });
+    await harness.owner.db.orm.public.StoredFile.create(file);
     return file;
   }
   const change = (id: string, data: { status?: string; deletedAt?: Date }) =>
-    harness.owner.db.storedFile.update({ where: { id }, data });
+    harness.owner.db.orm.public.StoredFile.where({ id }).updateFirst(data);
   const storedFile = (id: string) =>
-    harness.owner.db.storedFile.findUniqueOrThrow({ where: { id } });
-  const storedFiles = () => harness.owner.db.storedFile.findMany({ orderBy: { id: 'asc' } });
+    harness.owner.db.orm.public.StoredFile.where({ id }).firstOrThrow();
+  const storedFiles = () =>
+    harness.owner.db.orm.public.StoredFile.orderBy((row) => row.id.asc()).all();
   const confirm = (sourceKey = SOURCE_KEY, organizationId = ORG) =>
     harness.inOrganization(organizationId, () =>
       harness.execute(new ConfirmUploadCommand(organizationId, USER, sourceKey, 'request-1')),
@@ -284,7 +284,9 @@ describe('upload', () => {
       it('keeps the object when another request published the file first', async () => {
         storage.put(SOURCE_KEY, PNG);
         vi.spyOn(storage, 'readRange').mockImplementationOnce(async () => {
-          await harness.owner.db.storedFile.updateMany({ data: { status: READY } });
+          await harness.owner.db.orm.public.StoredFile.where(all()).updateAndCount({
+            status: READY,
+          });
           return JPEG;
         });
 
@@ -361,7 +363,7 @@ describe('upload', () => {
       const changeDuringCopy = (data: { status?: string; deletedAt?: Date }) => {
         const { finalize } = storage;
         vi.spyOn(storage, 'finalize').mockImplementationOnce(async (...copy) => {
-          await harness.owner.db.storedFile.updateMany({ data });
+          await harness.owner.db.orm.public.StoredFile.where(all()).updateAndCount(data);
           await finalize.apply(storage, copy);
         });
       };
@@ -424,7 +426,7 @@ describe('upload', () => {
         const data = fileRow({ organizationId: ORG, userId: USER, sourceKey: SOURCE_KEY });
 
         const outcome = harness.loseRaceTo(
-          () => harness.owner.writeTarget().storedFile.create({ data }),
+          () => harness.owner.writeTarget().orm.public.StoredFile.create(data),
           () => confirm(),
         );
 
@@ -749,7 +751,11 @@ describe('upload', () => {
       const deletedAt = new Date('2026-07-01');
 
       await harness.loseRaceTo(
-        () => harness.owner.writeTarget().storedFile.update({ where: { id }, data: { deletedAt } }),
+        () =>
+          harness.owner
+            .writeTarget()
+            .orm.public.StoredFile.where({ id })
+            .updateFirst({ deletedAt }),
         () => remove(id),
       );
 

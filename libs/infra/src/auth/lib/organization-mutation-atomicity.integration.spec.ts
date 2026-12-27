@@ -140,7 +140,7 @@ describe('Organization mutations are atomic (integration)', () => {
     vi.stubEnv('BETTER_AUTH_URL', ORIGIN);
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    const home = await prisma.db.organization.create({ data: { name: 'Home', slug: 'home' } });
+    const home = await prisma.db.orm.public.Organization.create({ name: 'Home', slug: 'home' });
     auth = createBetterAuth(prisma.db, { send: accept }, {} as I18nService, {
       session: { resolveOrganizationId: () => Promise.resolve(home.id) },
       organization: () => permissivePolicy,
@@ -160,36 +160,37 @@ describe('Organization mutations are atomic (integration)', () => {
   });
 
   async function arrange(): Promise<Scene> {
-    const { id: organizationId } = await prisma.db.organization.create({
-      data: { name: 'Fixture', slug: randomUUID() },
+    const { id: organizationId } = await prisma.db.orm.public.Organization.create({
+      name: 'Fixture',
+      slug: randomUUID(),
     });
-    await prisma.db.member.create({ data: { organizationId, userId: owner.id, role: 'owner' } });
-    const member = await prisma.db.member.create({
-      data: { organizationId, userId: colleague.id, role: 'member' },
+    await prisma.db.orm.public.Member.create({ organizationId, userId: owner.id, role: 'owner' });
+    const member = await prisma.db.orm.public.Member.create({
+      organizationId,
+      userId: colleague.id,
+      role: 'member',
     });
-    const team = await prisma.db.team.create({
-      data: { organizationId, name: 'First', memberCount: 1 },
+    const team = await prisma.db.orm.public.Team.create({
+      organizationId,
+      name: 'First',
+      memberCount: 1,
     });
-    await prisma.db.team.create({ data: { organizationId, name: 'Second' } });
-    await prisma.db.teamMember.create({ data: { teamId: team.id, userId: colleague.id } });
-    await prisma.db.invitation.create({
-      data: {
-        organizationId,
-        inviterId: owner.id,
-        email: 'invitee@example.test',
-        role: 'member',
-        expiresAt: new Date(Date.now() + 60_000),
-      },
+    await prisma.db.orm.public.Team.create({ organizationId, name: 'Second' });
+    await prisma.db.orm.public.TeamMember.create({ teamId: team.id, userId: colleague.id });
+    await prisma.db.orm.public.Invitation.create({
+      organizationId,
+      inviterId: owner.id,
+      email: 'invitee@example.test',
+      role: 'member',
+      expiresAt: new Date(Date.now() + 60_000),
     });
-    await prisma.db.apiKey.create({
-      data: {
-        organizationId,
-        createdById: owner.id,
-        name: 'Fixture',
-        prefix: 'fixture',
-        keyHash: randomUUID(),
-        scopes: [],
-      },
+    await prisma.db.orm.public.ApiKey.create({
+      organizationId,
+      createdById: owner.id,
+      name: 'Fixture',
+      prefix: 'fixture',
+      keyHash: randomUUID(),
+      scopes: [],
     });
     return { organizationId, memberId: member.id, teamId: team.id };
   }

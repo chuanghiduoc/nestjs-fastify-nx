@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { SYSTEM_ROLES, USER_STATUS } from '@nestjs-fastify-nx/shared';
@@ -73,15 +74,13 @@ describe('Users E2E', () => {
     // organization's members. What is refused is a role that does not carry member:read.
     it('returns 403 with Problem Details when the role lacks member:read', async () => {
       const prisma = ctx.prisma.db;
-      const membership = await prisma.member.findFirstOrThrow();
-      await prisma.organizationRole.create({
-        data: {
-          organizationId: membership.organizationId,
-          role: 'no-access',
-          permission: JSON.stringify({ file: ['read'] }),
-        },
+      const membership = await prisma.orm.public.Member.firstOrThrow();
+      await prisma.orm.public.OrganizationRole.create({
+        organizationId: membership.organizationId,
+        role: 'no-access',
+        permission: JSON.stringify({ file: ['read'] }),
       });
-      await prisma.member.updateMany({ data: { role: 'no-access' } });
+      await prisma.orm.public.Member.where(all()).updateAndCount({ role: 'no-access' });
 
       const res = await request(ctx.app.getHttpServer())
         .get('/api/v1/admin/users')
@@ -95,14 +94,19 @@ describe('Users E2E', () => {
 
     it('lists only members of the caller organization', async () => {
       const prisma = ctx.prisma.db;
-      const outsider = await prisma.user.create({
-        data: { email: 'outsider@example.com', name: 'Outsider', updatedAt: new Date() },
+      const outsider = await prisma.orm.public.User.create({
+        email: 'outsider@example.com',
+        name: 'Outsider',
+        updatedAt: new Date(),
       });
-      const otherOrg = await prisma.organization.create({
-        data: { name: 'Other', slug: `other-${Date.now()}` },
+      const otherOrg = await prisma.orm.public.Organization.create({
+        name: 'Other',
+        slug: `other-${Date.now()}`,
       });
-      await prisma.member.create({
-        data: { organizationId: otherOrg.id, userId: outsider.id, role: 'owner' },
+      await prisma.orm.public.Member.create({
+        organizationId: otherOrg.id,
+        userId: outsider.id,
+        role: 'owner',
       });
 
       const res = await request(ctx.app.getHttpServer())
@@ -145,9 +149,8 @@ describe('Users E2E', () => {
       const owner = await signUpActor(ctx, 'filter-owner');
       const viewer = await signUpActor(ctx, 'filter-viewer');
       await join(ctx, owner, viewer, SYSTEM_ROLES.VIEWER);
-      await ctx.prisma.db.user.update({
-        where: { id: viewer.userId },
-        data: { status: USER_STATUS.INACTIVE },
+      await ctx.prisma.db.orm.public.User.where({ id: viewer.userId }).updateFirst({
+        status: USER_STATUS.INACTIVE,
       });
       const list = async (query: object) => {
         const res = await request(ctx.app.getHttpServer())

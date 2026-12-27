@@ -30,10 +30,10 @@ purge objects after a user row is gone.
 `tools/generators/src/eslint-rules/table-ownership.map.mjs` is the single source of truth. Every
 Prisma model has one owner: a context folder (`modules/<ctx>`) or an infra folder for tables that no
 context owns (`infra/messaging` for `outbox_events`, `infra/auth` for `accounts` and
-`verifications`). A spec fails when a model in `prisma/schema.prisma` has no owner.
+`verifications`). A spec fails when a model in `prisma/contract.prisma` has no owner.
 
 The lint rule runs in `libs/modules/src/**`, `libs/infra/src/**` and `apps/*/src/**`. It reports a
-Prisma delegate call, a relation key inside a query, or a raw-SQL table name when the accessor does
+query of a model, a relation inside a query, or a raw-SQL table name when the accessor does
 not own the table. **Only the owner writes a table.** `TABLE_GRANTS` has no field that permits a write.
 It declares each read of a table of another owner, with a reason and the spec that covers it:
 

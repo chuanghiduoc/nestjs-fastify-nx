@@ -71,19 +71,14 @@ export class ApiKeysController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListApiKeysFilterDto,
   ): Promise<ListResponseDto<ApiKeyResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListApiKeysQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         includeRevoked: filter.includeRevoked,
       }),
     );
 
-    return toCursorListResponse({
-      url: API_KEYS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: API_KEYS_PATH, items: data, hasMore, lastCursor });
   }
 
   @Post()

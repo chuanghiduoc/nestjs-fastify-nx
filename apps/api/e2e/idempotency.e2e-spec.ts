@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
@@ -141,7 +142,10 @@ describe('Idempotency E2E', () => {
     expect(second.body).toEqual(first.body);
     expect(first.body.status).toBe('READY');
     expect(first.body.url).toBeUndefined();
-    expect(await ctx.prisma.db.storedFile.count()).toBe(1);
+    expect(
+      (await ctx.prisma.db.orm.public.StoredFile.aggregate((rows) => ({ total: rows.count() })))
+        .total,
+    ).toBe(1);
   });
 
   it('does not engage without an Idempotency-Key header', async () => {
@@ -165,7 +169,7 @@ describe('Idempotency E2E', () => {
   it.each(['/api/v1/api-keys', '/api/v1/api-keys/'])(
     'never replays the one-shot API key returned by POST %s',
     async (url) => {
-      await ctx.prisma.db.user.updateMany({ data: { emailVerified: true } });
+      await ctx.prisma.db.orm.public.User.where(all()).updateAndCount({ emailVerified: true });
       const key = freshKey();
       const body = { name: 'CI bot', scopes: [PERMISSIONS.FEATURE_FLAG_READ] };
 

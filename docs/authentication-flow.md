@@ -14,7 +14,7 @@ API. A Nest guard does not protect Better Auth endpoints.
 | Authenticate REST and GraphQL requests           | Auth guard                        | `libs/infra/src/auth/lib/better-auth.guard.ts`                          |
 | Tenant business permissions                      | Authorization adapter             | `libs/infra/src/authorization`                                          |
 | Organization plugin endpoint permissions         | Better Auth organization plugin   | `organization-access-control.ts`                                        |
-| Durable events for auth-owned tables             | PostgreSQL triggers               | `prisma/migrations/20260501000000_init/migration.sql`                   |
+| Durable events for auth-owned tables             | PostgreSQL triggers               | `prisma/migrations/app/20260501T0000_init/init.sql`                     |
 
 ## Sign-up and sign-in
 
@@ -127,7 +127,7 @@ The API records a link the first time a request opens it. The record is a hash o
 token, because different spellings of one signature are all valid. A request that opens the same link again
 answers `401 INVALID_TOKEN`, and the user has to ask for a new email change. This also holds when two
 requests open the link at the same time: the record is a row in `verifications`, and the unique index
-`verifications_used_email_change_link_idx` in the init migration accepts one row for a link.
+`verifications_used_email_change_link_idx_9e1842aa` in the init migration accepts one row for a link.
 
 A link stays unused when the session cannot be read, when the account of the session is not active, or
 when the browser is signed in to another account. After these checks, a link counts as opened even
@@ -135,7 +135,7 @@ when the step after it fails, for example when the message for the next
 step could not be queued (see "A reset, verification or invitation email never arrives" in
 `troubleshooting.md`). The user then has to start the change again. The purge of the scheduler removes
 the record with the other expired verifications. A project that went to production before this index
-adds it in a migration of its own, because `prisma migrate deploy` does not apply a changed `init`.
+adds it in a migration of its own, because `prisma db migrate` does not apply a changed `init`.
 
 The request `POST /api/auth/change-email` names the proposed address in `newEmail`. It is covered by
 the strict network limit, and, like the routes that send mail, it has a per-route account bucket of

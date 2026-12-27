@@ -31,14 +31,14 @@ function isMercuriusClientError(original: Error): boolean {
 }
 
 // Same rule GlobalExceptionFilter applies to REST. A GraphQL-level error (syntax, validation) has
-// no originalError and only describes the client's own query, so it is not internal.
+// no cause and only describes the client's own query, so it is not internal.
 function isInternalFailure(error: GraphQLError): boolean {
-  const original = error.originalError;
+  const original = error.cause;
   if (!original || original instanceof ClientGraphqlError) return false;
   // A domain failure is raised for the client to act on and never denotes an internal fault, so it
   // is readable here without being an HttpException — the transport, not the domain, owns status.
   if (isDomainException(original)) return false;
-  if (isMercuriusClientError(original)) return false;
+  if (original instanceof Error && isMercuriusClientError(original)) return false;
   if (original instanceof HttpException) {
     return original.getStatus() >= HttpStatus.INTERNAL_SERVER_ERROR;
   }
@@ -46,7 +46,7 @@ function isInternalFailure(error: GraphQLError): boolean {
 }
 
 function isServerFault(error: GraphQLError): boolean {
-  const original = error.originalError;
+  const original = error.cause;
   return (
     isInternalFailure(error) || (isDomainException(original) && original.kind === 'unavailable')
   );
@@ -67,7 +67,7 @@ function report(failure: Error): void {
   });
 }
 
-// originalError is dropped deliberately — carrying it forward puts the message back into the
+// The cause is dropped deliberately — carrying it forward puts the message back into the
 // serialized error.
 function mask(error: GraphQLError): GraphQLError {
   return new GraphQLError(MASKED_MESSAGE, {
@@ -87,13 +87,13 @@ function mask(error: GraphQLError): GraphQLError {
  * message while REST answers "Internal Server Error".
  *
  * Masking runs before delegating because the default formatter serializes eagerly and flattens
- * nested validation errors — afterwards there is no `originalError` left to judge by. Every server
+ * nested validation errors — afterwards there is no `cause` left to judge by. Every server
  * fault is reported here, because an error outside a resolver never reaches GlobalExceptionFilter.
  */
 export function createGraphqlErrorFormatter() {
   return (execution: Execution, context: MercuriusContext) => {
     const errors = execution.errors.map((error) => {
-      if (isServerFault(error)) report(error.originalError ?? error);
+      if (isServerFault(error)) report(error.cause instanceof Error ? error.cause : error);
       return isInternalFailure(error) ? mask(error) : error;
     });
     return defaultErrorFormatter({ ...execution, errors }, context);

@@ -8,11 +8,9 @@
  * (e.g. argon2) yields output that Better Auth's signin path cannot verify.
  *
  * This seed talks to Postgres through the `pg` driver directly rather than the
- * Prisma Client. The Prisma 7 `prisma-client` generator emits the client as
- * TypeScript into `libs/infra/src/database/generated/prisma`, but the migration image
- * that runs this script (`node prisma/seed.mjs`) is a pruned, bundle-only image
- * — it carries `dist/apps/migration` + `prisma/` but not `libs/`, so the
- * generated client is simply not present at runtime. `pg` and `better-auth` are
+ * Prisma client. The migration image that runs this script (`node prisma/seed.mjs`) is a
+ * pruned, bundle-only image. It carries `dist/apps/migration` + `prisma/` but not `libs/`, so
+ * the emitted contract is not present at runtime. `pg` and `better-auth` are
  * declared as seed runtime deps (see apps/migration/webpack.config.js) and are
  * installed in the image, so raw SQL is the dependency-safe path here. `id`
  * defaults to a database-generated UUIDv7, so nothing here needs the ORM.

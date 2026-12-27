@@ -15,7 +15,6 @@ Copy `.env.example` to `.env` and fill in the values.
 | `DATABASE_IDLE_TIMEOUT_MS`        | `10000`                                                   | No          | Idle connection timeout                                                                                                                                               |
 | `DATABASE_CONNECTION_TIMEOUT_MS`  | `5000`                                                    | No          | Connection acquire timeout                                                                                                                                            |
 | `DATABASE_STATEMENT_TIMEOUT_MS`   | `30000`                                                   | No          | Per-statement timeout. The client stops 5 seconds later if the server does not answer                                                                                 |
-| `DATABASE_TX_MAX_WAIT_MS`         | `10000`                                                   | No          | Wait for a pool connection before a transaction starts                                                                                                                |
 | `DATABASE_TX_TIMEOUT_MS`          | `30000`                                                   | No          | Maximum duration of one interactive transaction. Keep it below `idle_in_transaction_session_timeout` (40 s) in `provision-runtime-roles.sh`                           |
 | `DATABASE_APPLICATION_NAME`       | `nestjs-fastify-api`                                      | No          | Surfaced in `pg_stat_activity`. The worker and the scheduler default to `nestjs-fastify-worker` and `nestjs-fastify-scheduler`                                        |
 | `DB_PASSWORD_FILE`                | —                                                         | No          | Docker/Kubernetes secret file injected into password-less DB URLs                                                                                                     |
@@ -330,13 +329,13 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 
 ## Seeding
 
-| Variable                   | Default | Required     | Description                                                                        |
-| -------------------------- | ------- | ------------ | ---------------------------------------------------------------------------------- |
-| `RUN_SEED`                 | `false` | No           | When `true`, the migration container runs `prisma/seed.mjs` after `migrate deploy` |
-| `SEED_ADMIN_EMAIL`         | —       | When seeding | Admin email; the seed creates a `User` + `Account` row pair                        |
-| `SEED_ADMIN_PASSWORD`      | —       | When seeding | Admin password, scrypt-hashed via `better-auth/crypto`                             |
-| `MIGRATION_MAX_ATTEMPTS`   | `10`    | No           | Cold-start retry count for `prisma migrate deploy`                                 |
-| `MIGRATION_RETRY_DELAY_MS` | `1500`  | No           | Non-blocking delay between migration attempts                                      |
+| Variable                   | Default | Required     | Description                                                                           |
+| -------------------------- | ------- | ------------ | ------------------------------------------------------------------------------------- |
+| `RUN_SEED`                 | `false` | No           | When `true`, the migration container runs `prisma/seed.mjs` after `prisma db migrate` |
+| `SEED_ADMIN_EMAIL`         | —       | When seeding | Admin email; the seed creates a `User` + `Account` row pair                           |
+| `SEED_ADMIN_PASSWORD`      | —       | When seeding | Admin password, scrypt-hashed via `better-auth/crypto`                                |
+| `MIGRATION_MAX_ATTEMPTS`   | `10`    | No           | Cold-start retry count for `prisma db migrate`                                        |
+| `MIGRATION_RETRY_DELAY_MS` | `1500`  | No           | Non-blocking delay between migration attempts                                         |
 
 ## Eventing & Outbox
 

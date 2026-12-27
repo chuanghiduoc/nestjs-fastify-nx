@@ -27,10 +27,8 @@ export class UserResolver {
   @Query(() => UserType, { name: 'me', nullable: true })
   @AnySignedInCaller()
   async me(@CurrentUser() user: AuthenticatedSession): Promise<UserType | null> {
-    const userId = user.userId;
-
     try {
-      return await this.queryBus.execute(new GetUserProfileQuery(userId));
+      return await this.queryBus.execute(new GetUserProfileQuery(user.userId));
     } catch (err) {
       // Session valid but the account was deleted. `me` is nullable, so surface null instead of an
       // error — matched on the domain kind, not an HTTP status this transport does not own.
@@ -47,18 +45,8 @@ export class UserResolver {
     @CurrentUser() user: AuthenticatedSession,
     @Args() args: ListUsersCursorArgs,
   ): Promise<UserCursorPageType> {
-    const result = await this.queryBus.execute(
-      new ListMembersQuery(requireOrganizationId(user), args.limit, {
-        startingAfter: args.startingAfter,
-        role: args.role,
-        status: args.status,
-        search: args.search,
-      }),
+    return this.queryBus.execute(
+      new ListMembersQuery(requireOrganizationId(user), args.limit, args),
     );
-    return {
-      data: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    };
   }
 }

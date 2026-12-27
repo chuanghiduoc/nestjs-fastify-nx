@@ -1,4 +1,9 @@
-import { isOwnerRetainedViolation, type PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import {
+  holdTransactionLock,
+  isOwnerRetainedViolation,
+  type DatabaseQueries,
+} from '@nestjs-fastify-nx/infra/database';
+import { param } from '@prisma/orm-postgres/runtime';
 import { USER_STATUS } from '@nestjs-fastify-nx/shared';
 import type {
   InvitationLock,
@@ -11,21 +16,20 @@ import type {
 import { lockAndCountRoles } from './lock-and-count-roles.query';
 
 export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRepositoryPort {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly client: DatabaseQueries) {}
 
   async findMemberRole({ organizationId, userId }: MembershipKey): Promise<string | null> {
-    const member = await this.prisma.member.findUnique({
-      where: { organizationId_userId: { organizationId, userId } },
-      select: { role: true },
-    });
+    const member = await this.client.orm.public.Member.where({ organizationId, userId })
+      .select('role')
+      .first();
     return member?.role ?? null;
   }
 
   async findActiveMemberRole({ organizationId, userId }: MembershipKey): Promise<string | null> {
-    const member = await this.prisma.member.findFirst({
-      where: { organizationId, userId, user: { status: USER_STATUS.ACTIVE } },
-      select: { role: true },
-    });
+    const member = await this.client.orm.public.Member.where({ organizationId, userId })
+      .where((row) => row.user.some({ status: USER_STATUS.ACTIVE }))
+      .select('role')
+      .first();
     return member?.role ?? null;
   }
 
@@ -34,63 +38,72 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
     organizationId,
     organizationSlug,
   }: MembershipReference): Promise<Membership | null> {
-    return this.prisma.member.findFirst({
-      where: {
-        userId,
-        organization: organizationSlug ? { slug: organizationSlug } : { id: organizationId },
-      },
-      select: { organizationId: true, role: true },
-    });
+    return this.client.orm.public.Member.where({ userId })
+      .with((query) =>
+        organizationSlug
+          ? query.where((row) => row.organization.some({ slug: organizationSlug }))
+          : organizationId && query.where({ organizationId }),
+      )
+      .select('organizationId', 'role')
+      .first();
   }
 
   async findRolePermissions(organizationId: string, roles: readonly string[]): Promise<string[]> {
-    const rows = await this.prisma.organizationRole.findMany({
-      where: { organizationId, role: { in: [...roles] } },
-      select: { permission: true },
-    });
+    const rows = await this.client.orm.public.OrganizationRole.where({ organizationId })
+      .where((row) => row.role.in([...roles]))
+      .select('permission')
+      .all();
     return rows.map(({ permission }) => permission);
   }
 
-  countRoles(organizationId: string, roles: readonly string[]): Promise<number> {
-    return this.prisma.organizationRole.count({
-      where: { organizationId, role: { in: [...roles] } },
-    });
+  async countRoles(organizationId: string, roles: readonly string[]): Promise<number> {
+    const { matching } = await this.client.orm.public.OrganizationRole.where({ organizationId })
+      .where((row) => row.role.in([...roles]))
+      .aggregate((rows) => ({ matching: rows.count() }));
+    return matching;
   }
 
   async lockInvitation({ organizationId, email, roles }: InvitationLock): Promise<void> {
-    const key = `invitation:${organizationId}:${email.toLowerCase()}`;
-    await this.prisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-    await this.prisma.$executeRaw`
+    await holdTransactionLock(this.client, `invitation:${organizationId}:${email.toLowerCase()}`);
+    await this.client.execute(
+      this.client.raw.sql`
       SELECT 1
         FROM "organization_roles"
        WHERE "organizationId" = ${organizationId}::uuid
-         AND "role" = ANY (${[...roles]}::text[])
+         AND "role" = ANY (string_to_array(${roles.join(',')}, ','))
        ORDER BY "id"
-         FOR KEY SHARE`;
+         FOR KEY SHARE`
+        .affectedCount()
+        .build(),
+    );
   }
 
   async lockRole(organizationId: string, { id, name }: RoleReference): Promise<string | null> {
     const idWithoutName = name === undefined ? id : undefined;
-    const [target] = await this.prisma.$queryRaw<{ role: string }[]>`
+    const [target] = await this.client.query(
+      this.client.raw.sql`
       SELECT "role"
         FROM "organization_roles"
        WHERE "organizationId" = ${organizationId}::uuid
-         AND ("role" = ${name ?? null}::text OR "id" = ${idWithoutName ?? null}::uuid)
-         FOR UPDATE`;
+         AND ("role" = ${param(name ?? null, { codecId: 'pg/text@1' })} OR "id" = ${param(idWithoutName ?? null, { codecId: 'pg/uuid@1' })})
+         FOR UPDATE`
+        .returnsRow({ role: 'pg/text@1' })
+        .build(),
+    );
     return target?.role ?? null;
   }
 
   lockAndCountRoles(organizationId: string): Promise<number> {
-    return lockAndCountRoles(this.prisma, organizationId);
+    return lockAndCountRoles(this.client, organizationId);
   }
 
   async lockMemberRemoval(organizationId: string): Promise<void> {
-    const key = `member-removal:${organizationId}`;
-    await this.prisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await holdTransactionLock(this.client, `member-removal:${organizationId}`);
   }
 
   async hasPendingInvitation(organizationId: string, role: string): Promise<boolean> {
-    const [pending] = await this.prisma.$queryRaw<{ found: boolean }[]>`
+    const [pending] = await this.client.query(
+      this.client.raw.sql`
       SELECT EXISTS (
         SELECT 1
           FROM "invitations"
@@ -98,12 +111,16 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
            AND "status" = 'pending'
            AND "expiresAt" > NOW()
            AND ${role} = ANY (parse_member_roles("role"))
-      ) AS found`;
+      ) AS found`
+        .returnsRow({ found: 'pg/bool@1' })
+        .build(),
+    );
     return pending?.found ?? false;
   }
 
   async isLastOwnerOfOthers(userId: string): Promise<boolean> {
-    const [row] = await this.prisma.$queryRaw<{ stranded: boolean }[]>`
+    const [row] = await this.client.query(
+      this.client.raw.sql`
       SELECT EXISTS (
         SELECT 1
           FROM "members" AS owned
@@ -122,12 +139,15 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
                 AND other."userId" <> owned."userId"
                 AND 'owner' = ANY (parse_member_roles(other."role"))
            )
-      ) AS stranded`;
+      ) AS stranded`
+        .returnsRow({ stranded: 'pg/bool@1' })
+        .build(),
+    );
     return row?.stranded ?? false;
   }
 
   async deleteMemberships(userId: string): Promise<void> {
-    await this.prisma.member.deleteMany({ where: { userId } });
+    await this.client.orm.public.Member.where({ userId }).deleteAndCount();
   }
 
   isOwnerRequiredViolation(error: unknown): boolean {

@@ -82,3 +82,6 @@ docs/superpowers/
 .vitest
 
 .workbuddy-ai/
+
+# Local refs of the Prisma CLI
+prisma/migrations/app/refs/

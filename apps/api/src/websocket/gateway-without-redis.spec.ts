@@ -22,7 +22,7 @@ describe('gateway that starts while Redis does not accept connections', () => {
   const recordRejection = (reason: unknown) => {
     rejections.push(reason instanceof Error ? reason.message : String(reason));
   };
-  let others: NodeJS.UnhandledRejectionListener[] = [];
+  let others: ((reason: unknown, promise: Promise<unknown>) => void)[] = [];
 
   afterEach(() => {
     process.off('unhandledRejection', recordRejection);

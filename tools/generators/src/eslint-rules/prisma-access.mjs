@@ -1,6 +1,4 @@
-const PRISMA_CLIENT_SEGMENT = '/generated/prisma/';
-const PRISMA_NAMESPACE_FILE = '/generated/prisma/internal/prismaNamespace.ts';
-const CLIENT_MARKER = '$queryRaw';
+const PRISMA_PACKAGES = '/node_modules/@prisma/';
 const SQL_IDENTIFIER = String.raw`(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_$]*)`;
 const TABLE_KEYWORD =
   /\b(INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?|(?:ALTER|DROP)\s+TABLE(?:\s+IF\s+EXISTS)?|UPDATE|INTO|FROM|JOIN|USING|TABLE)\b/gi;
@@ -17,25 +15,12 @@ const END_OF_SOURCES =
 const LITERAL_OR_WORD =
   /[eE]'(?:[^'\\]|\\[\s\S]|'')*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|[A-Za-z_][\w$]*|(\$(?:[A-Za-z_]\w*)?\$)([\s\S]*?)\1/y;
 const SOURCE_TOKEN = /'(?:[^']|'')*'|"(?:[^"]|"")*"|[A-Za-z_][\w$]*|[\s\S]/g;
-export const SQL_FRAGMENTS = new Set(['sql', 'raw', 'join', 'empty']);
-export const RAW_METHODS = new Map([
-  ['$queryRaw', 'read'],
-  ['$queryRawUnsafe', 'read'],
-  ['$executeRaw', 'write'],
-  ['$executeRawUnsafe', 'write'],
-]);
-
-function splitPath(filename) {
-  return String(filename ?? '')
-    .replace(/\\/g, '/')
-    .split('/');
-}
 
 export function normalizePath(filename) {
-  return String(filename).replace(/\\/g, '/');
+  return filename.replaceAll('\\', '/');
 }
 
-function sequenceIndex(segments, sequence) {
+export function sequenceIndex(segments, sequence) {
   return segments.findIndex((_segment, index) =>
     sequence.every((expected, offset) => segments[index + offset] === expected),
   );
@@ -49,7 +34,7 @@ function groupAccessorOf(segments, group) {
 }
 
 export function accessorOf(filename) {
-  const segments = splitPath(filename);
+  const segments = normalizePath(filename).split('/');
   const groupAccessor = groupAccessorOf(segments, 'modules') ?? groupAccessorOf(segments, 'infra');
   if (groupAccessor) return groupAccessor;
   const appIndex = segments.findIndex(
@@ -58,19 +43,13 @@ export function accessorOf(filename) {
   return appIndex === -1 ? undefined : `apps/${segments[appIndex + 1]}`;
 }
 
-export function delegateNameOf(model) {
-  return model.charAt(0).toLowerCase() + model.slice(1);
+export function literalText(type) {
+  return type?.isStringLiteral() ? type.value : undefined;
 }
 
-function declaredInPrismaClient(symbol) {
+function isDeclaredByPrisma(symbol) {
   return (symbol?.declarations ?? []).some((declaration) =>
-    normalizePath(declaration.getSourceFile().fileName).includes(PRISMA_CLIENT_SEGMENT),
-  );
-}
-
-function isPrismaNamespaceSymbol(symbol) {
-  return (symbol?.declarations ?? []).some((declaration) =>
-    normalizePath(declaration.getSourceFile().fileName).endsWith(PRISMA_NAMESPACE_FILE),
+    normalizePath(declaration.getSourceFile().fileName).includes(PRISMA_PACKAGES),
   );
 }
 
@@ -93,26 +72,6 @@ export function propertyKeyName(property) {
     return property.key.value;
   }
   return undefined;
-}
-
-export function isCalledInPlace(memberNode) {
-  const { parent } = memberNode;
-  if (parent.type === 'TaggedTemplateExpression') return parent.tag === memberNode;
-  return parent.type === 'CallExpression' && parent.callee === memberNode;
-}
-
-export function rawSqlText(memberNode) {
-  const parent = memberNode.parent;
-  if (parent?.type === 'TaggedTemplateExpression' && parent.tag === memberNode) {
-    return parent.quasi.quasis.map((quasi) => quasi.value.cooked ?? '').join(' ');
-  }
-  if (parent?.type !== 'CallExpression' || parent.callee !== memberNode) return '';
-  const [query] = parent.arguments;
-  if (query?.type === 'Literal' && typeof query.value === 'string') return query.value;
-  if (query?.type === 'TemplateLiteral') {
-    return query.quasis.map((quasi) => quasi.value.cooked ?? '').join(' ');
-  }
-  return '';
 }
 
 function unquotedTableName(identifier) {
@@ -205,10 +164,10 @@ function tableReferences(statement) {
   });
 }
 
-export function rawSqlTables(sql, methodMode) {
+export function rawSqlTables(sql, defaultMode) {
   const references = tableReferences(sql);
   const writesNoKnownTarget =
-    methodMode === 'write' && !references.some(({ mode }) => mode === 'write');
+    defaultMode === 'write' && !references.some(({ mode }) => mode === 'write');
   const tables = new Map();
   for (const { table, mode } of references) {
     if (tables.get(table) === 'write') continue;
@@ -225,16 +184,26 @@ export function typesOf(context, ruleName) {
     );
   }
   const checker = services.program.getTypeChecker();
-  const tsNodeOf = (node) => services.esTreeNodeToTSNodeMap.get(node);
-  const typeOf = (node) => checker.getNonNullableType(checker.getTypeAtLocation(tsNodeOf(node)));
+  const typeOf = (node) =>
+    checker.getNonNullableType(checker.getTypeAtLocation(services.esTreeNodeToTSNodeMap.get(node)));
+
+  function prismaTypeOf(node) {
+    const type = typeOf(node);
+    if (isDeclaredByPrisma(type.aliasSymbol)) {
+      return { name: type.aliasSymbol.name, typeArguments: type.aliasTypeArguments ?? [] };
+    }
+    if (!isDeclaredByPrisma(type.symbol)) return undefined;
+    return { name: type.symbol.name, typeArguments: checker.getTypeArguments(type) };
+  }
+
+  function literalPropertyOf(node, name) {
+    const property = checker.getPropertyOfType(typeOf(node), name);
+    return literalText(property && checker.getTypeOfSymbol(property));
+  }
 
   return {
-    checker,
-    tsNodeOf,
-    esTreeNodeOf: (tsNode) => services.tsNodeToESTreeNodeMap.get(tsNode),
     typeNameOf: (node) => typeOf(node).symbol?.name,
-    isPrismaClient: (node) =>
-      declaredInPrismaClient(checker.getPropertyOfType(typeOf(node), CLIENT_MARKER)),
-    isPrismaNamespace: (node) => isPrismaNamespaceSymbol(typeOf(node).symbol),
+    prismaTypeOf,
+    literalPropertyOf,
   };
 }

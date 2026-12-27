@@ -2,10 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   PrismaService,
   isForeignKeyViolation,
+  isUniqueViolation,
   jsonObjectOrEmpty,
+  type JsonValue,
 } from '@nestjs-fastify-nx/infra/database';
-import { Prisma } from '@nestjs-fastify-nx/infra/database';
-import { keysetAfter, takePage } from '@nestjs-fastify-nx/shared';
+import { takePage } from '@nestjs-fastify-nx/shared';
 import { Notification } from './notification.entity';
 import type {
   FindNotificationsCursorOptions,
@@ -13,26 +14,10 @@ import type {
   NotificationRepositoryPort,
 } from './notification-repository.port';
 
-type NotificationRow = {
-  id: string;
-  organizationId: string;
-  userId: string;
-  type: string;
-  title: string;
-  body: string;
-  data: Prisma.JsonValue;
-  readAt: Date | null;
-  createdAt: Date;
-};
-
 const RECIPIENT_FOREIGN_KEYS: readonly string[] = [
   'notifications_userId_fkey',
   'notifications_organizationId_fkey',
 ];
-
-function toEntity(row: NotificationRow): Notification {
-  return Notification.reconstitute({ ...row, data: jsonObjectOrEmpty(row.data) });
-}
 
 @Injectable()
 export class PrismaNotificationRepository implements NotificationRepositoryPort {
@@ -44,54 +29,63 @@ export class PrismaNotificationRepository implements NotificationRepositoryPort 
     options: FindNotificationsCursorOptions,
   ): Promise<FindNotificationsCursorResult> {
     const { organizationId, userId, startingAfter, limit, unreadOnly } = options;
-
-    const where: Prisma.NotificationWhereInput = { organizationId, userId };
-    if (unreadOnly) where.readAt = null;
-    if (startingAfter) where.AND = [keysetAfter(startingAfter)];
-
     const rows = await this.prisma.runTenantScoped(
-      (client) =>
-        client.notification.findMany({
-          where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: limit + 1,
-        }),
+      ({ orm }) =>
+        orm.public.Notification.where({ organizationId, userId })
+          .with((query) => unreadOnly && query.where({ readAt: null }))
+          .orderBy([(row) => row.createdAt.desc(), (row) => row.id.desc()])
+          .with(
+            (query) =>
+              startingAfter &&
+              query
+                .where((row) => row.createdAt.lte(startingAfter.createdAt))
+                .cursor(startingAfter),
+          )
+          .limit(limit + 1)
+          .all(),
       { readOnly: true },
     );
 
     const { items, hasMore } = takePage(rows, limit);
-    return { items: items.map(toEntity), hasMore };
+    return {
+      items: items.map((row) =>
+        Notification.reconstitute({ ...row, data: jsonObjectOrEmpty(row.data) }),
+      ),
+      hasMore,
+    };
   }
 
   async countUnread(organizationId: string, userId: string): Promise<number> {
-    return this.prisma.runTenantScoped(
-      (client) => client.notification.count({ where: { organizationId, userId, readAt: null } }),
+    const { unread } = await this.prisma.runTenantScoped(
+      ({ orm }) =>
+        orm.public.Notification.where({ organizationId, userId, readAt: null }).aggregate(
+          (rows) => ({ unread: rows.count() }),
+        ),
       { readOnly: false },
     );
+    return unread;
   }
 
   async create(notification: Notification): Promise<void> {
     try {
       await this.prisma.runTenantScoped(
-        (client) =>
-          client.notification.create({
-            data: {
-              id: notification.id,
-              organizationId: notification.organizationId,
-              userId: notification.userId,
-              type: notification.type,
-              title: notification.title,
-              body: notification.body,
-              data: notification.data as Prisma.InputJsonValue,
-              createdAt: notification.createdAt,
-            },
+        ({ orm }) =>
+          orm.public.Notification.create({
+            id: notification.id,
+            organizationId: notification.organizationId,
+            userId: notification.userId,
+            type: notification.type,
+            title: notification.title,
+            body: notification.body,
+            data: notification.data as JsonValue,
+            createdAt: notification.createdAt,
           }),
         { readOnly: false },
       );
     } catch (err) {
       // A deterministic id makes outbox redelivery collide on the primary key; that is the
       // idempotency signal, not a failure.
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (isUniqueViolation(err)) {
         this.logger.debug(`notifications duplicate id=${notification.id} — redelivery, ignoring`);
         return;
       }
@@ -111,52 +105,52 @@ export class PrismaNotificationRepository implements NotificationRepositoryPort 
     id: string,
     readAt: Date,
   ): Promise<boolean> {
-    const { count } = await this.prisma.runTenantScoped(
-      (client) =>
-        client.notification.updateMany({
-          where: { id, organizationId, userId, readAt: null },
-          data: { readAt },
+    const updated = await this.prisma.runTenantScoped(
+      ({ orm }) =>
+        orm.public.Notification.where({ id, organizationId, userId, readAt: null }).updateAndCount({
+          readAt,
         }),
       { readOnly: false },
     );
-    return count > 0;
+    return updated > 0;
   }
 
   async markAllRead(organizationId: string, userId: string, readAt: Date): Promise<number> {
-    const { count } = await this.prisma.runTenantScoped(
-      (client) =>
-        client.notification.updateMany({
-          where: { organizationId, userId, readAt: null },
-          data: { readAt },
+    return this.prisma.runTenantScoped(
+      ({ orm }) =>
+        orm.public.Notification.where({ organizationId, userId, readAt: null }).updateAndCount({
+          readAt,
         }),
       { readOnly: false },
     );
-    return count;
   }
 
   async exists(organizationId: string, userId: string, id: string): Promise<boolean> {
     const row = await this.prisma.runTenantScoped(
-      (client) =>
-        client.notification.findFirst({
-          where: { id, organizationId, userId },
-          select: { id: true },
-        }),
+      ({ orm }) =>
+        orm.public.Notification.where({ id, organizationId, userId }).select('id').first(),
       { readOnly: false },
     );
     return row !== null;
   }
 
-  deleteReadOlderThan(retentionDays: number, limit: number): Promise<number> {
-    return this.prisma.runTenantScoped(
-      (client) => client.$executeRaw`
-        DELETE FROM "notifications"
-         WHERE id IN (
-           SELECT id FROM "notifications"
-            WHERE "createdAt" < NOW() - (${String(retentionDays)} || ' days')::interval
-              AND "readAt" IS NOT NULL
-            LIMIT ${limit}
-         )`,
+  async deleteReadOlderThan(retentionDays: number, limit: number): Promise<number> {
+    const { affectedRows } = await this.prisma.runTenantScoped(
+      (client) =>
+        client.execute(
+          client.raw.sql`
+            DELETE FROM "notifications"
+             WHERE id IN (
+               SELECT id FROM "notifications"
+                WHERE "createdAt" < NOW() - make_interval(days => ${retentionDays})
+                  AND "readAt" IS NOT NULL
+                LIMIT ${limit}
+             )`
+            .affectedCount()
+            .build(),
+        ),
       { readOnly: false },
     );
+    return affectedRows;
   }
 }

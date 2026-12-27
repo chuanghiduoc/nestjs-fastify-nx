@@ -13,7 +13,7 @@ export interface TestContainers {
 
 const MAX_CONNECTIONS_OF_PARALLEL_WORKERS = 500;
 
-export const EPHEMERAL_POSTGRES_COMMAND = [
+const EPHEMERAL_POSTGRES_COMMAND = [
   'postgres',
   '-c',
   'fsync=off',
@@ -25,15 +25,18 @@ export const EPHEMERAL_POSTGRES_COMMAND = [
   `max_connections=${MAX_CONNECTIONS_OF_PARALLEL_WORKERS}`,
 ];
 
+export function ephemeralPostgres(): PostgreSqlContainer {
+  const image = composeServiceImage('postgres');
+  return withRuntimeRoleScript(
+    new PostgreSqlContainer(image).withCommand(EPHEMERAL_POSTGRES_COMMAND),
+  );
+}
+
 // TESTCONTAINERS_REUSE=true enables container reuse across test runs. Disabled by default for CI.
 export async function createTestContainers(): Promise<TestContainers> {
   const reuse = process.env['TESTCONTAINERS_REUSE'] === 'true';
 
-  const pgContainer = withRuntimeRoleScript(
-    new PostgreSqlContainer(composeServiceImage('postgres')).withCommand(
-      EPHEMERAL_POSTGRES_COMMAND,
-    ),
-  );
+  const pgContainer = ephemeralPostgres();
   const redisContainer = new RedisContainer(composeServiceImage('redis-cache'));
 
   const [postgresResult, redisResult] = await Promise.allSettled([

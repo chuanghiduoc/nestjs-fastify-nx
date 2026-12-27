@@ -22,26 +22,22 @@ const MINUTE_MS = 60_000;
 type Harness = ModuleHarness<PrismaService>;
 
 async function seedMembers({ owner }: Harness): Promise<void> {
-  await owner.db.organization.createMany({
-    data: [
-      { id: ORG, name: 'First', slug: 'first' },
-      { id: OTHER_ORG, name: 'Second', slug: 'second' },
-    ],
-  });
-  await owner.db.user.createMany({
-    data: [OWNER, MEMBER].map((id) => ({
+  await owner.db.orm.public.Organization.createAll([
+    { id: ORG, name: 'First', slug: 'first' },
+    { id: OTHER_ORG, name: 'Second', slug: 'second' },
+  ]);
+  await owner.db.orm.public.User.createAll(
+    [OWNER, MEMBER].map((id) => ({
       id,
       email: `${id}@test.local`,
       name: 'Member',
       updatedAt: new Date(),
     })),
-  });
-  await owner.db.member.createMany({
-    data: [
-      { organizationId: ORG, userId: OWNER, role: SYSTEM_ROLES.OWNER },
-      { organizationId: OTHER_ORG, userId: OWNER, role: SYSTEM_ROLES.OWNER },
-    ],
-  });
+  );
+  await owner.db.orm.public.Member.createAll([
+    { organizationId: ORG, userId: OWNER, role: SYSTEM_ROLES.OWNER },
+    { organizationId: OTHER_ORG, userId: OWNER, role: SYSTEM_ROLES.OWNER },
+  ]);
 }
 
 interface StoredApiKey {
@@ -58,17 +54,15 @@ async function seedKey(
 ): Promise<{ id: string; raw: string }> {
   const id = generateId();
   const raw = `sk_${id}`;
-  await owner.db.apiKey.create({
-    data: {
-      id,
-      organizationId: ORG,
-      name: 'CI bot',
-      prefix: 'sk_12345678',
-      keyHash: hashApiKey(raw),
-      scopes: SCOPES,
-      createdById: OWNER,
-      ...values,
-    },
+  await owner.db.orm.public.ApiKey.create({
+    id,
+    organizationId: ORG,
+    name: 'CI bot',
+    prefix: 'sk_12345678',
+    keyHash: hashApiKey(raw),
+    scopes: SCOPES,
+    createdById: OWNER,
+    ...values,
   });
   return { id, raw };
 }
@@ -107,8 +101,11 @@ describe('API keys', () => {
   const list = (filters: ListApiKeysFilters = {}, limit = 10) =>
     harness.inOrganization(ORG, () => harness.query(new ListApiKeysQuery(ORG, limit, filters)));
   const authenticate = (raw: string) => harness.execute(new AuthenticateApiKeyCommand(raw));
-  const storedKey = (id: string) => harness.owner.db.apiKey.findUniqueOrThrow({ where: { id } });
-  const countKeys = () => harness.owner.db.apiKey.count();
+  const storedKey = (id: string) => harness.owner.db.orm.public.ApiKey.where({ id }).firstOrThrow();
+  const countKeys = () =>
+    harness.owner.db.orm.public.ApiKey.aggregate((rows) => ({ total: rows.count() })).then(
+      ({ total }) => total,
+    );
 
   describe('issue', () => {
     it('returns the raw key one time and stores only its digest', async () => {
@@ -146,8 +143,10 @@ describe('API keys', () => {
     });
 
     it('limits the scopes to the permissions of the issuer in the organization', async () => {
-      await harness.owner.db.member.create({
-        data: { organizationId: ORG, userId: MEMBER, role: SYSTEM_ROLES.MEMBER },
+      await harness.owner.db.orm.public.Member.create({
+        organizationId: ORG,
+        userId: MEMBER,
+        role: SYSTEM_ROLES.MEMBER,
       });
       const scopes = [PERMISSIONS.ORGANIZATION_DELETE];
 
@@ -163,15 +162,18 @@ describe('API keys', () => {
     it.each([
       {
         kind: 'membership',
-        remove: () => harness.owner.writeTarget().member.deleteMany({ where: { userId: OWNER } }),
+        remove: () =>
+          harness.owner.writeTarget().orm.public.Member.where({ userId: OWNER }).deleteAndCount(),
       },
       {
         kind: 'account',
-        remove: () => harness.owner.writeTarget().user.delete({ where: { id: OWNER } }),
+        remove: () =>
+          harness.owner.writeTarget().orm.public.User.where({ id: OWNER }).deleteFirst(),
       },
       {
         kind: 'organization',
-        remove: () => harness.owner.writeTarget().organization.delete({ where: { id: ORG } }),
+        remove: () =>
+          harness.owner.writeTarget().orm.public.Organization.where({ id: ORG }).deleteFirst(),
       },
     ])('refuses an issuer whose $kind is deleted at the same time', async ({ remove }) => {
       await expect(harness.loseRaceTo(remove, () => issue())).rejects.toMatchObject({
@@ -186,10 +188,13 @@ describe('API keys', () => {
       const { owner } = harness;
 
       const { issuing, leaving } = await owner.transaction(async () => {
-        await owner.writeTarget().$executeRaw`LOCK TABLE outbox_events`;
+        const client = owner.writeTarget();
+        await client.execute(client.raw.sql`LOCK TABLE outbox_events`.affectedCount().build());
         const issuing = issue();
         await harness.untilLockWaits(1);
-        const leaving = owner.db.member.deleteMany({ where: { organizationId: ORG } }).then();
+        const leaving = owner.db.orm.public.Member.where({ organizationId: ORG })
+          .deleteAndCount()
+          .then();
         await harness.untilLockWaits(2);
         return { issuing: () => issuing, leaving: () => leaving };
       });
@@ -237,15 +242,20 @@ describe('API keys', () => {
       const recorded = new Date(Date.now() - MINUTE_MS / 2);
 
       const { renamed } = await owner.transaction(async () => {
-        await owner.writeTarget().apiKey.update({ where: { id }, data: { lastUsedAt: recorded } });
+        await owner
+          .writeTarget()
+          .orm.public.ApiKey.where({ id })
+          .updateFirst({ lastUsedAt: recorded });
         await authenticate(raw);
         await harness.untilLockWaits(1);
-        const renaming = owner.db.apiKey.update({ where: { id }, data: { name: 'Next' } }).then();
+        const renaming = owner.db.orm.public.ApiKey.where({ id })
+          .updateFirst({ name: 'Next' })
+          .then();
         await harness.untilLockWaits(2);
         return { renamed: () => renaming };
       });
 
-      expect((await renamed()).lastUsedAt).toEqual(recorded);
+      expect((await renamed())?.lastUsedAt).toEqual(recorded);
     });
 
     it.each([
@@ -267,20 +277,19 @@ describe('API keys', () => {
       const { owner } = harness;
       const { id, raw } = await seedKey(harness);
 
-      await owner.transaction(async () => {
-        await owner.writeTarget().$queryRaw`
-          SELECT 1 FROM api_keys WHERE id = ${id}::uuid FOR UPDATE`;
+      await owner.transaction(async (tx) => {
+        await tx.orm.public.ApiKey.where({ id }).forUpdate().first();
 
         await expect(authenticate(raw)).resolves.not.toBeNull();
       });
     });
 
     describe('when the database refuses', () => {
-      afterEach(() => harness.owner.db.$executeRaw`GRANT SELECT, UPDATE ON api_keys TO api_user`);
+      afterEach(() => harness.sql('GRANT SELECT, UPDATE ON api_keys TO api_user'));
 
       it('the record of the use, accepts the key and warns without the raw key', async () => {
         const { id, raw } = await seedKey(harness);
-        await harness.owner.db.$executeRaw`REVOKE UPDATE ON api_keys FROM api_user`;
+        await harness.sql('REVOKE UPDATE ON api_keys FROM api_user');
         const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
         await expect(authenticate(raw)).resolves.not.toBeNull();
@@ -296,7 +305,7 @@ describe('API keys', () => {
 
       it('the lookup, fails and does not report a refused key', async () => {
         const { raw } = await seedKey(harness);
-        await harness.owner.db.$executeRaw`REVOKE SELECT ON api_keys FROM api_user`;
+        await harness.sql('REVOKE SELECT ON api_keys FROM api_user');
 
         await expect(authenticate(raw)).rejects.toThrow();
       });

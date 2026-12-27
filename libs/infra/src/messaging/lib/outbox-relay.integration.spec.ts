@@ -31,7 +31,7 @@ describe('Outbox relay and publisher (integration)', () => {
 
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    cleaner = new DatabaseCleaner(prisma.db);
+    cleaner = new DatabaseCleaner(database.url);
 
     bus = { publish: vi.fn() } as unknown as typeof bus;
     relay = new OutboxRelayService(prisma, bus);
@@ -58,22 +58,20 @@ describe('Outbox relay and publisher (integration)', () => {
       schemaVersion?: number;
     } = {},
   ): Promise<void> {
-    await prisma.db.outboxEvent.create({
-      data: {
-        id,
-        organizationId: null,
-        eventType: 'users.registered',
-        aggregateId: '019dd1a5-9235-70db-8d57-540500000010',
-        payload: {
-          schemaVersion: overrides.schemaVersion ?? 1,
-          eventId: overrides.eventId ?? EVENT_ID,
-          occurredAt: '2026-01-01T00:00:00.000Z',
-          payload: { email: 'user@example.com' },
-        },
-        attempts: overrides.attempts ?? 0,
-        nextAttemptAt: overrides.nextAttemptAt ?? null,
-        lastError: overrides.lastError ?? null,
+    await prisma.db.orm.public.OutboxEvent.create({
+      id,
+      organizationId: null,
+      eventType: 'users.registered',
+      aggregateId: '019dd1a5-9235-70db-8d57-540500000010',
+      payload: {
+        schemaVersion: overrides.schemaVersion ?? 1,
+        eventId: overrides.eventId ?? EVENT_ID,
+        occurredAt: '2026-01-01T00:00:00.000Z',
+        payload: { email: 'user@example.com' },
       },
+      attempts: overrides.attempts ?? 0,
+      nextAttemptAt: overrides.nextAttemptAt ?? null,
+      lastError: overrides.lastError ?? null,
     });
   }
 
@@ -82,9 +80,9 @@ describe('Outbox relay and publisher (integration)', () => {
 
     expect(await relay.tick()).toBe(1);
 
-    const row = await prisma.db.outboxEvent.findUniqueOrThrow({
-      where: { id: '019dd1a5-9235-70db-8d57-540500000011' },
-    });
+    const row = await prisma.db.orm.public.OutboxEvent.where({
+      id: '019dd1a5-9235-70db-8d57-540500000011',
+    }).firstOrThrow();
     expect(row.processedAt).not.toBeNull();
     expect(row.attempts).toBe(1);
     expect(bus.publish).toHaveBeenCalledTimes(1);
@@ -94,9 +92,8 @@ describe('Outbox relay and publisher (integration)', () => {
     const ids = [3, 1, 4, 2, 5].map((n) => `019dd1a5-9235-70db-8d57-54050000010${n}`);
     for (const [position, id] of ids.entries()) {
       await seedEvent(id, { eventId: id });
-      await prisma.db.outboxEvent.update({
-        where: { id },
-        data: { createdAt: new Date(Date.UTC(2026, 0, 1, 0, ids.length - position)) },
+      await prisma.db.orm.public.OutboxEvent.where({ id }).updateFirst({
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, ids.length - position)),
       });
     }
 
@@ -131,7 +128,7 @@ describe('Outbox relay and publisher (integration)', () => {
 
     expect(await relay.tick()).toBe(0);
 
-    const row = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id } });
+    const row = await prisma.db.orm.public.OutboxEvent.where({ id }).firstOrThrow();
     expect(row.processedAt).toBeNull();
     expect(row.attempts).toBe(1);
     expect(row.lastError).toBe('Error');
@@ -169,15 +166,17 @@ describe('Outbox relay and publisher (integration)', () => {
       const takingOver = new OutboxRelayService(prisma, bus, { isLeader: () => leader });
 
       expect(await takingOver.tick()).toBe(0);
-      const stillParked = await prisma.db.outboxEvent.findUniqueOrThrow({
-        where: { id: readable },
-      });
+      const stillParked = await prisma.db.orm.public.OutboxEvent.where({
+        id: readable,
+      }).firstOrThrow();
       expect(stillParked.attempts).toBe(MAX_ATTEMPTS);
 
       leader = true;
       expect(await takingOver.tick()).toBe(1);
 
-      const delivered = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: readable } });
+      const delivered = await prisma.db.orm.public.OutboxEvent.where({
+        id: readable,
+      }).firstOrThrow();
       expect(delivered.processedAt).not.toBeNull();
       expect(delivered.attempts).toBe(1);
       expect(bus.publish).toHaveBeenCalledTimes(1);
@@ -192,7 +191,9 @@ describe('Outbox relay and publisher (integration)', () => {
 
       expect(byFirst + bySecond).toBe(1);
       expect(bus.publish).toHaveBeenCalledTimes(1);
-      const delivered = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: readable } });
+      const delivered = await prisma.db.orm.public.OutboxEvent.where({
+        id: readable,
+      }).firstOrThrow();
       expect(delivered.processedAt).not.toBeNull();
       expect(delivered.attempts).toBe(1);
     });
@@ -200,7 +201,7 @@ describe('Outbox relay and publisher (integration)', () => {
     it('are never claimed again while the envelope is newer than the leading relay reads', async () => {
       await new OutboxRelayService(prisma, bus).tick();
 
-      const row = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: tooNew } });
+      const row = await prisma.db.orm.public.OutboxEvent.where({ id: tooNew }).firstOrThrow();
       expect(row.processedAt).toBeNull();
       expect(row.attempts).toBe(MAX_ATTEMPTS);
       expect(row.nextAttemptAt).toBeNull();
@@ -221,7 +222,7 @@ describe('Outbox relay and publisher (integration)', () => {
     it('do not bring rows parked for any other reason back with them', async () => {
       await new OutboxRelayService(prisma, bus).tick();
 
-      const row = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: poison } });
+      const row = await prisma.db.orm.public.OutboxEvent.where({ id: poison }).firstOrThrow();
       expect(row.processedAt).toBeNull();
       expect(row.attempts).toBe(MAX_ATTEMPTS);
       expect(row.nextAttemptAt).toBeNull();
@@ -232,7 +233,7 @@ describe('Outbox relay and publisher (integration)', () => {
     const eventId = '019dd1a5-9235-70db-8d57-540500000071';
     await seedEvent(eventId, { attempts: MAX_ATTEMPTS - 1 });
     await new OutboxRelayService(prisma, new EventBusService(new EventEmitter2(), prisma)).tick();
-    const parked = await prisma.db.outboxEvent.findUniqueOrThrow({ where: { id: eventId } });
+    const parked = await prisma.db.orm.public.OutboxEvent.where({ id: eventId }).firstOrThrow();
     const emitter = new EventEmitter2();
     const listener = vi.fn();
     emitter.on('users.registered', listener);
@@ -260,7 +261,13 @@ describe('Outbox relay and publisher (integration)', () => {
       delete process.env['OUTBOX_BATCH_SIZE'];
     }
 
-    expect(await prisma.db.outboxEvent.count({ where: { processedAt: null } })).toBe(0);
+    expect(
+      (
+        await prisma.db.orm.public.OutboxEvent.where({ processedAt: null }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(0);
     expect(bus.publish).toHaveBeenCalledTimes(pendingIds.length);
   });
 
@@ -281,6 +288,8 @@ describe('Outbox relay and publisher (integration)', () => {
       }),
     ).rejects.toThrow('rollback');
 
-    expect(await prisma.db.outboxEvent.count()).toBe(0);
+    expect(
+      (await prisma.db.orm.public.OutboxEvent.aggregate((rows) => ({ total: rows.count() }))).total,
+    ).toBe(0);
   });
 }, 90_000);

@@ -22,9 +22,7 @@ abstract class BaseRedisHealthIndicator implements OnModuleDestroy {
     target: RedisTarget,
   ) {
     this.redis = new Redis({
-      host: target.host,
-      port: target.port,
-      password: target.password,
+      ...target,
       lazyConnect: true,
       connectTimeout: PROBE_TIMEOUT_MS,
       // Bounds how long a single probe blocks. Killing the client is NOT how to fail fast:

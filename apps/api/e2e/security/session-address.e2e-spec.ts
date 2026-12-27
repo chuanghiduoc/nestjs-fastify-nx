@@ -42,9 +42,9 @@ describe('The client address of a session', () => {
       .set('X-Forwarded-For', forwardedFor)
       .send({ email: uniqueEmail('address'), password: TEST_PASSWORD, name: 'Address' })
       .expect(200);
-    const session = await ctx.prisma.db.session.findFirstOrThrow({
-      where: { userId: res.body.user.id },
-    });
+    const session = await ctx.prisma.db.orm.public.Session.where({
+      userId: res.body.user.id,
+    }).firstOrThrow();
     return session.ipAddress;
   }
 

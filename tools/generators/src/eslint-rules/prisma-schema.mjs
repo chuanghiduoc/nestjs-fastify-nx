@@ -4,10 +4,11 @@ const MODEL_BLOCK = /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm;
 const FIELD_LINE = /^\s*(\w+)\s+(\w+)(\[\])?\??(\s|$)/;
 const TABLE_MAP = /^\s*@@map\(\s*"([^"]+)"\s*\)/m;
 const TENANT_COLUMN = /^\s*organizationId\s/m;
-const TENANT_TABLE = /ALTER TABLE "(\w+)" ENABLE ROW LEVEL SECURITY/g;
+const TENANT_TABLE = /ALTER TABLE (?:"\w+"\.)?"(\w+)" ENABLE ROW LEVEL SECURITY/g;
+const ESCAPED_QUOTE = /\\"/g;
 
-export const SCHEMA_URL = new URL('../../../../prisma/schema.prisma', import.meta.url);
-const MIGRATIONS_URL = new URL('../../../../prisma/migrations/', import.meta.url);
+export const SCHEMA_URL = new URL('../../../../prisma/contract.prisma', import.meta.url);
+const MIGRATIONS_URL = new URL('../../../../prisma/migrations/app/', import.meta.url);
 
 function modelBlocks(text) {
   return [...text.matchAll(MODEL_BLOCK)].map(([, name, body]) => ({ name, body }));
@@ -41,7 +42,9 @@ export function parsePrismaSchema(text) {
 export function loadTenantTables() {
   const migrations = readdirSync(MIGRATIONS_URL, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map(({ name }) => readFileSync(new URL(`${name}/migration.sql`, MIGRATIONS_URL), 'utf8'));
+    .map(({ name }) =>
+      readFileSync(new URL(`${name}/ops.json`, MIGRATIONS_URL), 'utf8').replace(ESCAPED_QUOTE, '"'),
+    );
   return new Set(
     migrations.flatMap((sql) => [...sql.matchAll(TENANT_TABLE)].map(([, table]) => table)),
   );

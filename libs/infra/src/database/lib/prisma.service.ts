@@ -6,91 +6,40 @@ import {
   OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
-import { PrismaClient } from '../generated/prisma/client';
-import type { Prisma } from '../generated/prisma/client';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { ClsService } from 'nestjs-cls';
-import { boolEnv, injectDatabasePassword, intEnv, isPostgresUuid } from '@nestjs-fastify-nx/shared';
+import { injectDatabasePassword, intEnv, isPostgresUuid } from '@nestjs-fastify-nx/shared';
 import {
   DomainException,
   REQUEST_CONTEXT_KEYS,
   type RequestContextStore,
 } from '@nestjs-fastify-nx/core';
-import { ERROR_CODES, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
+import { createDatabase, type Database } from './database-client';
+import { queryLogging } from './query-logging';
+import type { DatabaseQueries, PrismaClient, TransactionClient } from './prisma-types';
 
 const TENANT_SETTING = 'app.current_org_id';
-
-// Derived from the $transaction overload to avoid importing @prisma/client/runtime internals.
-export type TransactionClient = Parameters<PrismaClient['$transaction']>[0] extends (
-  client: infer TX,
-) => Promise<unknown>
-  ? TX
-  : never;
-
-// Prisma's `$on('query', ...)` overload only narrows its callback to Prisma.QueryEvent when
-// TypeScript can see the literal `log: [{ emit: 'event', level: 'query' }]` at the exact
-// `new PrismaClient(...)` call site — a readonly field typed as the bare `PrismaClient` (this
-// service constructs two, write + optional replica) loses that inference. This narrow
-// structural cast is more reliable than fighting the generic across both instantiations.
-interface PrismaQueryEventEmitter {
-  $on(event: 'query', callback: (event: Prisma.QueryEvent) => void): void;
-}
-
-// Exported so the threshold decision is unit-testable without wiring a real Prisma event.
-export function isSlowQuery(durationMs: number, thresholdMs: number): boolean {
-  return durationMs > thresholdMs;
-}
 
 type TenantScope =
   { readonly kind: 'organization'; readonly organizationId: string } | { readonly kind: 'system' };
 
 interface BoundTransaction {
   readonly client: TransactionClient;
-  organizationId: string | null;
+  organizationId?: string;
   binding?: Promise<void>;
 }
 
 function tenantContextRequired(): DomainException {
   return new DomainException({
-    kind: 'forbidden',
-    code: ERROR_CODES.ORGANIZATION_CONTEXT_REQUIRED,
+    ...fieldProblem({
+      kind: 'forbidden',
+      code: ERROR_CODES.ORGANIZATION_CONTEXT_REQUIRED,
+      messageKey: I18N_KEYS.errors.auth.organization_context_required,
+      path: 'session.activeOrganizationId',
+      message: 'Tenant-scoped database access requires an active organization',
+    }),
     title: 'Organization context required',
-    messageKey: I18N_KEYS.errors.auth.organization_context_required,
-    violations: [
-      {
-        path: 'session.activeOrganizationId',
-        code: ERROR_CODES.ORGANIZATION_CONTEXT_REQUIRED,
-        message: 'Tenant-scoped database access requires an active organization',
-        messageKey: I18N_KEYS.errors.auth.organization_context_required,
-      },
-    ],
-  });
-}
-
-const UNANSWERED_QUERY_GRACE_MS = 5_000;
-const TCP_KEEPALIVE_DELAY_MS = 10_000;
-
-function buildPgAdapter(
-  connectionString: string,
-  options: {
-    poolMax: number;
-    poolMin: number;
-    applicationName: string;
-  },
-): PrismaPg {
-  const statementTimeoutMs = intEnv('DATABASE_STATEMENT_TIMEOUT_MS', 30_000);
-  return new PrismaPg({
-    connectionString,
-    max: options.poolMax,
-    min: options.poolMin,
-    idleTimeoutMillis: intEnv('DATABASE_IDLE_TIMEOUT_MS', 10_000),
-    connectionTimeoutMillis: intEnv('DATABASE_CONNECTION_TIMEOUT_MS', 5_000),
-    statement_timeout: statementTimeoutMs,
-    query_timeout: statementTimeoutMs && statementTimeoutMs + UNANSWERED_QUERY_GRACE_MS,
-    keepAlive: true,
-    keepAliveInitialDelayMillis: TCP_KEEPALIVE_DELAY_MS,
-    application_name: options.applicationName,
   });
 }
 
@@ -98,9 +47,8 @@ function buildPgAdapter(
 @Injectable()
 export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(PrismaService.name);
-  private readonly _writeClient: PrismaClient;
-  private readonly _readClient: PrismaClient;
-  private readonly _hasReplica: boolean;
+  private readonly primary: Database;
+  private readonly replica: Database | undefined;
   private readonly transactionContext = new AsyncLocalStorage<BoundTransaction>();
   private readonly readTransactionContext = new AsyncLocalStorage<BoundTransaction>();
   private readonly tenantScope = new AsyncLocalStorage<TenantScope>();
@@ -115,100 +63,48 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     if (!writeUrl) throw new Error('DATABASE_URL is required');
 
     const appName = process.env['DATABASE_APPLICATION_NAME'] ?? 'nestjs-fastify-api';
-    const slowQueryThresholdMs = intEnv('DATABASE_SLOW_QUERY_MS', 200);
+    const middleware = queryLogging(this.logger);
+    const log = {
+      info: (event: unknown) => this.logger.log(event),
+      warn: (event: unknown) => this.logger.warn(event),
+      error: (event: unknown) => this.logger.error(event),
+    };
 
-    this._writeClient = new PrismaClient({
-      adapter: buildPgAdapter(writeUrl, {
-        poolMax: intEnv('DATABASE_POOL_MAX', 20),
-        poolMin: intEnv('DATABASE_POOL_MIN', 0),
-        applicationName: `${appName}-write`,
-      }),
-      log: [{ emit: 'event', level: 'query' }],
-      transactionOptions: {
-        maxWait: intEnv('DATABASE_TX_MAX_WAIT_MS', 10_000),
-        timeout: intEnv('DATABASE_TX_TIMEOUT_MS', 30_000),
-      },
+    this.primary = createDatabase({
+      url: writeUrl,
+      poolMax: intEnv('DATABASE_POOL_MAX', 20),
+      poolMin: intEnv('DATABASE_POOL_MIN', 0),
+      applicationName: `${appName}-write`,
+      middleware,
+      log,
     });
 
     const replicaUrl = injectDatabasePassword(
       process.env['DATABASE_REPLICA_URL']?.trim(),
       passwordFile,
     );
-    this._hasReplica = !!replicaUrl;
-
-    if (this._hasReplica) {
-      this._readClient = new PrismaClient({
-        adapter: buildPgAdapter(replicaUrl as string, {
-          poolMax: intEnv('DATABASE_REPLICA_POOL_MAX', 10),
-          poolMin: 0,
-          applicationName: `${appName}-read`,
-        }),
-        log: [{ emit: 'event', level: 'query' }],
-        transactionOptions: {
-          maxWait: intEnv('DATABASE_TX_MAX_WAIT_MS', 10_000),
-          timeout: intEnv('DATABASE_TX_TIMEOUT_MS', 30_000),
-        },
-      });
-      this.logger.log('Read replica enabled via DATABASE_REPLICA_URL');
-    } else {
-      this._readClient = this._writeClient;
-    }
-
-    const clients = new Set([this._writeClient, this._readClient]);
-    clients.forEach((client) => this.registerSlowQueryLogger(client, slowQueryThresholdMs));
-    if (this.resolveQueryLogging()) clients.forEach((client) => this.registerQueryDebugger(client));
-  }
-
-  // DATABASE_LOG_QUERIES turns on a full per-query debug log — including `params` — for local
-  // debugging. Forced off in production regardless of the flag: `params` is the serialized argument
-  // values and can carry PII/secrets, so it must never reach a production log.
-  private resolveQueryLogging(): boolean {
-    const requested = boolEnv('DATABASE_LOG_QUERIES');
-    if (!requested) return false;
-    if (process.env['NODE_ENV'] === 'production') {
-      this.logger.warn(
-        'DATABASE_LOG_QUERIES is ignored in production — query params must never be logged there',
-      );
-      return false;
-    }
-    this.logger.warn(
-      'DATABASE_LOG_QUERIES enabled — every query, including params, is logged at debug level. ' +
-        'Development only; never enable in production.',
-    );
-    return true;
-  }
-
-  // Always runs: template + duration only, never params — safe for production.
-  private registerSlowQueryLogger(client: PrismaClient, thresholdMs: number): void {
-    (client as unknown as PrismaQueryEventEmitter).$on('query', (event) => {
-      if (!isSlowQuery(event.duration, thresholdMs)) return;
-      this.logger.warn(
-        { durationMs: event.duration, query: event.query },
-        'Slow database query detected',
-      );
+    if (!replicaUrl) return;
+    this.replica = createDatabase({
+      url: replicaUrl,
+      poolMax: intEnv('DATABASE_REPLICA_POOL_MAX', 10),
+      poolMin: 0,
+      applicationName: `${appName}-read`,
+      middleware,
+      log,
     });
-  }
-
-  // Carries params. resolveQueryLogging() already guaranteed that this is dev-only.
-  private registerQueryDebugger(client: PrismaClient): void {
-    (client as unknown as PrismaQueryEventEmitter).$on('query', (event) => {
-      this.logger.debug(
-        { durationMs: event.duration, query: event.query, params: event.params },
-        'Database query',
-      );
-    });
+    this.logger.log('Read replica enabled via DATABASE_REPLICA_URL');
   }
 
   get db(): PrismaClient {
-    return this._writeClient;
+    return this.primary.client;
   }
 
   get dbRead(): PrismaClient {
-    return this._readClient;
+    return (this.replica ?? this.primary).client;
   }
 
   get hasReplica(): boolean {
-    return this._hasReplica;
+    return this.replica !== undefined;
   }
 
   get currentTransaction(): TransactionClient | undefined {
@@ -219,11 +115,11 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     return this.readTransactionContext.getStore()?.client;
   }
 
-  writeTarget(): TransactionClient {
+  writeTarget(): DatabaseQueries {
     return this.currentTransaction ?? this.db;
   }
 
-  readTarget(): TransactionClient {
+  readTarget(): DatabaseQueries {
     return this.currentTransaction ?? this.currentReadTransaction ?? this.dbRead;
   }
 
@@ -232,7 +128,8 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   }
 
   get organizationId(): string | undefined {
-    return this.resolveOrganizationId();
+    const scope = this.resolveScope();
+    return scope?.kind === 'organization' ? scope.organizationId : undefined;
   }
 
   async runInOrganization<R>(organizationId: string, fn: () => Promise<R>): Promise<R> {
@@ -254,13 +151,8 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     return organizationId ? { kind: 'organization', organizationId } : undefined;
   }
 
-  private resolveOrganizationId(): string | undefined {
-    const scope = this.resolveScope();
-    return scope?.kind === 'organization' ? scope.organizationId : undefined;
-  }
-
   private async joinTransaction(active: BoundTransaction, organizationId: string): Promise<void> {
-    if (active.organizationId === null) {
+    if (!active.organizationId) {
       active.organizationId = organizationId;
       active.binding = this.bindTenant(active.client, organizationId);
     }
@@ -271,13 +163,17 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   }
 
   private async bindTenant(client: TransactionClient, organizationId: string): Promise<void> {
-    await client.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${organizationId}, true)`;
+    await client.execute(
+      client.raw.sql`SELECT set_config(${TENANT_SETTING}, ${organizationId}, true)`
+        .affectedCount()
+        .build(),
+    );
   }
 
   // Always on primary — replicas can't coordinate interactive transactions (write serialization).
   async transaction<R>(
-    fn: (client: TransactionClient) => Promise<R>,
-    options?: { maxWait?: number; timeout?: number },
+    fn: (client: TransactionClient) => PromiseLike<R>,
+    options?: { timeout?: number },
   ): Promise<R> {
     // Fail loud on nesting: a nested call would open a SECOND independent physical transaction on a
     // different pooled connection (no shared atomicity, and it can self-deadlock on rows the outer tx
@@ -287,75 +183,66 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
         'Nested prisma.transaction() is not supported — writeTarget() and runTenantScoped() join the open transaction',
       );
     }
-    const organizationId = this.resolveOrganizationId();
-    return this._writeClient.$transaction(async (client) => {
+    const { organizationId } = this;
+    return this.db.transaction(async (client) => {
       if (organizationId) await this.bindTenant(client, organizationId);
-      const bound = { client, organizationId: organizationId ?? null };
-      return this.transactionContext.run(bound, () => fn(client));
+      return this.transactionContext.run({ client, organizationId }, () => fn(client));
     }, options);
   }
 
   async withTenantContext<R>(
-    fn: (client: TransactionClient) => Promise<R>,
-    options?: { readOnly?: boolean; maxWait?: number; timeout?: number },
+    fn: (client: TransactionClient) => PromiseLike<R>,
+    options?: { readOnly?: boolean },
   ): Promise<R> {
-    const organizationId = this.resolveOrganizationId();
+    const { organizationId } = this;
     if (!organizationId) throw tenantContextRequired();
 
     const readOnly = options?.readOnly === true;
-    const limits = { maxWait: options?.maxWait, timeout: options?.timeout };
-
-    const active = readOnly
-      ? (this.transactionContext.getStore() ?? this.readTransactionContext.getStore())
-      : this.transactionContext.getStore();
+    const active =
+      this.transactionContext.getStore() ??
+      (readOnly ? this.readTransactionContext.getStore() : undefined);
     if (active) {
       await this.joinTransaction(active, organizationId);
       return fn(active.client);
     }
 
-    if (!readOnly || !this._hasReplica) {
-      return this.transaction(fn, limits);
-    }
+    if (!readOnly || !this.hasReplica) return this.transaction(fn);
 
-    return this._readClient.$transaction(async (client) => {
+    return this.dbRead.transaction(async (client) => {
       await this.bindTenant(client, organizationId);
       return this.readTransactionContext.run({ client, organizationId }, () => fn(client));
-    }, limits);
+    });
   }
 
   async runTenantScoped<R>(
-    fn: (client: TransactionClient) => Promise<R>,
+    fn: (client: DatabaseQueries) => PromiseLike<R>,
     options: { readOnly: boolean },
   ): Promise<R> {
     const scope = this.resolveScope();
     if (!scope) throw tenantContextRequired();
     if (scope.kind === 'organization') {
-      return this.withTenantContext(fn, { readOnly: options.readOnly });
+      return this.withTenantContext(fn, options);
     }
-    const ambient = options.readOnly
-      ? (this.currentTransaction ?? this.currentReadTransaction)
-      : this.currentTransaction;
-    return fn(ambient ?? (options.readOnly ? this.dbRead : this.db));
+    return fn(options.readOnly ? this.readTarget() : this.writeTarget());
+  }
+
+  private get databases(): Database[] {
+    return this.replica ? [this.primary, this.replica] : [this.primary];
   }
 
   async onModuleInit(): Promise<void> {
     try {
-      await this._writeClient.$connect();
-      if (this._hasReplica) await this._readClient.$connect();
+      for (const { client } of this.databases) await client.connect();
       this.logger.log('Database connection established');
     } catch (err) {
-      const clients = this._hasReplica
-        ? [this._writeClient, this._readClient]
-        : [this._writeClient];
-      await Promise.allSettled(clients.map((client) => client.$disconnect()));
-      this.logger.error({ err, replica: this._hasReplica }, 'Failed to connect to the database');
+      await Promise.allSettled(this.databases.map((database) => database.close()));
+      this.logger.error({ err, replica: this.hasReplica }, 'Failed to connect to the database');
       throw err;
     }
   }
 
   async onApplicationShutdown(): Promise<void> {
-    const clients = this._hasReplica ? [this._writeClient, this._readClient] : [this._writeClient];
-    const results = await Promise.allSettled(clients.map((client) => client.$disconnect()));
+    const results = await Promise.allSettled(this.databases.map((database) => database.close()));
     const failures = results.filter((result) => result.status === 'rejected');
     if (failures.length === 0) {
       this.logger.log('Database connection closed');

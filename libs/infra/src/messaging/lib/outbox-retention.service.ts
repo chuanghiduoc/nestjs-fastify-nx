@@ -2,13 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { positiveIntEnv, runBatchedPurge } from '@nestjs-fastify-nx/shared';
 
-interface ParkedRow {
-  readonly id: string;
-  readonly eventType: string;
-  readonly attempts: number;
-  readonly lastError: string | null;
-}
-
 @Injectable()
 export class OutboxRetentionService {
   private readonly logger = new Logger(OutboxRetentionService.name);
@@ -29,14 +22,7 @@ export class OutboxRetentionService {
       logger: this.logger,
       batchSize: this.batchSize,
       maxBatches: this.maxBatches,
-      purgeBatch: (batchSize) => this.prisma.writeTarget().$executeRaw`
-        DELETE FROM "outbox_events"
-         WHERE id IN (
-           SELECT id FROM "outbox_events"
-            WHERE "createdAt" < NOW() - (${String(this.retentionDays)} || ' days')::interval
-              AND "processedAt" IS NOT NULL
-            LIMIT ${batchSize}
-         )`,
+      purgeBatch: (batchSize) => this.dropProcessed(batchSize),
     });
   }
 
@@ -50,23 +36,46 @@ export class OutboxRetentionService {
     });
   }
 
+  private async dropProcessed(batchSize: number): Promise<number> {
+    const client = this.prisma.writeTarget();
+    const { affectedRows } = await client.execute(
+      client.raw.sql`
+        DELETE FROM "outbox_events"
+         WHERE id IN (
+           SELECT id FROM "outbox_events"
+            WHERE "createdAt" < NOW() - make_interval(days => ${this.retentionDays})
+              AND "processedAt" IS NOT NULL
+            LIMIT ${batchSize}
+         )`
+        .affectedCount()
+        .build(),
+    );
+    return affectedRows;
+  }
+
   private async dropParked(batchSize: number): Promise<number> {
-    const dropped = await this.prisma.writeTarget().$queryRaw<ParkedRow[]>`
+    const client = this.prisma.writeTarget();
+    const { id, eventType, attempts, lastError } = client.sql.public.outbox_events.columns;
+    const dropped = await client.query(
+      client.raw.sql`
       DELETE FROM "outbox_events"
        WHERE id IN (
          SELECT id FROM "outbox_events"
           WHERE "processedAt" IS NULL
             AND attempts >= ${this.maxAttempts}
             AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= NOW())
-            AND "createdAt" < NOW() - (${String(this.parkedRetentionDays)} || ' days')::interval
+            AND "createdAt" < NOW() - make_interval(days => ${this.parkedRetentionDays})
           ORDER BY "createdAt"
           LIMIT ${batchSize}
        )
-      RETURNING id, "eventType", attempts, "lastError"`;
+      RETURNING id, "eventType", attempts, "lastError"`
+        .returnsRow({ id, eventType, attempts, lastError })
+        .build(),
+    );
 
-    for (const { id, eventType, attempts, lastError } of dropped) {
+    for (const { id: outboxId, ...row } of dropped) {
       this.logger.warn(
-        { outboxId: id, eventType, attempts, lastError },
+        { outboxId, ...row },
         'Dropping permanently-parked outbox row past its retention window',
       );
     }

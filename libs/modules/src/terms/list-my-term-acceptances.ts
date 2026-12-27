@@ -21,14 +21,6 @@ export class ListMyTermAcceptancesHandler implements IQueryHandler<
   constructor(@Inject(TERM_REPOSITORY) private readonly terms: TermRepositoryPort) {}
 
   async execute(query: ListMyTermAcceptancesQuery): Promise<ListMyTermAcceptancesResult> {
-    const acceptances = await this.terms.findAcceptances(query.userId);
-    return {
-      data: acceptances.map((acceptance) => ({
-        termId: acceptance.termId,
-        type: acceptance.type,
-        version: acceptance.version,
-        acceptedAt: acceptance.acceptedAt,
-      })),
-    };
+    return { data: await this.terms.findAcceptances(query.userId) };
   }
 }

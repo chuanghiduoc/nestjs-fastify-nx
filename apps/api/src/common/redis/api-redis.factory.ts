@@ -20,9 +20,7 @@ interface ApiRedisConfig {
 
 export function createApiRedis(config: ApiRedisConfig, db: number): Redis {
   return new Redis({
-    host: config.host,
-    port: config.port,
-    password: config.password,
+    ...config,
     db,
     maxRetriesPerRequest: 1,
     retryStrategy: redisReconnectStrategy,

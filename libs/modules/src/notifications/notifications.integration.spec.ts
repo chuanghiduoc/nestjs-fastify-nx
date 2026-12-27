@@ -22,20 +22,18 @@ const RETENTION_DAYS = 90;
 type Harness = ModuleHarness<PrismaService>;
 
 async function seedAccounts({ owner }: Harness): Promise<void> {
-  await owner.db.organization.createMany({
-    data: [
-      { id: ORG, name: 'First', slug: 'first' },
-      { id: OTHER_ORG, name: 'Second', slug: 'second' },
-    ],
-  });
-  await owner.db.user.createMany({
-    data: [USER, OTHER_USER].map((id) => ({
+  await owner.db.orm.public.Organization.createAll([
+    { id: ORG, name: 'First', slug: 'first' },
+    { id: OTHER_ORG, name: 'Second', slug: 'second' },
+  ]);
+  await owner.db.orm.public.User.createAll(
+    [USER, OTHER_USER].map((id) => ({
       id,
       email: `${id}@test.local`,
       name: 'Member',
       updatedAt: new Date(),
     })),
-  });
+  );
 }
 
 interface StoredNotification {
@@ -49,17 +47,15 @@ async function seedNotification(
   { owner }: Harness,
   values: StoredNotification = {},
 ): Promise<string> {
-  const { id } = await owner.db.notification.create({
-    data: {
-      id: generateId(),
-      organizationId: ORG,
-      userId: USER,
-      type: 'test',
-      title: 'Title',
-      body: 'Body',
-      data: { source: 'seed' },
-      ...values,
-    },
+  const { id } = await owner.db.orm.public.Notification.create({
+    id: generateId(),
+    organizationId: ORG,
+    userId: USER,
+    type: 'test',
+    title: 'Title',
+    body: 'Body',
+    data: { source: 'seed' },
+    ...values,
   });
   return id;
 }
@@ -84,7 +80,7 @@ describe('notifications', () => {
   const markRead = (id: string) =>
     inOrg(() => harness.execute(new MarkNotificationReadCommand(ORG, USER, id)));
   const readAtOf = async (id: string) =>
-    (await harness.owner.db.notification.findUniqueOrThrow({ where: { id } })).readAt;
+    (await harness.owner.db.orm.public.Notification.whereUnique({ id }).firstOrThrow()).readAt;
 
   describe('list', () => {
     it('returns the notifications of the caller in the active organization, newest first', async () => {
@@ -218,7 +214,12 @@ describe('notifications', () => {
           }),
         ),
       );
-    const count = () => harness.owner.db.notification.count();
+    const count = async () =>
+      (
+        await harness.owner.db.orm.public.Notification.aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total;
 
     it('writes one row when the same id arrives twice', async () => {
       const id = generateId();
@@ -230,17 +231,17 @@ describe('notifications', () => {
     });
 
     it('delivers nothing when the recipient or the organization is gone', async () => {
-      await harness.owner.db.user.delete({ where: { id: USER } });
+      await harness.owner.db.orm.public.User.where({ id: USER }).deleteAndCount();
       await create();
       await seedNotification(harness, { userId: OTHER_USER });
-      await harness.owner.db.organization.delete({ where: { id: ORG } });
+      await harness.owner.db.orm.public.Organization.where({ id: ORG }).deleteAndCount();
       await create();
 
       expect(await count()).toBe(0);
     });
 
     it('fails when the database refuses the row for another reason', async () => {
-      await expect(create({ id: 'not-a-uuid' })).rejects.toMatchObject({ code: 'P2007' });
+      await expect(create({ id: 'not-a-uuid' })).rejects.toMatchObject({ sqlState: '22P02' });
     });
 
     it('cannot write into another organization', async () => {
@@ -260,7 +261,7 @@ describe('notifications', () => {
         payload: { userId: USER, role: 'member' },
         ...values,
       } as DomainEvent);
-    const stored = () => harness.owner.db.notification.findMany();
+    const stored = () => harness.owner.db.orm.public.Notification.all();
 
     it('welcomes a new member once, also when the event arrives twice', async () => {
       const eventId = generateId();
@@ -372,7 +373,7 @@ describe('notification purge', () => {
     );
 
     expect(deleted).toBe(2);
-    const remaining = await harness.owner.db.notification.findMany({ select: { id: true } });
+    const remaining = await harness.owner.db.orm.public.Notification.select('id').all();
     expect(remaining.map(({ id }) => id).sort()).toEqual([...kept].sort());
   });
 });

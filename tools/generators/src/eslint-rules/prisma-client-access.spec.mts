@@ -6,271 +6,135 @@ const DATABASE_FILE = fixtureFile('libs/infra/src/database/sample.ts');
 const AUTH_FILE = fixtureFile('libs/infra/src/auth/sample.ts');
 
 function repository(body: string): string {
-  return `import type { TransactionClient } from '../../../../generated/prisma/client';
+  return `import type { DatabaseQueries, ModelFields } from '@fixture/database';
 import type { PrismaService } from '../../../../ports';
 declare function createBetterAuth(client: unknown): unknown;
 declare function connect(client: unknown): unknown;
+export type Organization = ModelFields<'Organization'>;
 export class Repository {
   constructor(private readonly database: PrismaService) {}
-  private get client(): TransactionClient {
+  private get client(): DatabaseQueries {
     return this.database.writeTarget();
   }
-  helper(client: TransactionClient): unknown {
-    return client;
-  }
   run(): unknown {
-    void createBetterAuth;
-    void connect;
+    void [createBetterAuth, connect, this.client];
     ${body}
   }
 }
 `;
 }
 
-const raw = [{ messageId: 'rawClient' }];
-const unscoped = [{ messageId: 'unscopedTenantTable' }];
+const scoped = (parameter: string, body: string) =>
+  `return this.database.runTenantScoped((${parameter}) => ${body}, { readOnly: true });`;
+
+const VALID: [name: string, body: string, filename?: string][] = [
+  ['the active transaction', 'return this.database.writeTarget().orm.public.User.all();'],
+  ['the raw client in its folder', 'return this.database.db.orm.public.User.all();', DATABASE_FILE],
+  ['the raw client handed to Better Auth', 'return createBetterAuth(this.database.db);', AUTH_FILE],
+  ['a db property of another object', 'const redis = { db: 1 }; return redis.db;'],
+  ['a tenant table in a tenant scope', scoped('client', 'client.orm.public.FeatureFlag.all()')],
+  [
+    'a tenant table in a required tenant context',
+    'return this.database.withTenantContext(({ orm }) => orm.public.FeatureFlag.all());',
+  ],
+  [
+    'raw SQL in a tenant scope',
+    scoped(
+      'client',
+      'client.query(client.raw.sql`SELECT 1 AS one FROM "feature_flags"`.returnsRow({ one: \'pg/int4@1\' }).build())',
+    ),
+  ],
+  [
+    'the SQL builder in a tenant scope',
+    scoped('client', "client.query(client.sql.public.feature_flags.select('id').build())"),
+  ],
+  [
+    'a relation in a tenant scope',
+    scoped('{ orm }', "orm.public.Organization.include('featureFlags').all()"),
+  ],
+  [
+    'a filter on a relation in a tenant scope',
+    scoped('{ orm }', 'orm.public.Organization.where((row) => row.featureFlags.some()).all()'),
+  ],
+  [
+    'a constant that holds the scoped client',
+    scoped(
+      'client',
+      '{ const { orm } = client; const flags = orm.public; return flags.FeatureFlag.all(); }',
+    ),
+  ],
+  [
+    'a relation into a table without row-level security',
+    "return this.client.orm.public.Organization.include('members').all();",
+  ],
+  [
+    'a property with the name of a model',
+    "const names = { FeatureFlag: 'x' }; return names.FeatureFlag;",
+  ],
+];
+
+const RAW_CLIENT: [name: string, body: string][] = [
+  ['the raw client', 'return this.database.db.orm.public.User.all();'],
+  ['the raw replica client', 'return this.database.dbRead.orm.public.User.all();'],
+  [
+    'the raw client kept in a variable',
+    'const { db } = this.database; return db.orm.public.User.all();',
+  ],
+  ['the raw client passed to a function', 'return connect(this.database.db);'],
+];
+
+const UNSCOPED: [name: string, body: string][] = [
+  ['writeTarget()', 'return this.database.writeTarget().orm.public.FeatureFlag.all();'],
+  [
+    'a variable',
+    'const client = this.database.readTarget(); return client.orm.public.FeatureFlag.all();',
+  ],
+  ['a getter', 'return this.client.orm.public.FeatureFlag.all();'],
+  ['destructuring', 'const { FeatureFlag } = this.client.orm.public; return FeatureFlag.all();'],
+  [
+    'a transaction that names no tenant',
+    'return this.database.transaction((client) => client.orm.public.FeatureFlag.all());',
+  ],
+  [
+    'the parameter of a transaction that names no tenant',
+    'return this.database.transaction(({ orm }) => orm.public.FeatureFlag.all());',
+  ],
+  ['an include', "return this.client.orm.public.Organization.include('featureFlags').all();"],
+  [
+    'an include below another relation',
+    "return this.client.orm.public.Member.include('organization', (organization) => organization.include('featureFlags')).all();",
+  ],
+  [
+    'a filter on a relation',
+    'return this.client.orm.public.Organization.where((row) => row.featureFlags.some()).all();',
+  ],
+  ['a condition outside a query', 'return (row: Organization) => row.featureFlags.some();'],
+  [
+    'a nested write',
+    "return this.client.orm.public.Organization.where({ id: '1' }).updateFirst({ featureFlags: (flags) => flags.connect([]) });",
+  ],
+  ['the SQL builder', 'return this.client.sql.public.feature_flags.delete().build();'],
+  ['raw SQL', 'return this.client.raw.sql`DELETE FROM "feature_flags"`.affectedCount().build();'],
+];
 
 typedRuleTester().run('libs-groups/prisma-client-access', rule, {
-  valid: [
-    {
-      name: 'the active transaction',
-      code: repository('return this.database.writeTarget().user.findMany();'),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'the raw client in the folder that owns it',
-      code: repository('return this.database.db.user.findMany();'),
-      filename: DATABASE_FILE,
-    },
-    {
-      name: 'the raw client handed to Better Auth',
-      code: repository('return createBetterAuth(this.database.db);'),
-      filename: AUTH_FILE,
-    },
-    {
-      name: 'a db property that is not a Prisma client',
-      code: repository('const redis = { db: 1 }; return redis.db;'),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a tenant table in a tenant scope',
-      code: repository(
-        'return this.database.runTenantScoped((client) => client.featureFlag.findMany(), { readOnly: true });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'raw SQL on a tenant table in a tenant scope',
-      code: repository(
-        'return this.database.runTenantScoped((client) => client.$queryRaw`SELECT 1 FROM "feature_flags"`, { readOnly: true });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a tenant table in a required tenant context',
-      code: repository(
-        'return this.database.withTenantContext((client) => client.featureFlag.findMany());',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a relation into a tenant table in a tenant scope',
-      code: repository(
-        'return this.database.runTenantScoped((client) => client.organization.findMany({ include: { featureFlags: true } }), { readOnly: true });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a relation into a tenant table that the query does not select',
-      code: repository(
-        'return this.client.organization.findMany({ include: { featureFlags: false, _count: false } });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a tenant table through a constant that holds the client of a tenant scope',
-      code: repository(
-        'return this.database.runTenantScoped((client) => { const scoped = client; const { featureFlag } = scoped; return Promise.all([featureFlag.findMany(), scoped.organization.findMany({ include: { featureFlags: true } })]); }, { readOnly: true });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a relation into a table without row-level security',
-      code: repository('return this.client.organization.findMany({ include: { members: true } });'),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a tenant table taken by destructuring from the client of a tenant scope',
-      code: repository(
-        'return this.database.runTenantScoped((client) => { const { featureFlag } = client; return featureFlag.findMany(); }, { readOnly: true });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a tenant table taken in the parameter of a tenant scope',
-      code: repository(
-        'return this.database.runTenantScoped(({ featureFlag }) => featureFlag.findMany(), { readOnly: true });',
-      ),
-      filename: MODULE_FILE,
-    },
-    {
-      name: 'a property with the name of a tenant table',
-      code: repository("const scopes = { featureFlag: 'read' }; return scopes.featureFlag;"),
-      filename: MODULE_FILE,
-    },
-  ],
+  valid: VALID.map(([name, body, filename = MODULE_FILE]) => ({
+    name,
+    code: repository(body),
+    filename,
+  })),
   invalid: [
-    {
-      name: 'the raw client under another service name',
-      code: repository('return this.database.db.user.findMany();'),
+    ...RAW_CLIENT.map(([name, body]) => ({
+      name,
+      code: repository(body),
       filename: MODULE_FILE,
-      errors: raw,
-    },
-    {
-      name: 'the raw replica client',
-      code: repository('return this.database.dbRead.user.findMany();'),
+      errors: [{ messageId: 'rawClient' }],
+    })),
+    ...UNSCOPED.map(([name, body]) => ({
+      name: `a tenant table through ${name}`,
+      code: repository(body),
       filename: MODULE_FILE,
-      errors: raw,
-    },
-    {
-      name: 'the raw client kept in a variable',
-      code: repository('const { db } = this.database; return db.user.findMany();'),
-      filename: MODULE_FILE,
-      errors: raw,
-    },
-    {
-      name: 'the raw client passed to a function',
-      code: repository('return connect(this.database.db);'),
-      filename: MODULE_FILE,
-      errors: raw,
-    },
-    {
-      name: 'a tenant table through writeTarget',
-      code: repository('return this.database.writeTarget().featureFlag.findMany();'),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a tenant table through a client kept in a variable',
-      code: repository(
-        'const client = this.database.readTarget(); return client.featureFlag.findMany();',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a tenant table through a getter',
-      code: repository('return this.client.featureFlag.findMany();'),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a tenant table in a transaction that names no tenant',
-      code: repository(
-        'return this.database.transaction((client) => client.featureFlag.findMany());',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through include',
-      code: repository(
-        'return this.client.organization.findMany({ include: { featureFlags: true } });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through select',
-      code: repository(
-        'return this.client.organization.findMany({ select: { featureFlags: { select: { id: true } } } });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through a filter',
-      code: repository(
-        'return this.client.organization.findMany({ where: { featureFlags: { some: {} } } });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through a nested write',
-      code: repository(
-        "return this.client.organization.update({ where: { id: '1' }, data: { featureFlags: { deleteMany: {} } } });",
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through a count',
-      code: repository(
-        'return this.client.organization.findMany({ include: { _count: { select: { featureFlags: true } } } });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through a count of every relation',
-      code: repository('return this.client.organization.findMany({ include: { _count: true } });'),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table through an alias of a client without a tenant scope',
-      code: repository(
-        'const alias = this.client; return alias.organization.findMany({ include: { featureFlags: true } });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a relation into a tenant table below another relation',
-      code: repository(
-        'return this.client.member.findMany({ include: { organization: { include: { featureFlags: true } } } });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a value that can hold a relation into a tenant table',
-      code: repository(
-        'const find = (include: { featureFlags?: boolean }) => this.client.organization.findMany({ include }); return find({});',
-      ),
-      filename: MODULE_FILE,
-      errors: [{ messageId: 'unresolvedTenantQuery' }],
-    },
-    {
-      name: 'a relation into a tenant table kept in a constant',
-      code: repository(
-        'const withFlags = { featureFlags: true }; return this.client.organization.findMany({ include: withFlags });',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a tenant table taken from the client by destructuring',
-      code: repository('const { featureFlag } = this.client; return featureFlag.findMany();'),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'a tenant table taken in the parameter of a transaction that names no tenant',
-      code: repository(
-        'return this.database.transaction(({ featureFlag }) => featureFlag.findMany());',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
-    {
-      name: 'raw SQL on a tenant table outside a tenant scope',
-      code: repository(
-        'return this.database.writeTarget().$executeRaw`DELETE FROM "feature_flags"`;',
-      ),
-      filename: MODULE_FILE,
-      errors: unscoped,
-    },
+      errors: [{ messageId: 'unscopedTenantTable' }],
+    })),
   ],
 });

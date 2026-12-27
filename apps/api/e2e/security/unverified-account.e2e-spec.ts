@@ -22,9 +22,8 @@ describe('An account whose email address is not verified', () => {
 
   async function refusal(path: string, body: Record<string, unknown>) {
     const account = await signUp(ctx, 'unverified');
-    await ctx.prisma.db.user.update({
-      where: { id: account.userId },
-      data: { emailVerified: false },
+    await ctx.prisma.db.orm.public.User.where({ id: account.userId }).updateFirst({
+      emailVerified: false,
     });
     const res = await request(ctx.app.getHttpServer())
       .post(path)
@@ -69,6 +68,8 @@ describe('An account whose email address is not verified', () => {
       status: 403,
       code: 'email_not_verified',
     });
-    expect(await ctx.prisma.db.apiKey.count()).toBe(0);
+    expect(
+      (await ctx.prisma.db.orm.public.ApiKey.aggregate((rows) => ({ total: rows.count() }))).total,
+    ).toBe(0);
   });
 });

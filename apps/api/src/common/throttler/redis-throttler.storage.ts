@@ -51,14 +51,11 @@ function parseIncrementReply(reply: unknown): IncrementReply {
   if (values.length !== INCREMENT_REPLY_LENGTH || values.includes(undefined)) {
     throw new TypeError(`Unexpected throttler storage reply: ${JSON.stringify(reply)}`);
   }
-  const [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs] = values as number[];
-  return [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs];
+  return values as unknown as IncrementReply;
 }
 
 const toSeconds = (milliseconds: number): number =>
   Math.ceil(Math.max(0, milliseconds) / MILLISECONDS_PER_SECOND);
-
-const toWholeMilliseconds = (milliseconds: number): number => Math.ceil(milliseconds);
 
 export class RedisThrottlerStorage implements ThrottlerStorage {
   constructor(private readonly redis: Redis) {}
@@ -72,9 +69,9 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       2,
       `${scope}:hits`,
       `${scope}:blocked`,
-      toWholeMilliseconds(ttl),
+      Math.ceil(ttl),
       limit,
-      toWholeMilliseconds(blockDuration),
+      Math.ceil(blockDuration),
     );
     const [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs] = parseIncrementReply(reply);
     return {

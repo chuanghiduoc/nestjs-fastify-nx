@@ -15,14 +15,14 @@ const DAY_MS = 86_400_000;
 type Harness = ModuleHarness<PrismaService>;
 
 async function seedUsers({ owner }: Harness): Promise<void> {
-  await owner.db.user.createMany({
-    data: [USER, OTHER_USER].map((id) => ({
+  await owner.db.orm.public.User.createAll(
+    [USER, OTHER_USER].map((id) => ({
       id,
       email: `${id}@test.local`,
       name: 'Member',
       updatedAt: new Date(),
     })),
-  });
+  );
 }
 
 interface StoredSession {
@@ -33,23 +33,21 @@ interface StoredSession {
 
 async function seedSession({ owner }: Harness, values: StoredSession = {}): Promise<string> {
   const id = generateId();
-  await owner.db.session.create({
-    data: {
-      id,
-      token: `token-${id}`,
-      userId: USER,
-      ipAddress: '203.0.113.9',
-      userAgent: 'curl/8',
-      expiresAt: new Date(Date.now() + DAY_MS),
-      updatedAt: new Date('2026-01-05'),
-      ...values,
-    },
+  await owner.db.orm.public.Session.create({
+    id,
+    token: `token-${id}`,
+    userId: USER,
+    ipAddress: '203.0.113.9',
+    userAgent: 'curl/8',
+    expiresAt: new Date(Date.now() + DAY_MS),
+    updatedAt: new Date('2026-01-05'),
+    ...values,
   });
   return id;
 }
 
 async function storedSessions({ owner }: Harness): Promise<string[]> {
-  const rows = await owner.db.session.findMany({ select: { id: true } });
+  const rows = await owner.db.orm.public.Session.select('id').all();
   return rows.map(({ id }) => id).sort();
 }
 

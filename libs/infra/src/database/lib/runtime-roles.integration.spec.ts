@@ -49,7 +49,7 @@ describe('the database roles of the apps (integration)', () => {
     const { rows } = await owner.query<{ grant: string }>(
       `SELECT table_name || ' ' || privilege_type AS grant
          FROM information_schema.role_table_grants
-        WHERE grantee = 'worker_user'
+        WHERE grantee = 'worker_user' AND table_schema = 'public'
         ORDER BY 1`,
     );
 

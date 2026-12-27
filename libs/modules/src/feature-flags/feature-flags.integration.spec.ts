@@ -29,12 +29,10 @@ const SUBJECT = generateId();
 type Harness = ModuleHarness<PrismaService>;
 
 async function seedOrganizations({ owner }: Harness): Promise<void> {
-  await owner.db.organization.createMany({
-    data: [
-      { id: ORG, name: 'First', slug: 'first' },
-      { id: OTHER_ORG, name: 'Second', slug: 'second' },
-    ],
-  });
+  await owner.db.orm.public.Organization.createAll([
+    { id: ORG, name: 'First', slug: 'first' },
+    { id: OTHER_ORG, name: 'Second', slug: 'second' },
+  ]);
 }
 
 interface StoredFlag {
@@ -46,15 +44,13 @@ interface StoredFlag {
 
 async function seedFlag({ owner }: Harness, values: StoredFlag = {}): Promise<string> {
   const id = generateId();
-  await owner.db.featureFlag.create({
-    data: {
-      id,
-      organizationId: ORG,
-      key: `flag-${id}`,
-      description: 'before',
-      rolloutPercentage: 40,
-      ...values,
-    },
+  await owner.db.orm.public.FeatureFlag.create({
+    id,
+    organizationId: ORG,
+    key: `flag-${id}`,
+    description: 'before',
+    rolloutPercentage: 40,
+    ...values,
   });
   return id;
 }
@@ -91,7 +87,7 @@ describe('feature flags', () => {
     harness.inOrganization(ORG, () =>
       harness.query(new ListFeatureFlagsQuery(ORG, limit, startingAfter)),
     );
-  const storedFlag = (id: string) => harness.owner.db.featureFlag.findUnique({ where: { id } });
+  const storedFlag = (id: string) => harness.owner.db.orm.public.FeatureFlag.where({ id }).first();
 
   describe('create', () => {
     it('stores the flag and reports it', async () => {
@@ -136,12 +132,12 @@ describe('feature flags', () => {
 
     describe('at the flag limit', () => {
       const fillFlags = (count: number) =>
-        harness.owner.db.featureFlag.createMany({
-          data: Array.from({ length: count }, (_, index) => ({
+        harness.owner.db.orm.public.FeatureFlag.createAll(
+          Array.from({ length: count }, (_, index) => ({
             organizationId: ORG,
             key: `filler-${index}`,
           })),
-        });
+        );
 
       it('refuses one more flag and leaves other organizations alone', async () => {
         await fillFlags(MAX_FLAGS_PER_ORGANIZATION);
@@ -159,9 +155,13 @@ describe('feature flags', () => {
         const results = await Promise.allSettled([create('first.flag'), create('second.flag')]);
 
         expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
-        expect(await harness.owner.db.featureFlag.count({ where: { organizationId: ORG } })).toBe(
-          MAX_FLAGS_PER_ORGANIZATION,
-        );
+        expect(
+          (
+            await harness.owner.db.orm.public.FeatureFlag.where({ organizationId: ORG }).aggregate(
+              (rows) => ({ total: rows.count() }),
+            )
+          ).total,
+        ).toBe(MAX_FLAGS_PER_ORGANIZATION);
       });
     });
   });
@@ -259,10 +259,13 @@ describe('feature flags', () => {
 
       const outcome = harness.loseRaceTo(
         () =>
-          harness.owner.writeTarget().featureFlag.update({
-            where: { id },
-            data: { rolloutPercentage: 10, version: { increment: 1 } },
-          }),
+          harness.owner
+            .writeTarget()
+            .orm.public.FeatureFlag.where({ id })
+            .updateFirst((row, { fns }) => ({
+              rolloutPercentage: 10,
+              version: fns.add(row.version, 1),
+            })),
         () => update(id, { enabled: true }),
       );
 
@@ -280,7 +283,7 @@ describe('feature flags', () => {
       const id = await seedFlag(harness);
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().featureFlag.delete({ where: { id } }),
+        () => harness.owner.writeTarget().orm.public.FeatureFlag.where({ id }).deleteFirst(),
         () => update(id, { enabled: true }),
       );
 

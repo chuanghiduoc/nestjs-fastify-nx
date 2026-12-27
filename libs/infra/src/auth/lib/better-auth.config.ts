@@ -12,10 +12,10 @@ import {
   getSession,
   isAPIError,
 } from 'better-auth/api';
-import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { prismaAdapter } from '@prisma/orm-better-auth';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { bearer, openAPI, organization } from 'better-auth/plugins';
-import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
+import type { DatabaseQueries, PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
 import {
   AuthEmails,
@@ -23,6 +23,7 @@ import {
   type AuthMailDispatcher,
 } from './auth-emails';
 import { claimEmailChangeLink } from './email-change-link';
+import { readMemberDates } from './member-date-adapter';
 import type { BetterAuthPolicies, OrganizationPolicy } from './auth-policies';
 import { SESSION_COOKIE_BASE, usesSecureCookies } from './session-cookie';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
@@ -218,11 +219,8 @@ interface AuthRuntime {
   readonly emails: AuthEmails;
 }
 
-async function assertActiveUser(prisma: PrismaClient, userId: string): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { status: true },
-  });
+async function assertActiveUser(database: DatabaseQueries, userId: string): Promise<void> {
+  const user = await database.orm.public.User.whereUnique({ id: userId }).select('status').first();
   if (user?.status !== USER_STATUS.ACTIVE) {
     throw new APIError('FORBIDDEN', { message: 'Account is not active' });
   }
@@ -338,7 +336,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     hooks: { before: requestPolicyHook(runtime) },
     ...(secret ? { secret } : {}),
     ...(baseURL ? { baseURL } : {}),
-    database: translateCustomRoles(prismaAdapter(mutation.client, { provider: 'postgresql' })),
+    database: translateCustomRoles(readMemberDates(prismaAdapter(mutation.client))),
     ...(Object.keys(socialProviders).length > 0 ? { socialProviders } : {}),
     emailAndPassword: {
       enabled: true,
@@ -373,7 +371,9 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     rateLimit: { enabled: false },
     logger: { log: logBetterAuth },
     advanced: {
-      database: { generateId: false }, // Postgres owns PKs via uuidv7() — B-tree friendly.
+      // PostgreSQL makes the UUIDv7 ids. The adapter accepts Uuid columns only for ids that Better
+      // Auth makes, so better-auth-contract.integration.spec.ts runs its contract check instead.
+      database: { generateId: false, validateSchema: false },
       // Secure whenever the app is served over HTTPS — keyed on the baseURL protocol, NOT NODE_ENV
       // alone, so an HTTPS staging/preview deploy (NODE_ENV != production) still gets Secure +
       // __Secure-. httpOnly + SameSite=Lax are Better Auth defaults; SameSite=None (cross-site) is a
@@ -394,8 +394,8 @@ type CommitFailure = typeof commitDeletionProtocolOutcome;
 function createTransactionalWrapper({ mutation, organizationPolicy }: AuthRuntime) {
   return function wrap<Endpoint extends (...args: never[]) => Promise<unknown>>(
     endpoint: Endpoint,
-    needsTransaction: (input: unknown) => boolean,
     commitFailure?: CommitFailure,
+    needsTransaction: (input: unknown) => boolean = () => true,
   ): Endpoint {
     return new Proxy(endpoint, {
       apply(target, thisArg: unknown, argumentsList: unknown[]) {
@@ -420,26 +420,20 @@ function runMutationsInTransactions(auth: AuthInstance, runtime: AuthRuntime): A
     ...auth,
     api: {
       ...auth.api,
-      acceptInvitation: wrap(auth.api.acceptInvitation, () => true),
-      createInvitation: wrap(auth.api.createInvitation, () => true),
-      createOrganization: wrap(auth.api.createOrganization, () => true),
-      deleteOrganization: wrap(auth.api.deleteOrganization, () => true),
-      deleteOrgRole: wrap(auth.api.deleteOrgRole, () => true),
-      leaveOrganization: wrap(auth.api.leaveOrganization, () => true),
-      removeMember: wrap(auth.api.removeMember, () => true),
-      removeTeam: wrap(auth.api.removeTeam, () => true),
-      updateMemberRole: wrap(auth.api.updateMemberRole, () => true),
-      updateOrgRole: wrap(auth.api.updateOrgRole, () => true),
-      deleteUser: wrap(
-        auth.api.deleteUser,
-        (input) => hasDeletionToken(readObjectProperty(input, 'body')),
-        commitDeletionProtocolOutcome,
+      acceptInvitation: wrap(auth.api.acceptInvitation),
+      createInvitation: wrap(auth.api.createInvitation),
+      createOrganization: wrap(auth.api.createOrganization),
+      deleteOrganization: wrap(auth.api.deleteOrganization),
+      deleteOrgRole: wrap(auth.api.deleteOrgRole),
+      leaveOrganization: wrap(auth.api.leaveOrganization),
+      removeMember: wrap(auth.api.removeMember),
+      removeTeam: wrap(auth.api.removeTeam),
+      updateMemberRole: wrap(auth.api.updateMemberRole),
+      updateOrgRole: wrap(auth.api.updateOrgRole),
+      deleteUser: wrap(auth.api.deleteUser, commitDeletionProtocolOutcome, (input) =>
+        hasDeletionToken(readObjectProperty(input, 'body')),
       ),
-      deleteUserCallback: wrap(
-        auth.api.deleteUserCallback,
-        () => true,
-        commitDeletionProtocolOutcome,
-      ),
+      deleteUserCallback: wrap(auth.api.deleteUserCallback, commitDeletionProtocolOutcome),
     },
     async handler(request: Request) {
       const kind = await authMutation(request);
@@ -501,7 +495,7 @@ export function resolveFrontendBase(): string {
   return apiOrigin;
 }
 
-export function enforcePasswordChangeRevocation(
+function enforcePasswordChangeRevocation(
   path: string,
   body: Record<string, unknown> | undefined,
 ): void {

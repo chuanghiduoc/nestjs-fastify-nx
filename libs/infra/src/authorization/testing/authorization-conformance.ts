@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { PERMISSIONS, RESOURCE_TYPES, SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
-import { applyAccessFilter, type AuthorizationPort, type Principal } from '@nestjs-fastify-nx/core';
+import type { AuthorizationPort, Principal } from '@nestjs-fastify-nx/core';
 import { DENIAL_REASONS } from '../lib/access-policy';
 
 export const CONFORMANCE_IDS = {
@@ -93,7 +93,7 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         RESOURCE_TYPES.SESSION,
       );
 
-      expect(applyAccessFilter({}, filter)).toEqual({ userId: CONFORMANCE_IDS.outsider });
+      expect(filter).toEqual({ kind: 'predicate', where: { userId: CONFORMANCE_IDS.outsider } });
     });
 
     it('reports non-membership ahead of a cross-organization resource', async () => {
@@ -208,8 +208,10 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         RESOURCE_TYPES.FILE,
       );
 
-      const where = applyAccessFilter({ status: 'READY' }, filter);
-      expect(where).toMatchObject({ status: 'READY', organizationId: CONFORMANCE_IDS.orgA });
+      expect(filter).toEqual({
+        kind: 'predicate',
+        where: { organizationId: CONFORMANCE_IDS.orgA },
+      });
     });
 
     // `none` must be distinguishable from "no extra condition": collapsing them would turn a
@@ -221,7 +223,7 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         RESOURCE_TYPES.AUDIT_LOG,
       );
 
-      expect(applyAccessFilter({ status: 'READY' }, filter)).toBeNull();
+      expect(filter).toEqual({ kind: 'none' });
     });
 
     it('does not apply owner-scoped grants after membership removal', async () => {
@@ -231,7 +233,7 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         RESOURCE_TYPES.FILE,
       );
 
-      expect(applyAccessFilter({}, filter)).toBeNull();
+      expect(filter).toEqual({ kind: 'none' });
 
       const decision = await authorization.check(
         userPrincipal(CONFORMANCE_IDS.outsider, CONFORMANCE_IDS.orgA),
@@ -253,7 +255,7 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         RESOURCE_TYPES.ORGANIZATION,
       );
 
-      expect(applyAccessFilter({}, filter)).toEqual({ id: CONFORMANCE_IDS.orgA });
+      expect(filter).toEqual({ kind: 'predicate', where: { id: CONFORMANCE_IDS.orgA } });
     });
 
     it('scopes role lists to the active organization', async () => {
@@ -263,7 +265,10 @@ export function describeAuthorizationConformance(harness: ConformanceHarness): v
         RESOURCE_TYPES.ROLE,
       );
 
-      expect(applyAccessFilter({}, filter)).toEqual({ organizationId: CONFORMANCE_IDS.orgA });
+      expect(filter).toEqual({
+        kind: 'predicate',
+        where: { organizationId: CONFORMANCE_IDS.orgA },
+      });
     });
 
     it('gives the system principal unrestricted access', async () => {

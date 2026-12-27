@@ -183,7 +183,7 @@ interface ProblemDetailsLike {
   retryAfter?: number;
 }
 
-function isProblemDetailsShape(error: unknown): error is ProblemDetailsLike {
+export function isProblemDetailsShape(error: unknown): error is ProblemDetailsLike {
   if (!error || typeof error !== 'object') return false;
   const e = error as Record<string, unknown>;
   return (
@@ -211,8 +211,5 @@ export function resolveFastifyStatus(error: FastifyError): number {
 }
 
 export function resolveFastifyCode(error: FastifyError, status: number): string {
-  if (error.code && FASTIFY_CODE_TO_ERROR_CODE[error.code]) {
-    return FASTIFY_CODE_TO_ERROR_CODE[error.code];
-  }
-  return statusCode(status);
+  return FASTIFY_CODE_TO_ERROR_CODE[error.code] ?? statusCode(status);
 }

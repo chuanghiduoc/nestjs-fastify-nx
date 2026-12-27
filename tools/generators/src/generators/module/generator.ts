@@ -47,7 +47,7 @@ export async function moduleGenerator(tree: Tree, options: ModuleGeneratorSchema
 // map resolves every context folder.
 function generateFolderModule(tree: Tree, moduleNames: ModuleNames): void {
   const folderRoot = `libs/modules/src/${moduleNames.fileName}`;
-  if (tree.exists(folderRoot) || tree.exists(`${folderRoot}/index.ts`)) {
+  if (tree.exists(folderRoot)) {
     throw new Error(`Folder "${folderRoot}" already exists.`);
   }
 

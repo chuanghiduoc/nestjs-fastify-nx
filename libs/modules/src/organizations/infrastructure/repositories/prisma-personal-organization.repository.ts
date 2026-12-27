@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService, type TransactionClient } from '@nestjs-fastify-nx/infra/database';
+import {
+  holdTransactionLock,
+  PrismaService,
+  type TransactionClient,
+} from '@nestjs-fastify-nx/infra/database';
 import { SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
 import type { PersonalOrganizationRepositoryPort } from '../../domain/ports/personal-organization-repository.port';
 
@@ -8,31 +12,26 @@ export class PrismaPersonalOrganizationRepository implements PersonalOrganizatio
   constructor(private readonly prisma: PrismaService) {}
 
   async findFirstOrganizationId(userId: string): Promise<string | null> {
-    const membership = await this.prisma.writeTarget().member.findFirst({
-      where: { userId },
-      orderBy: { createdAt: 'asc' },
-      select: { organizationId: true },
-    });
+    const membership = await this.prisma
+      .writeTarget()
+      .orm.public.Member.where({ userId })
+      .select('organizationId')
+      .orderBy((row) => row.createdAt.asc())
+      .first();
     return membership?.organizationId ?? null;
   }
 
   async createIfAbsent(userId: string, name: string, slug: string): Promise<string> {
     const create = async (tx: TransactionClient): Promise<string> => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`;
-      const existing = await tx.member.findFirst({
-        where: { userId },
-        orderBy: { createdAt: 'asc' },
-        select: { organizationId: true },
-      });
-      if (existing) return existing.organizationId;
+      await holdTransactionLock(tx, userId);
+      const existing = await this.findFirstOrganizationId(userId);
+      if (existing) return existing;
 
-      const organization = await tx.organization.create({
-        data: { name, slug },
-        select: { id: true },
-      });
-      await tx.member.create({
-        data: { organizationId: organization.id, userId, role: SYSTEM_ROLES.OWNER },
-        select: { id: true },
+      const organization = await tx.orm.public.Organization.select('id').create({ name, slug });
+      await tx.orm.public.Member.select('id').create({
+        organizationId: organization.id,
+        userId,
+        role: SYSTEM_ROLES.OWNER,
       });
       return organization.id;
     };

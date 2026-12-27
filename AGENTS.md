@@ -78,7 +78,7 @@ Read `docs/domain-module-anatomy.md` before you create, promote, or restructure 
 
 After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
 
-1. Add the Prisma model, and fold its SQL into `init`. A table with an `organizationId` column needs `ENABLE ROW LEVEL SECURITY` and a policy in the same file.
+1. Add the model to `prisma/contract.prisma`, then run `pnpm db:fold-init`. A model with an `organizationId` column needs `@@rls` and a `policy_all` block in the same file.
 2. Add the owner of the model to `tableOwners` in `tools/generators/src/eslint-rules/project.map.mjs`. In the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`.
 3. Import the module in `apps/api/src/app/app.module.ts` and in `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`.
 4. Replace the example fields and operations with the real ones. Give the permissions to the roles that need them.
@@ -118,14 +118,14 @@ pnpm gate                               # workspace checks, format, lint, typech
 VITEST_LANE=all pnpm nx test modules -- src/<ctx>/   # all specs of one context; Docker is necessary
 pnpm nx run api:e2e                     # Testcontainers; TESTCONTAINERS_REUSE=true to persist
 
-pnpm db:migrate --create-only --name <slug>   # SQL to fold into init; see the migration policy below
+pnpm db:fold-init                       # rebuild init from prisma/contract.prisma; see the migration policy below
 pnpm codegen:full                       # OpenAPI spec → orval → libs/api-client
 pnpm gen:module <name> | gen:composition | gen:lib | gen:app | rm:module | rm:project
 ```
 
 **A new _package_ needs `pnpm install` before it resolves** (`gen:lib`, `gen:composition`). There are no `tsconfig` `paths` — `@nestjs-fastify-nx/*` resolves through pnpm workspace symlinks, so a `workspace:*` entry is inert until install runs. A new _folder module_ (`gen:module`) does **not** need an install: it resolves through the `./*` entry of the `libs/modules` exports map the moment the folder exists. `nx sync` maintains tsconfig references only; it does **not** maintain `package.json` dependencies.
 
-**The boilerplate keeps one migration: `20260501000000_init`.** Fold each schema change into it. Change `prisma/schema.prisma`, run `pnpm db:migrate --create-only --name <slug>`, move the SQL into `init` as the final state (change the `CREATE TABLE`, do not add an `ALTER TABLE`), and delete the new folder. `pnpm check:workspace` refuses a second migration until a project adds the first one to `frozenMigrations`. `prisma migrate deploy` does not apply a changed `init` to a database that recorded it, so reset the local database with `pnpm prisma migrate reset`, which deletes its data. Ask the maintainer before you reset a database. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
+**The boilerplate keeps one migration: `20260501T0000_init`.** Change `prisma/contract.prisma`, and run `pnpm db:fold-init`. It writes `migration.ts`, `migration.json`, `ops.json` and the snapshot again: do not edit these files. Write SQL that the contract cannot express (triggers, partitions, functions) in `init.sql` in the same folder. `pnpm check:workspace` refuses a second migration until a project adds the first one to `frozenMigrations`. A database that ran an earlier `init` does not accept the new one, so create the local database again: this deletes its data. Ask the maintainer before you do this. **Never run `prisma db update`**: it deletes the partitions of `audit_logs`. A project that goes to production stops the fold: read "Database Migrations" in `docs/deployment.md`.
 
 ## Conventions agents must respect
 

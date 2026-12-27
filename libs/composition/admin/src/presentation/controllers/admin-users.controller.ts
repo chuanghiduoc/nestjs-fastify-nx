@@ -47,7 +47,7 @@ export class AdminUsersController {
     @CurrentUser() user: AuthenticatedSession,
     @Query() filter: ListMembersFilterDto,
   ): Promise<ListResponseDto<UserListItemResponseDto>> {
-    const result = await this.queryBus.execute(
+    const { data, hasMore, lastCursor } = await this.queryBus.execute(
       new ListMembersQuery(requireOrganizationId(user), filter.limit, {
         startingAfter: filter.startingAfter,
         role: filter.role,
@@ -56,11 +56,6 @@ export class AdminUsersController {
       }),
     );
 
-    return toCursorListResponse({
-      url: ADMIN_USERS_PATH,
-      items: result.data,
-      hasMore: result.hasMore,
-      lastCursor: result.lastCursor,
-    });
+    return toCursorListResponse({ url: ADMIN_USERS_PATH, items: data, hasMore, lastCursor });
   }
 }

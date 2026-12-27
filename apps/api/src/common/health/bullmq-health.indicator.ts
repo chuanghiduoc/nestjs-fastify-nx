@@ -8,9 +8,8 @@ import {
   QUEUE_COMMAND_OPTIONS,
   QUEUE_PRODUCER_OPTIONS,
 } from '@nestjs-fastify-nx/infra/redis';
-import { withTimeout } from '@nestjs-fastify-nx/shared';
 import type { EnvConfig } from '../../config/env.validation';
-import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
+import { QUEUE_NAMES, withTimeout } from '@nestjs-fastify-nx/shared';
 
 const PROBE_TIMEOUT_MS = 2_000;
 // Sanitized marker — Redis/BullMQ internals (host, prefix, key names) must not leak into the

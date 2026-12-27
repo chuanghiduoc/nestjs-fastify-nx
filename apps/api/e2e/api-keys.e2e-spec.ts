@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { PERMISSIONS } from '@nestjs-fastify-nx/shared';
@@ -26,7 +27,7 @@ describe('API keys E2E', () => {
       .post('/api/auth/sign-up/email')
       .send({ email, password: 'password1234', name: 'Key Owner' });
     cookie = cookieHeaderFromSetCookies(signUp.headers['set-cookie']);
-    await ctx.prisma.db.user.updateMany({ data: { emailVerified: true } });
+    await ctx.prisma.db.orm.public.User.where(all()).updateAndCount({ emailVerified: true });
   });
 
   async function issueKey(): Promise<string> {
@@ -40,7 +41,9 @@ describe('API keys E2E', () => {
 
   async function keyIssuedWithUnusableScope(): Promise<string> {
     const raw = await issueKey();
-    await ctx.prisma.db.apiKey.updateMany({ data: { scopes: [PERMISSIONS.MEMBER_READ] } });
+    await ctx.prisma.db.orm.public.ApiKey.where(all()).updateAndCount({
+      scopes: [PERMISSIONS.MEMBER_READ],
+    });
     return raw;
   }
 
@@ -86,7 +89,7 @@ describe('API keys E2E', () => {
   it('stores only a digest of the key', async () => {
     const raw = await issueKey();
 
-    const rows = await ctx.prisma.db.apiKey.findMany();
+    const rows = await ctx.prisma.db.orm.public.ApiKey.all();
     expect(rows).toHaveLength(1);
     expect(rows[0].keyHash).not.toBe(raw);
     expect(raw).not.toContain(rows[0].keyHash);
@@ -95,15 +98,13 @@ describe('API keys E2E', () => {
   // The escalation guard: a member cannot mint a key stronger than themselves.
   it('rejects a scope the caller does not hold with 422', async () => {
     const prisma = ctx.prisma.db;
-    const membership = await prisma.member.findFirstOrThrow();
-    await prisma.organizationRole.create({
-      data: {
-        organizationId: membership.organizationId,
-        role: 'limited',
-        permission: JSON.stringify({ api_key: ['create', 'read'], feature_flag: ['read'] }),
-      },
+    const membership = await prisma.orm.public.Member.firstOrThrow();
+    await prisma.orm.public.OrganizationRole.create({
+      organizationId: membership.organizationId,
+      role: 'limited',
+      permission: JSON.stringify({ api_key: ['create', 'read'], feature_flag: ['read'] }),
     });
-    await prisma.member.updateMany({ data: { role: 'limited' } });
+    await prisma.orm.public.Member.where(all()).updateAndCount({ role: 'limited' });
 
     const res = await request(ctx.app.getHttpServer())
       .post('/api/v1/api-keys')

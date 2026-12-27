@@ -1,24 +1,25 @@
 /// <reference types="vitest/globals" />
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { HealthIndicatorService } from '@nestjs/terminus';
+import { rawSqlStub } from '@nestjs-fastify-nx/testing';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { PrismaHealthIndicator } from './prisma-health.indicator';
 
-function buildPrisma(queryRaw: ReturnType<typeof vi.fn>): PrismaService {
-  return { writeTarget: () => ({ $queryRaw: queryRaw }) } as unknown as PrismaService;
+function buildPrisma(query: ReturnType<typeof vi.fn>): PrismaService {
+  return { writeTarget: () => ({ raw: rawSqlStub(), query }) } as unknown as PrismaService;
 }
 
 describe('PrismaHealthIndicator', () => {
-  let queryRaw: ReturnType<typeof vi.fn>;
+  let query: ReturnType<typeof vi.fn>;
   let indicator: PrismaHealthIndicator;
 
   beforeEach(() => {
-    queryRaw = vi.fn();
-    indicator = new PrismaHealthIndicator(new HealthIndicatorService(), buildPrisma(queryRaw));
+    query = vi.fn();
+    indicator = new PrismaHealthIndicator(new HealthIndicatorService(), buildPrisma(query));
   });
 
   it('reports down and sanitizes the error when the query rejects', async () => {
-    queryRaw.mockRejectedValueOnce(new Error('password authentication failed for user "app"'));
+    query.mockRejectedValueOnce(new Error('password authentication failed for user "app"'));
 
     const result = await indicator.isHealthy('database');
 
@@ -28,7 +29,7 @@ describe('PrismaHealthIndicator', () => {
   it('reports down when the query hangs past the probe timeout', async () => {
     vi.useFakeTimers();
     try {
-      queryRaw.mockImplementationOnce(() => new Promise(() => undefined));
+      query.mockImplementationOnce(() => new Promise(() => undefined));
 
       const resultPromise = indicator.isHealthy('database');
       await vi.advanceTimersByTimeAsync(2_000);

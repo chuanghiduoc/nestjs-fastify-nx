@@ -95,10 +95,16 @@ describe('upload maintenance', () => {
     storage.clear();
     await harness.reset();
     await restartScansOnEmptyTables();
-    await harness.owner.db.user.create({
-      data: { id: USER, name: 'Uploader', email: 'uploader@test.local' },
+    await harness.owner.db.orm.public.User.create({
+      id: USER,
+      name: 'Uploader',
+      email: 'uploader@test.local',
     });
-    await harness.owner.db.organization.create({ data: { id: ORG, name: 'First', slug: 'first' } });
+    await harness.owner.db.orm.public.Organization.create({
+      id: ORG,
+      name: 'First',
+      slug: 'first',
+    });
   });
 
   afterEach(() => {
@@ -112,7 +118,7 @@ describe('upload maintenance', () => {
       updatedAt: LONG_AGO,
       ...values,
     });
-    await harness.owner.db.storedFile.create({ data: file });
+    await harness.owner.db.orm.public.StoredFile.create(file);
     storage.put(file.key, PNG);
     return file;
   }
@@ -121,9 +127,9 @@ describe('upload maintenance', () => {
     await storage.delete(file.key);
     return file;
   }
-  const storedFile = (id: string) => harness.owner.db.storedFile.findUnique({ where: { id } });
+  const storedFile = (id: string) => harness.owner.db.orm.public.StoredFile.where({ id }).first();
   async function expectOnly(kept: readonly StoredFileRow[]): Promise<void> {
-    const rows = await harness.owner.db.storedFile.findMany({ select: { id: true } });
+    const rows = await harness.owner.db.orm.public.StoredFile.select('id').all();
     expect(rows.map(({ id }) => id).sort()).toEqual(kept.map(({ id }) => id).sort());
   }
 
@@ -206,7 +212,7 @@ describe('upload maintenance', () => {
     ])('stay when a $status file changes to $data during the check', async ({ status, data }) => {
       const file = await seed({ status });
       vi.spyOn(storage, 'head').mockImplementationOnce(async () => {
-        await harness.owner.db.storedFile.update({ where: { id: file.id }, data });
+        await harness.owner.db.orm.public.StoredFile.where({ id: file.id }).updateFirst(data);
         return null;
       });
 
@@ -234,9 +240,9 @@ describe('upload maintenance', () => {
     it('keep the reason of their rejection', async () => {
       const { id } = await seed({ status: REJECTED });
       const failureReason = 'Malware scan rejected the object';
-      await harness.owner.db.storedFile.update({
-        where: { id },
-        data: { failureReason, updatedAt: LONG_AGO },
+      await harness.owner.db.orm.public.StoredFile.where({ id }).updateFirst({
+        failureReason,
+        updatedAt: LONG_AGO,
       });
       vi.spyOn(storage, 'delete').mockRejectedValueOnce(new Error('storage unavailable'));
 
@@ -251,7 +257,11 @@ describe('upload maintenance', () => {
       await seedWithoutObject({ status: VERIFYING, updatedAt: new Date(+LONG_AGO + 1) });
 
       await reclaimStale();
-      await expect(harness.owner.db.storedFile.count()).resolves.toBe(3);
+      await expect(
+        harness.owner.db.orm.public.StoredFile.aggregate((rows) => ({ total: rows.count() })).then(
+          ({ total }) => total,
+        ),
+      ).resolves.toBe(3);
       await reclaimStale();
 
       await expectOnly(kept);
@@ -276,11 +286,11 @@ describe('upload maintenance', () => {
 
     it('of a deleted organization are removed when the search for users fails', async () => {
       await seed({ organizationId: generateId() });
-      await harness.owner.db.$executeRaw`REVOKE SELECT ON users FROM scheduler_user`;
+      await harness.sql('REVOKE SELECT ON users FROM scheduler_user');
       try {
         await reclaimOrphaned();
       } finally {
-        await harness.owner.db.$executeRaw`GRANT SELECT ON users TO scheduler_user`;
+        await harness.sql('GRANT SELECT ON users TO scheduler_user');
       }
 
       await expectOnly([]);

@@ -142,7 +142,11 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     organizationId: string,
     roles: readonly string[],
   ): Promise<ReadonlySet<string>> {
-    const custom = await this.repository.findRolePermissions(organizationId, customRolesOf(roles));
+    const customRoles = customRolesOf(roles);
+    const custom =
+      customRoles.length > 0
+        ? await this.repository.findRolePermissions(organizationId, customRoles)
+        : [];
     return new Set([
       ...roles.filter(isSystemRole).flatMap(grantsOfSystemRole),
       ...custom.flatMap(grantsOfCustomRole),

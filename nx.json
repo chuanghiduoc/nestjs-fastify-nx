@@ -28,7 +28,7 @@
     "backendBuild": [
       "production",
       "{workspaceRoot}/tools/webpack/**/*",
-      "{workspaceRoot}/prisma/schema.prisma",
+      "{workspaceRoot}/prisma/contract.prisma",
       "{workspaceRoot}/prisma.config.ts",
       {
         "json": "{workspaceRoot}/package.json",
@@ -40,7 +40,7 @@
       "!{projectRoot}/vite.e2e.config.*",
       "!{projectRoot}/**/e2e/**/*",
       "{workspaceRoot}/vitest.shared.ts",
-      "{workspaceRoot}/prisma/schema.prisma",
+      "{workspaceRoot}/prisma/contract.prisma",
       "{workspaceRoot}/prisma.config.ts",
       "{workspaceRoot}/prisma/migrations/**/*",
       "{workspaceRoot}/docker/compose.yml",
@@ -55,7 +55,7 @@
       "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
       "!{projectRoot}/tsconfig.spec.json",
       "!{projectRoot}/vitest.config.*",
-      "{workspaceRoot}/prisma/schema.prisma",
+      "{workspaceRoot}/prisma/contract.prisma",
       "{workspaceRoot}/prisma.config.ts",
       "{workspaceRoot}/prisma/migrations/**/*",
       "{workspaceRoot}/docker/compose.yml",
@@ -73,7 +73,7 @@
       "cache": true,
       "dependsOn": [
         "^build",
-        { "projects": ["infra"], "target": "prisma-generate", "params": "ignore" }
+        { "projects": ["infra"], "target": "prisma-contract", "params": "ignore" }
       ],
       "inputs": ["backendBuild", "^production"]
     },
@@ -84,7 +84,7 @@
         "^default",
         "{workspaceRoot}/eslint.config.mjs",
         "{workspaceRoot}/tsconfig.base.json",
-        "{workspaceRoot}/prisma/schema.prisma",
+        "{workspaceRoot}/prisma/contract.prisma",
         "{workspaceRoot}/prisma/migrations/**/*",
         "{workspaceRoot}/tools/generators/src/eslint-rules/**/*",
         "{workspaceRoot}/.prettierrc"

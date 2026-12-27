@@ -1,17 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
-import { createEmptyTestDatabase } from '@nestjs-fastify-nx/testing';
+import { createMigratedTestDatabase } from '@nestjs-fastify-nx/testing';
 
 it('initializes team counters and unique nullable membership keys', async () => {
-  const database = await createEmptyTestDatabase();
+  const database = await createMigratedTestDatabase();
   const client = new Client({ connectionString: database.url });
   try {
     await client.connect();
-    const migrations = new URL('../../../../../../prisma/migrations/', import.meta.url);
-    await client.query(
-      readFileSync(new URL('20260501000000_init/migration.sql', migrations), 'utf8'),
-    );
     const org = await client.query<{ id: string }>(
       `INSERT INTO organizations (name, slug) VALUES ('Legacy', 'legacy') RETURNING id`,
     );

@@ -5,14 +5,12 @@ import { QUEUE_NAMES, positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import { closeQueueQuietly } from './close-quietly';
 import { dlqJobIdFor, routeFailedJobToDlq, type DeadLetterEnvelope } from './dead-letter-router';
 import { dlqNameFor } from './dead-letter.module';
-import { QUEUE_COMMAND_OPTIONS, QUEUE_PRODUCER_OPTIONS } from './queue-connection';
-
-interface DeadLetterMonitorEnv {
-  readonly REDIS_QUEUE_HOST: string;
-  readonly REDIS_QUEUE_PORT: number;
-  readonly REDIS_QUEUE_PREFIX: string;
-  readonly REDIS_QUEUE_PASSWORD?: string;
-}
+import {
+  QUEUE_COMMAND_OPTIONS,
+  QUEUE_PRODUCER_OPTIONS,
+  queueEndpoint,
+  type RedisQueueEnv,
+} from './queue-connection';
 
 // Cap the per-queue scan so one enormous failed set can't stall a reconcile tick.
 const RECONCILE_SCAN_LIMIT = 1000;
@@ -25,13 +23,8 @@ export class DeadLetterMonitorService implements OnApplicationShutdown {
   // Each source queue paired with its DLQ. Source queues are needed by reconcile(); the DLQs by check().
   private readonly pairs: { source: Queue; dlq: Queue }[];
 
-  constructor(config: ConfigService<DeadLetterMonitorEnv, true>) {
-    const connection = {
-      ...QUEUE_COMMAND_OPTIONS,
-      host: config.get('REDIS_QUEUE_HOST', { infer: true }),
-      port: config.get('REDIS_QUEUE_PORT', { infer: true }),
-      password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
-    };
+  constructor(config: ConfigService<RedisQueueEnv, true>) {
+    const connection = { ...QUEUE_COMMAND_OPTIONS, ...queueEndpoint(config) };
     const prefix = config.get('REDIS_QUEUE_PREFIX', { infer: true });
 
     // Own connections directly (not via BullModule) to avoid registering a worker at boot.

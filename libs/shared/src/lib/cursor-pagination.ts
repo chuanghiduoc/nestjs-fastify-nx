@@ -55,16 +55,6 @@ export interface CursorPageSlice<T> {
   hasMore: boolean;
 }
 
-export function keysetAfter(cursor: DecodedCursor) {
-  return {
-    createdAt: { lte: cursor.createdAt },
-    OR: [
-      { createdAt: { lt: cursor.createdAt } },
-      { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-    ],
-  };
-}
-
 export function takePage<T>(rows: readonly T[], limit: number): CursorPageSlice<T> {
   return { items: rows.slice(0, limit), hasMore: rows.length > limit };
 }

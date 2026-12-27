@@ -128,7 +128,7 @@ export default defineConfig(
         'error',
         {
           enforceBuildableLibDependency: true,
-          allow: [],
+          allow: ['#prisma/contract', '#prisma/contract.json'],
           depConstraints: [
             {
               sourceTag: 'scope:api',
@@ -162,8 +162,8 @@ export default defineConfig(
               ],
             },
             {
-              // The migration app is a thin CMD wrapper around `prisma migrate
-              // deploy` and `prisma/seed.mjs`. It must NOT pull in domain code
+              // The migration app is a thin CMD wrapper around `prisma db
+              // migrate` and `prisma/seed.mjs`. It must NOT pull in domain code
               // — accidentally importing a use-case here would couple schema
               // rollouts to runtime business logic. Empty allow-list enforces
               // that.

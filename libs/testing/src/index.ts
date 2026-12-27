@@ -1,6 +1,9 @@
 export { createTestContainers } from './lib/containers/test-containers';
 export type { TestContainers } from './lib/containers/test-containers';
 export { DatabaseCleaner } from './lib/helpers/database-cleaner';
+export { untilLockWaits } from './lib/helpers/lock-race';
+export { rawSqlStub, type StubbedStatement } from './lib/helpers/raw-sql-stub';
+export { withDatabase, type SqlRunner } from './lib/helpers/sql-runner';
 export { deployTestMigrations } from './lib/helpers/deploy-test-migrations';
 export { createModuleHarness } from './lib/helpers/module-harness';
 export type {
@@ -8,6 +11,7 @@ export type {
   ModuleHarness,
   ModuleHarnessOptions,
   ProviderOverride,
+  StoredUser,
 } from './lib/helpers/module-harness';
 export { startRecordingServer } from './lib/helpers/recording-server';
 export type { RecordingServer } from './lib/helpers/recording-server';
@@ -18,7 +22,6 @@ export {
   withRuntimeRoleScript,
   workerRoleUrl,
 } from './lib/helpers/runtime-roles';
-export { systemScoped } from './lib/helpers/system-scoped';
-export { createEmptyTestDatabase, createMigratedTestDatabase } from './lib/helpers/test-database';
+export { createMigratedTestDatabase } from './lib/helpers/test-database';
 export type { TestDatabase } from './lib/helpers/test-database';
 export { composeServiceImage } from './lib/containers/compose-image';

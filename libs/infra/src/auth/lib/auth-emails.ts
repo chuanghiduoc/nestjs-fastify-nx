@@ -175,19 +175,14 @@ function linkParagraph(link: string): string {
   return `<a href="${escaped}">${escaped}</a>`;
 }
 
-async function greeting(
+function greeting(
   i18n: I18nService,
   lang: string,
-  namespaceKeys: { greeting: string; greeting_named: string },
+  keys: EmailKeys,
   name?: string,
 ): Promise<string> {
-  if (name) {
-    return translateOrFallback(i18n, namespaceKeys.greeting_named, {
-      lang,
-      args: { name: escapeHtml(name) },
-    });
-  }
-  return translateOrFallback(i18n, namespaceKeys.greeting, { lang });
+  if (!name) return translateOrFallback(i18n, keys.greeting, { lang });
+  return translateOrFallback(i18n, keys.greeting_named, { lang, args: { name: escapeHtml(name) } });
 }
 
 type EmailParagraphSpec<T> =
@@ -195,9 +190,7 @@ type EmailParagraphSpec<T> =
   | { kind: 'link'; link: string }
   | { kind: 'text'; key: keyof T & string; args?: Record<string, unknown> };
 
-async function renderAuthEmail<
-  T extends Record<string, string> & { greeting: string; greeting_named: string },
->(
+async function renderAuthEmail<T extends EmailKeys>(
   i18n: I18nService,
   lang: string,
   keys: T,

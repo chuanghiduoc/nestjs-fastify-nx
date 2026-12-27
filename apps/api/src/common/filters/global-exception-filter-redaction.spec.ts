@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { HttpException, HttpStatus, InternalServerErrorException } from '@nestjs/common';
+import { SqlQueryError } from '@prisma/orm-family-sql/errors';
 import { DomainException } from '@nestjs-fastify-nx/core';
 import { normalizeException } from './global-exception.filter';
 
@@ -81,67 +82,47 @@ describe('normalizeException — transport redaction guard-rail (BE-4)', () => {
   });
 });
 
-describe('normalizeException — Prisma error safety-net', () => {
+describe('normalizeException — database error safety-net', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  // Structural Prisma known-request error (no @prisma/client import needed).
-  function prismaError(
-    code: string,
-    message = 'Unique constraint failed on the fields: (`email`)',
-  ) {
-    return { name: 'PrismaClientKnownRequestError', code, message };
-  }
+  const queryError = (sqlState: string, message = 'duplicate key violates "users_email_key"') =>
+    new SqlQueryError(message, { sqlState, constraint: 'users_email_key', table: 'users' });
 
-  it('maps P2002 (unique constraint) to 409 conflict', () => {
-    const result = normalizeException(prismaError('P2002'));
-    expect(result.status).toBe(HttpStatus.CONFLICT);
-    expect(result.code).toBe('conflict');
+  it.each([
+    ['23505', HttpStatus.CONFLICT, 'conflict'],
+    ['23503', HttpStatus.CONFLICT, 'conflict'],
+    ['22P02', HttpStatus.BAD_REQUEST, 'bad_request'],
+    ['53300', HttpStatus.SERVICE_UNAVAILABLE, 'service_unavailable'],
+  ])('maps SQLSTATE %s to %i', (sqlState, status, code) => {
+    const result = normalizeException(queryError(sqlState));
+    expect(result).toMatchObject({ status, code });
+    expect(JSON.stringify(result)).not.toMatch(/users_email_key|duplicate/);
   });
 
-  it('maps P2025 (record not found) to 404', () => {
-    const result = normalizeException(prismaError('P2025'));
-    expect(result.status).toBe(HttpStatus.NOT_FOUND);
-    expect(result.code).toBe('not_found');
-  });
-
-  it('maps P2003 (fk violation) to 409 and P2023 (bad column data) to 400', () => {
-    expect(normalizeException(prismaError('P2003')).status).toBe(HttpStatus.CONFLICT);
-    expect(normalizeException(prismaError('P2023')).status).toBe(HttpStatus.BAD_REQUEST);
-  });
-
-  it('maps P2028/P2024 (tx + pool timeout) to 503', () => {
-    expect(normalizeException(prismaError('P2028')).status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
-    expect(normalizeException(prismaError('P2024')).status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
-  });
-
-  it('never leaks the raw Prisma message (schema details) in the mapped detail', () => {
+  it('reads the SQLSTATE of a commit failure from its cause', () => {
     const result = normalizeException(
-      prismaError('P2002', 'Unique constraint failed on the fields: (`users.email`)'),
+      Object.assign(new Error('commit failed', { cause: queryError('23503') }), {
+        code: 'RUNTIME.TRANSACTION_COMMIT_FAILED',
+      }),
     );
-    expect(JSON.stringify(result)).not.toMatch(/users\.email|constraint failed/i);
+    expect(result.status).toBe(HttpStatus.CONFLICT);
   });
 
-  it('falls through to a redacted 500 for an unmapped Prisma code in every environment', () => {
-    const result = normalizeException(prismaError('P2099', 'some internal prisma detail'));
-    expect(result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-    expect(JSON.stringify(result)).not.toMatch(/internal prisma detail/);
+  it('maps a transaction that ran out of time to 503', () => {
+    const timeout = Object.assign(new Error('timed out'), { code: 'RUNTIME.TRANSACTION_TIMEOUT' });
+    expect(normalizeException(timeout).status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
   });
 
-  it('redacts Prisma errors without a Pxxxx code in development too', () => {
+  it.each([
+    queryError('42P01', 'relation "private_table" does not exist'),
+    Object.assign(new Error('Field "private_table" is unknown'), { code: 'ORM.FIELD_UNKNOWN' }),
+  ])('redacts an unmapped database error in development too', (error) => {
     vi.stubEnv('NODE_ENV', 'development');
-    const result = normalizeException({
-      name: 'PrismaClientUnknownRequestError',
-      message: 'FATAL: database "private_prod" does not exist at db.internal:5432',
-    });
+    const result = normalizeException(error);
     expect(result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-    expect(JSON.stringify(result)).not.toMatch(/private_prod|db\.internal|5432/);
-  });
-
-  it('does not misclassify a non-Prisma object that merely has a code', () => {
-    const result = normalizeException({ code: 'P2002', message: 'not really prisma' });
-    expect(result.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(JSON.stringify(result)).not.toMatch(/private_table/);
   });
 });
 

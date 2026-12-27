@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HealthIndicatorService } from '@nestjs/terminus';
+import { rawSqlStub } from '@nestjs-fastify-nx/testing';
 import { PrismaReplicationLagHealthIndicator } from './prisma-replication-lag.health';
 import type { PrismaService } from './prisma.service';
 
@@ -13,7 +14,8 @@ function makePrisma(overrides: {
   const { hasReplica = true, queryResult, queryThrows } = overrides;
 
   const dbRead = {
-    $queryRaw: queryThrows
+    raw: rawSqlStub(),
+    query: queryThrows
       ? () => Promise.reject(queryThrows)
       : () => Promise.resolve(queryResult ?? []),
   };
@@ -47,17 +49,16 @@ describe('PrismaReplicationLagHealthIndicator', () => {
   });
 
   it('asks the replica to report no lag when a connected receiver has replayed all WAL', async () => {
-    const queryRaw = vi.fn().mockResolvedValue([{ lag_seconds: 0, is_replica: true }]);
+    const query = vi.fn().mockResolvedValue([{ lag_seconds: 0, is_replica: true }]);
     const indicator = makeIndicator({
       hasReplica: true,
-      dbRead: { $queryRaw: queryRaw },
+      dbRead: { raw: rawSqlStub(), query },
     } as unknown as PrismaService);
 
     const result = await indicator.isHealthy('replication_lag');
 
     expect(result['replication_lag'].status).toBe('up');
-    const [statement] = queryRaw.mock.calls[0] as [TemplateStringsArray];
-    const sql = statement.join('');
+    const [{ text: sql }] = query.mock.calls[0] as [{ text: string }];
     expect(sql).toContain('pg_stat_wal_receiver');
     expect(sql).toContain('pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn()');
   });

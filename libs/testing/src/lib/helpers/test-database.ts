@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Client } from 'pg';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { withDatabase, type SqlRunner } from './sql-runner';
 
 export const TEMPLATE_URL_ENV = 'INTEGRATION_TEMPLATE_URL';
 
@@ -28,17 +29,11 @@ export function databaseUrl(serverUrl: URL, name: string): string {
   return url.toString();
 }
 
-export async function withServerClient<T>(
+export function withServerClient<T>(
   serverUrl: URL,
-  run: (client: Client) => Promise<T>,
+  run: (client: SqlRunner) => Promise<T>,
 ): Promise<T> {
-  const client = new Client({ connectionString: databaseUrl(serverUrl, 'postgres') });
-  await client.connect();
-  try {
-    return await run(client);
-  } finally {
-    await client.end();
-  }
+  return withDatabase(databaseUrl(serverUrl, 'postgres'), run);
 }
 
 function isSourceInUse(error: unknown): boolean {
@@ -52,15 +47,16 @@ async function createDatabase(serverUrl: URL, statement: string): Promise<void> 
       return;
     } catch (error) {
       if (!isSourceInUse(error) || attempt >= CLONE_ATTEMPTS) throw error;
-      await new Promise((resolve) => setTimeout(resolve, CLONE_RETRY_DELAY_MS));
+      await sleep(CLONE_RETRY_DELAY_MS);
     }
   }
 }
 
-async function openTestDatabase(statementFor: (name: string) => string): Promise<TestDatabase> {
+export async function createMigratedTestDatabase(): Promise<TestDatabase> {
   const server = templateUrl();
   const name = `it_${randomUUID().replaceAll('-', '')}`;
-  await createDatabase(server, statementFor(name));
+  const template = server.pathname.slice(1);
+  await createDatabase(server, `CREATE DATABASE "${name}" TEMPLATE "${template}"`);
   return {
     url: databaseUrl(server, name),
     drop: async () => {
@@ -69,13 +65,4 @@ async function openTestDatabase(statementFor: (name: string) => string): Promise
       );
     },
   };
-}
-
-export function createMigratedTestDatabase(): Promise<TestDatabase> {
-  const template = templateUrl().pathname.slice(1);
-  return openTestDatabase((name) => `CREATE DATABASE "${name}" TEMPLATE "${template}"`);
-}
-
-export function createEmptyTestDatabase(): Promise<TestDatabase> {
-  return openTestDatabase((name) => `CREATE DATABASE "${name}" TEMPLATE template0`);
 }

@@ -20,12 +20,12 @@ import { organizationRoleChangedPayloadSchema } from './contract';
 import { MAX_ROLES_PER_ORGANIZATION } from './domain/entities/organization-role.entity';
 import { OrganizationsModule } from './organizations.module';
 import {
-  memberRow,
+  storeMember,
   ORG,
   ORGANIZATIONS,
   OTHER_ORG,
   OWNER,
-  OWNER_ROW,
+  storeOwner,
   WITHOUT_EMAIL_QUEUE,
   type MemberValues,
 } from './testing/organization-rows';
@@ -52,12 +52,12 @@ describe('organization roles', () => {
 
   beforeEach(async () => {
     await harness.reset();
-    await harness.owner.db.organization.createMany({ data: ORGANIZATIONS });
-    await harness.owner.db.member.create({ data: OWNER_ROW });
+    await harness.owner.db.orm.public.Organization.createAll(ORGANIZATIONS);
+    await storeOwner(harness);
   });
 
   const seedMember = async (values: MemberValues = {}) =>
-    (await harness.owner.db.member.create({ data: memberRow(values) })).userId;
+    (await storeMember(harness, values)).userId;
   interface RoleRequest {
     readonly permissions?: readonly string[];
     readonly actorUserId?: string;
@@ -80,28 +80,33 @@ describe('organization roles', () => {
     return data.filter(({ system }) => !system);
   };
   const seedRole = (role: string, organizationId = ORG) =>
-    harness.owner.db.organizationRole.create({
-      data: { organizationId, role, permission: statementsOf(READ_LOGS) },
+    harness.owner.db.orm.public.OrganizationRole.create({
+      organizationId,
+      role,
+      permission: statementsOf(READ_LOGS),
     });
   const fillRoles = (count: number) =>
-    harness.owner.db.organizationRole.createMany({
-      data: Array.from({ length: count }, (_, index) => ({
+    harness.owner.db.orm.public.OrganizationRole.createAll(
+      Array.from({ length: count }, (_, index) => ({
         organizationId: ORG,
         role: `filler-${index}`,
         permission: '{}',
       })),
-    });
+    );
   const holdRoles = (role: string) =>
     harness.owner
       .writeTarget()
-      .member.updateMany({ where: { organizationId: ORG, userId: OWNER }, data: { role } });
+      .orm.public.Member.where({ organizationId: ORG, userId: OWNER })
+      .updateAndCount({ role });
   const heldRoles = async () => {
-    const where = { organizationId_userId: { organizationId: ORG, userId: OWNER } };
-    return (await harness.owner.db.member.findUniqueOrThrow({ where })).role;
+    const member = await harness.owner.db.orm.public.Member.whereUnique({
+      organizationId: ORG,
+      userId: OWNER,
+    }).firstOrThrow();
+    return member.role;
   };
-  const whereRole = (role: string) => ({
-    organizationId_role: { organizationId: ORG, role },
-  });
+  const storedRole = (role: string) =>
+    harness.owner.writeTarget().orm.public.OrganizationRole.where({ organizationId: ORG, role });
 
   it('are listed with the system roles first, in the order of their names', async () => {
     await seedRole('sales');
@@ -172,8 +177,10 @@ describe('organization roles', () => {
     it('refuses a name that another request takes first', async () => {
       const outcome = harness.loseRaceTo(
         () =>
-          harness.owner.writeTarget().organizationRole.create({
-            data: { organizationId: ORG, role: 'sales', permission: '{}' },
+          harness.owner.writeTarget().orm.public.OrganizationRole.create({
+            organizationId: ORG,
+            role: 'sales',
+            permission: '{}',
           }),
         () => create('sales'),
       );
@@ -259,8 +266,7 @@ describe('organization roles', () => {
     });
 
     describe('when another request', () => {
-      const deleteFirst = () =>
-        harness.owner.writeTarget().organizationRole.delete({ where: whereRole('sales') });
+      const deleteFirst = () => storedRole('sales').deleteFirst();
       const retryable = { kind: 'conflict', code: 'conflict', permanent: false };
 
       beforeEach(() => seedRole('sales'));
@@ -268,9 +274,8 @@ describe('organization roles', () => {
       it('changes the role first, answers a conflict that can be retried', async () => {
         const outcome = harness.loseRaceTo(
           () =>
-            harness.owner.writeTarget().organizationRole.update({
-              where: whereRole('sales'),
-              data: { permission: statementsOf([PERMISSIONS.MEMBER_READ]) },
+            storedRole('sales').updateFirst({
+              permission: statementsOf([PERMISSIONS.MEMBER_READ]),
             }),
           () => update('sales', { permissions: READ_FILES }),
         );
@@ -284,8 +289,11 @@ describe('organization roles', () => {
         const outcome = harness.loseRaceTo(
           async () => {
             await deleteFirst();
-            await harness.owner.writeTarget().organizationRole.create({
-              data: { id, organizationId: ORG, role: 'sales', permission: statementsOf(READ_LOGS) },
+            await harness.owner.writeTarget().orm.public.OrganizationRole.create({
+              id,
+              organizationId: ORG,
+              role: 'sales',
+              permission: statementsOf(READ_LOGS),
             });
           },
           () => update('sales', { permissions: READ_FILES }),
@@ -306,15 +314,13 @@ describe('organization roles', () => {
   describe('delete', () => {
     const inUse = { kind: 'conflict', code: 'organization_role_in_use' };
     const invite = (expiresInMs: number, status = 'pending') =>
-      harness.owner.db.invitation.create({
-        data: {
-          organizationId: ORG,
-          inviterId: OWNER,
-          email: 'invitee@test.local',
-          role: 'member,sales',
-          status,
-          expiresAt: new Date(Date.now() + expiresInMs),
-        },
+      harness.owner.db.orm.public.Invitation.create({
+        organizationId: ORG,
+        inviterId: OWNER,
+        email: 'invitee@test.local',
+        role: 'member,sales',
+        status,
+        expiresAt: new Date(Date.now() + expiresInMs),
       });
 
     it('removes a role one time and only in the organization', async () => {
@@ -383,7 +389,7 @@ describe('organization roles', () => {
       await seedRole('sales');
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().organizationRole.delete({ where: whereRole('sales') }),
+        () => storedRole('sales').deleteFirst(),
         () => remove('sales'),
       );
 
@@ -403,10 +409,7 @@ describe('organization roles', () => {
   });
 
   describe('of a member, by the rules of the database,', () => {
-    const refusedBy = (constraint: string) => ({
-      code: 'P2003',
-      meta: { driverAdapterError: { cause: { constraint: { index: constraint } } } },
-    });
+    const refusedBy = (constraint: string) => ({ constraint });
 
     it('can be each system role and each role of the organization', async () => {
       await seedRole('sales lead');
@@ -431,11 +434,10 @@ describe('organization roles', () => {
       await seedRole('sales');
 
       const outcome = harness.loseRaceTo(
-        () => harness.owner.writeTarget().organizationRole.delete({ where: whereRole('sales') }),
+        () => storedRole('sales').deleteFirst(),
         async () =>
-          harness.owner.db.member.updateMany({
-            where: { userId: OWNER },
-            data: { role: 'owner,sales' },
+          harness.owner.db.orm.public.Member.where({ userId: OWNER }).updateAndCount({
+            role: 'owner,sales',
           }),
       );
 
@@ -444,15 +446,16 @@ describe('organization roles', () => {
     });
 
     it('stay when the member gets one more role, also if one is not defined now', async () => {
-      const { db } = harness.owner;
       await seedRole('sales');
       await seedRole('support');
       await holdRoles('owner, sales');
-      await db.$executeRaw`ALTER TABLE organization_roles DISABLE TRIGGER organization_roles_unheld`;
+      await harness.sql('ALTER TABLE organization_roles DISABLE TRIGGER organization_roles_unheld');
       try {
-        await db.organizationRole.delete({ where: whereRole('sales') });
+        await storedRole('sales').deleteFirst();
       } finally {
-        await db.$executeRaw`ALTER TABLE organization_roles ENABLE TRIGGER organization_roles_unheld`;
+        await harness.sql(
+          'ALTER TABLE organization_roles ENABLE TRIGGER organization_roles_unheld',
+        );
       }
 
       await holdRoles('owner, sales, support');
@@ -465,12 +468,14 @@ describe('organization roles', () => {
       await seedRole('sales');
       await holdRoles('owner, sales');
 
-      await expect(
-        db.organizationRole.update({ where: whereRole('sales'), data: { role: 'closers' } }),
-      ).rejects.toMatchObject(refusedBy('organization_roles_unheld'));
-      await db.organization.delete({ where: { id: ORG } });
+      await expect(storedRole('sales').updateFirst({ role: 'closers' })).rejects.toMatchObject(
+        refusedBy('organization_roles_unheld'),
+      );
+      await db.orm.public.Organization.where({ id: ORG }).deleteFirst();
 
-      expect(await db.organizationRole.count()).toBe(0);
+      expect(
+        (await db.orm.public.OrganizationRole.aggregate((rows) => ({ total: rows.count() }))).total,
+      ).toBe(0);
     });
   });
 });

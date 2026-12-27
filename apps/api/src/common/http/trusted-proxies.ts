@@ -1,11 +1,5 @@
 import proxyaddr from 'proxy-addr';
-
-export function parseTrustedProxies(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean);
-}
+import { parseCommaSeparatedList } from './comma-separated-list';
 
 export function isCompilableTrustedProxyList(values: readonly string[]): boolean {
   if (values.length === 0) return true;
@@ -18,6 +12,6 @@ export function isCompilableTrustedProxyList(values: readonly string[]): boolean
 }
 
 export function resolveTrustedProxies(raw: string | undefined): string[] {
-  const values = parseTrustedProxies(raw);
+  const values = parseCommaSeparatedList(raw);
   return isCompilableTrustedProxyList(values) ? values : [];
 }

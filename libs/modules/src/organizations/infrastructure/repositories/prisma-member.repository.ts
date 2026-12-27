@@ -1,65 +1,33 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, PrismaService, escapeLikePattern } from '@nestjs-fastify-nx/infra/database';
-import { keysetAfter, takePage, type UserStatusValue } from '@nestjs-fastify-nx/shared';
+import {
+  PrismaService,
+  containsPattern,
+  escapeLikePattern,
+  type ModelFields,
+  type RowCondition,
+} from '@nestjs-fastify-nx/infra/database';
+import { takePage, type UserStatusValue } from '@nestjs-fastify-nx/shared';
+import { or } from '@prisma/orm-postgres/orm-client';
 import type {
   FindMembersCursorOptions,
   FindMembersCursorResult,
-  MemberRecord,
   MemberRepositoryPort,
 } from '../../domain/ports/member-repository.port';
 
-const MEMBER_SELECT = {
-  id: true,
-  role: true,
-  createdAt: true,
-  user: {
-    select: { id: true, email: true, name: true, status: true, createdAt: true, updatedAt: true },
-  },
-} satisfies Prisma.MemberSelect;
-
-type MemberRow = Prisma.MemberGetPayload<{ select: typeof MEMBER_SELECT }>;
-
-function holdsRole(role: string): Prisma.MemberWhereInput {
+function holdsRole(role: string): (row: ModelFields<'Member'>) => RowCondition {
   const escaped = escapeLikePattern(role);
-  return {
-    OR: [
-      { role },
-      { role: { startsWith: `${escaped},` } },
-      { role: { endsWith: `,${escaped}` } },
-      { role: { contains: `,${escaped},` } },
-    ],
-  };
+  return (row) =>
+    or(
+      row.role.eq(role),
+      row.role.like(`${escaped},%`),
+      row.role.like(`%,${escaped}`),
+      row.role.like(`%,${escaped},%`),
+    );
 }
 
-function matchesSearch(search: string): Prisma.UserWhereInput {
-  const contains = escapeLikePattern(search);
-  return {
-    OR: [{ email: { contains, mode: 'insensitive' } }, { name: { contains, mode: 'insensitive' } }],
-  };
-}
-
-function accountFilter({ status, search }: FindMembersCursorOptions): Prisma.MemberWhereInput {
-  if (!status && !search) return {};
-  return { user: { ...(status ? { status } : {}), ...(search ? matchesSearch(search) : {}) } };
-}
-
-function memberFilter(options: FindMembersCursorOptions): Prisma.MemberWhereInput {
-  const { organizationId, role, startingAfter } = options;
-  return {
-    organizationId,
-    ...accountFilter(options),
-    ...(role ? holdsRole(role) : {}),
-    ...(startingAfter ? { AND: [keysetAfter(startingAfter)] } : {}),
-  };
-}
-
-function toMember({ id, createdAt, role, user }: MemberRow): MemberRecord {
-  return {
-    ...user,
-    role,
-    status: user.status as UserStatusValue,
-    membership: { id, createdAt },
-  };
+function matchesSearch(search: string): (row: ModelFields<'User'>) => RowCondition {
+  const pattern = containsPattern(search);
+  return (row) => or(row.email.ilike(pattern), row.name.ilike(pattern));
 }
 
 @Injectable()
@@ -67,14 +35,36 @@ export class PrismaMemberRepository implements MemberRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAllCursor(options: FindMembersCursorOptions): Promise<FindMembersCursorResult> {
-    const { limit } = options;
-    const rows = await this.prisma.readTarget().member.findMany({
-      where: memberFilter(options),
-      select: MEMBER_SELECT,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
+    const { organizationId, role, status, search, startingAfter, limit } = options;
+    const rows = await this.prisma
+      .readTarget()
+      .orm.public.Member.where({ organizationId })
+      .select('id', 'role', 'createdAt')
+      .include('user')
+      .with((query) => role && query.where(holdsRole(role)))
+      .with((query) => status && query.where((row) => row.user.some({ status })))
+      .with((query) => search && query.where((row) => row.user.some(matchesSearch(search))))
+      .orderBy([(row) => row.createdAt.desc(), (row) => row.id.desc()])
+      .with(
+        (query) =>
+          startingAfter &&
+          query.where((row) => row.createdAt.lte(startingAfter.createdAt)).cursor(startingAfter),
+      )
+      .limit(limit + 1)
+      .all();
     const { items, hasMore } = takePage(rows, limit);
-    return { items: items.map(toMember), hasMore };
+    return {
+      items: items.map(({ id, createdAt, role: heldRole, user }) => ({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        role: heldRole,
+        status: user.status as UserStatusValue,
+        membership: { id, createdAt },
+      })),
+      hasMore,
+    };
   }
 }

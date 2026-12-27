@@ -1,6 +1,22 @@
+import type { ConfigService } from '@nestjs/config';
 import { createRedisBackend, isRedisInstance } from 'bullmq';
 import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
 import { closeQueueQuietly } from './close-quietly';
+
+export interface RedisQueueEnv {
+  readonly REDIS_QUEUE_HOST: string;
+  readonly REDIS_QUEUE_PORT: number;
+  readonly REDIS_QUEUE_PREFIX: string;
+  readonly REDIS_QUEUE_PASSWORD?: string;
+}
+
+export function queueEndpoint(config: ConfigService<RedisQueueEnv, true>) {
+  return {
+    host: config.get('REDIS_QUEUE_HOST', { infer: true }),
+    port: config.get('REDIS_QUEUE_PORT', { infer: true }),
+    password: config.get('REDIS_QUEUE_PASSWORD', { infer: true }),
+  };
+}
 
 export const QUEUE_COMMAND_OPTIONS = {
   maxRetriesPerRequest: 1,

@@ -15,7 +15,7 @@ import {
   ORGANIZATIONS,
   OTHER_ORG,
   OWNER,
-  OWNER_ROW,
+  storeOwner,
   WITHOUT_EMAIL_QUEUE,
 } from './testing/organization-rows';
 
@@ -36,8 +36,8 @@ describe('invitations', () => {
 
   beforeEach(async () => {
     await harness.reset();
-    await harness.owner.db.organization.createMany({ data: ORGANIZATIONS });
-    await harness.owner.db.member.create({ data: OWNER_ROW });
+    await harness.owner.db.orm.public.Organization.createAll(ORGANIZATIONS);
+    await storeOwner(harness);
   });
 
   interface InvitationRow {
@@ -49,16 +49,14 @@ describe('invitations', () => {
   }
   async function seedInvitation(values: InvitationRow = {}): Promise<string> {
     const id = generateId();
-    await harness.owner.db.invitation.create({
-      data: {
-        id,
-        organizationId: ORG,
-        inviterId: OWNER,
-        email: `${id}@test.local`,
-        role: 'member',
-        expiresAt: new Date(Date.now() + MINUTE_MS),
-        ...values,
-      },
+    await harness.owner.db.orm.public.Invitation.create({
+      id,
+      organizationId: ORG,
+      inviterId: OWNER,
+      email: `${id}@test.local`,
+      role: 'member',
+      expiresAt: new Date(Date.now() + MINUTE_MS),
+      ...values,
     });
     return id;
   }
@@ -66,7 +64,7 @@ describe('invitations', () => {
     harness.query(new ListInvitationsQuery(ORG, limit, filters));
   const cancel = (id: string) => harness.execute(new CancelInvitationCommand(ORG, id));
   const statusOf = async (id: string) =>
-    (await harness.owner.db.invitation.findUniqueOrThrow({ where: { id } })).status;
+    (await harness.owner.db.orm.public.Invitation.where({ id }).firstOrThrow()).status;
 
   describe('list', () => {
     it('returns the invitations of the organization', async () => {

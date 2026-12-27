@@ -5,7 +5,7 @@ Welcome. This guide gets you from clone → first PR in under 30 minutes.
 ## Prerequisites
 
 - Docker Desktop / Docker Engine with Compose v2+
-- Node 24+, pnpm 11+
+- Node 26+, pnpm 12+
 - Git with conventional commits awareness
 - 2 GB free disk (for containers + node_modules)
 
@@ -93,9 +93,8 @@ export class AppModule {}
 ### 8. Add Prisma model (if needed)
 
 ```bash
-# Edit prisma/schema.prisma
-pnpm db:migrate --create-only --name add-payments
-# Move the SQL into prisma/migrations/20260501000000_init/migration.sql and delete the new folder.
+# Edit prisma/contract.prisma
+pnpm db:fold-init
 # Read "Database Migrations" in docs/deployment.md.
 ```
 
@@ -136,7 +135,7 @@ Full walkthrough: [docs/creating-a-module.md](./docs/creating-a-module.md)
 | Integration tests          | `pnpm nx run-many --target=test --parallel=2 --skip-nx-cache -- integration` |
 | API E2E tests              | `pnpm nx run api:e2e --skip-nx-cache`                                        |
 | Check lint                 | `pnpm nx affected -t lint`                                                   |
-| Create migration SQL       | `pnpm db:migrate --create-only --name add_field`                             |
+| Rebuild the init migration | `pnpm db:fold-init`                                                          |
 | View DB                    | `pnpm db:studio`                                                             |
 | Seed DB                    | `pnpm db:seed`                                                               |
 | Codegen OpenAPI            | `pnpm codegen:full`                                                          |
@@ -186,7 +185,7 @@ Enforced by ESLint + Lefthook + CI.
 | Tests timeout         | `pnpm nx reset && pnpm install && pnpm nx test`         |
 | Module not found      | `pnpm nx reset && pnpm nx sync`                         |
 | Stale Nx cache        | `pnpm nx reset`                                         |
-| Migration fails       | `pnpm prisma migrate resolve --rolled-back <name>`      |
+| Migration fails       | Correct the cause, then run `pnpm db:deploy` again      |
 | Outbox stuck          | See [docs/runbook.md](./docs/runbook.md#1-outbox-stuck) |
 
 ## Getting Help

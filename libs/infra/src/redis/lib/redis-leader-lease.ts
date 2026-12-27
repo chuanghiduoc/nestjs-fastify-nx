@@ -51,8 +51,7 @@ export interface RedisLeaderLeaseOptions {
  */
 export class RedisLeaderLease {
   private readonly token = randomUUID();
-  private readonly inFlightTicks = new Set<Promise<void>>();
-  private tickInFlight = false;
+  private tickInFlight?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private leader = false;
   private leaseDeadline = 0;
@@ -79,7 +78,7 @@ export class RedisLeaderLease {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.options.redis.off('ready', this.onConnectionReady);
-    await Promise.allSettled([...this.inFlightTicks]);
+    await Promise.allSettled([this.tickInFlight]);
     try {
       if (this.leader) await this.release();
     } catch (err) {
@@ -93,14 +92,11 @@ export class RedisLeaderLease {
 
   async tick(): Promise<void> {
     if (this.stopped || this.tickInFlight) return;
-    this.tickInFlight = true;
-    const run = this.runTick();
-    this.inFlightTicks.add(run);
+    this.tickInFlight = this.runTick();
     try {
-      await run;
+      await this.tickInFlight;
     } finally {
-      this.inFlightTicks.delete(run);
-      this.tickInFlight = false;
+      this.tickInFlight = undefined;
     }
   }
 

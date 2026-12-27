@@ -1,0 +1,419 @@
+// use prisma-8
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+extension pg_trgm {}
+
+model User {
+  id              Uuid           @id @default(sql`uuidv7()`)
+  name            String           @default("")
+  email           String           @unique(map: "users_email_key")
+  emailVerified   Boolean          @default(false)
+  image           String?
+  role            String           @default("USER")
+  status          String           @default("ACTIVE")
+  statusChangedAt DateTime         @default(now())
+  createdAt       DateTime         @default(now())
+  updatedAt       temporal.UpdatedAt
+  sessions        Session[]
+  accounts        Account[]
+  memberships     Member[]
+  teamMembers     TeamMember[]
+  sentInvitations Invitation[]
+  apiKeys         ApiKey[]
+  notifications   Notification[]
+  termAcceptances TermAcceptance[]
+
+  // The @unique on email already creates a B-tree — a separate @@index([email])
+  // would just duplicate writes for zero query benefit, so it is intentionally
+  // omitted here.
+  @@index([status, statusChangedAt], map: "users_status_statusChangedAt_idx")
+  @@index([email], map: "users_email_trgm_idx", type: "gin")
+  @@index([name], map: "users_name_trgm_idx", type: "gin")
+  @@check(expression: sql`(role = ANY (ARRAY['ADMIN'::text, 'USER'::text]))`, name: "users_role_rule")
+  @@check(expression: sql`(status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'BANNED'::text]))`, name: "users_status_rule")
+  @@map("users")
+}
+
+model Session {
+  id        Uuid   @id @default(sql`uuidv7()`)
+  expiresAt DateTime
+  token     String   @unique(map: "sessions_token_key")
+  createdAt DateTime @default(now())
+  updatedAt temporal.UpdatedAt
+  ipAddress String?
+  userAgent String?
+  userId    Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "sessions_userId_fkey", index: "sessions_userId_createdAt_id_idx")
+
+  activeOrganizationId Uuid?
+  activeOrganization   Organization? @relation(fields: [activeOrganizationId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "sessions_activeOrganizationId_fkey")
+  activeTeamId         Uuid?
+  activeTeam           Team?         @relation(fields: [activeTeamId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "sessions_activeTeamId_fkey")
+
+  @@index([userId, sort(createdAt, Desc), sort(id, Desc)], map: "sessions_userId_createdAt_id_idx")
+  @@index([activeOrganizationId], map: "sessions_activeOrganizationId_idx")
+  @@index([activeTeamId], map: "sessions_activeTeamId_idx")
+  // Backs the scheduler's expired-session purge (SessionCleanupTask). Better Auth never deletes
+  // a session row itself, so without this index "WHERE expiresAt < cutoff" degrades into a
+  // sequential scan as the table grows unbounded.
+  @@index([expiresAt], map: "sessions_expiresAt_idx")
+  @@map("sessions")
+}
+
+model Account {
+  id                    Uuid    @id @default(sql`uuidv7()`)
+  accountId             String
+  issuer                String?
+  providerId            String
+  userId                Uuid
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "accounts_userId_fkey")
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             temporal.UpdatedAt
+
+  @@unique([providerId, accountId], map: "accounts_providerId_accountId_key")
+  @@index([userId], map: "accounts_userId_idx")
+  @@map("accounts")
+}
+
+model Verification {
+  id         Uuid    @id @default(sql`uuidv7()`)
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime? @onCreate(now()) @onUpdate(now())
+
+  // Better Auth reads this table only by `identifier`, ordered by createdAt — every password-reset,
+  // email-verification and delete-account confirmation. `expiresAt` backs the scheduler's purge.
+  @@index([identifier], name: "verifications_used_email_change_link_idx", where: sql`(value = 'used-email-change-link'::text)`, unique: true)
+  @@index([identifier, sort(createdAt, Desc)], map: "verifications_identifier_createdAt_idx")
+  @@index([expiresAt], map: "verifications_expiresAt_idx")
+  @@map("verifications")
+}
+
+model Organization {
+  id        Uuid   @id @default(sql`uuidv7()`)
+  name      String
+  slug      String   @unique(map: "organizations_slug_key")
+  logo      String?
+  metadata  String?
+  createdAt DateTime @default(now())
+
+  members           Member[]
+  invitations       Invitation[]
+  teams             Team[]
+  organizationRoles OrganizationRole[]
+  activeSessions    Session[]
+  apiKeys           ApiKey[]
+  notifications     Notification[]
+  featureFlags      FeatureFlag[]
+
+  @@map("organizations")
+}
+
+model Member {
+  id             Uuid   @id @default(sql`uuidv7()`)
+  organizationId Uuid
+  userId         Uuid
+  role           String   @default("member")
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "members_organizationId_fkey", index: "members_organizationId_userId_key")
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "members_userId_fkey")
+
+  @@unique([organizationId, userId], map: "members_organizationId_userId_key")
+  @@index([userId], map: "members_userId_idx")
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "members_org_createdAt_id_desc_idx")
+  @@map("members")
+}
+
+model Invitation {
+  id             Uuid   @id @default(sql`uuidv7()`)
+  organizationId Uuid
+  email          String
+  role           String?
+  teamId         Uuid?
+  status         String   @default("pending")
+  expiresAt      DateTime
+  inviterId      Uuid
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "invitations_organizationId_fkey", index: "invitations_organizationId_status_idx")
+  inviter      User         @relation(fields: [inviterId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "invitations_inviterId_fkey")
+  team         Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "invitations_teamId_fkey")
+
+  @@index([organizationId, status], map: "invitations_organizationId_status_idx")
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "invitations_organizationId_createdAt_id_idx")
+  @@index([email, status], map: "invitations_email_status_idx")
+  @@index([expiresAt], map: "invitations_expiresAt_idx")
+  @@index([inviterId], map: "invitations_inviterId_idx")
+  @@index([teamId], map: "invitations_teamId_idx")
+  @@check(expression: sql`(status = ANY (ARRAY['pending'::text, 'accepted'::text, 'rejected'::text, 'canceled'::text]))`, name: "invitations_status_rule")
+  @@map("invitations")
+}
+
+model Team {
+  id             Uuid    @id @default(sql`uuidv7()`)
+  name           String
+  memberCount    Int       @default(0)
+  organizationId Uuid
+  version        Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime? @onCreate(now()) @onUpdate(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "teams_organizationId_fkey", index: "teams_organizationId_name_key")
+  members        TeamMember[]
+  invitations    Invitation[]
+  activeSessions Session[]
+
+  @@unique([organizationId, name], map: "teams_organizationId_name_key")
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "teams_org_createdAt_id_desc_idx")
+  @@map("teams")
+}
+
+model TeamMember {
+  membershipKey String?   @unique(map: "team_members_membershipKey_key")
+  id            Uuid    @id @default(sql`uuidv7()`)
+  teamId        Uuid
+  userId        Uuid
+  createdAt     DateTime? @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "team_members_teamId_fkey", index: "team_members_teamId_userId_key")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "team_members_userId_fkey")
+
+  @@unique([teamId, userId], map: "team_members_teamId_userId_key")
+  @@index([userId], map: "team_members_userId_idx")
+  @@map("team_members")
+}
+
+model OrganizationRole {
+  id             Uuid    @id @default(sql`uuidv7()`)
+  organizationId Uuid
+  role           String
+  permission     String
+  version        Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime? @onCreate(now()) @onUpdate(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "organization_roles_organizationId_fkey", index: "organization_roles_organizationId_role_key")
+
+  @@unique([organizationId, role], map: "organization_roles_organizationId_role_key")
+  @@map("organization_roles")
+}
+
+// Durable ownership and lifecycle state for finalized uploads. `userId` deliberately has no
+// foreign key: the scheduler must still see and delete S3 objects after a user row is purged.
+model StoredFile {
+  id             Uuid    @id
+  organizationId Uuid
+  userId         Uuid
+  sourceKey      String    @unique(map: "stored_files_sourceKey_key")
+  key            String    @unique(map: "stored_files_key_key")
+  bucket         String
+  contentType    String
+  size           Int
+  etag           String
+  status         String    @default("FINALIZING")
+  failureReason  String?
+  // CLEAN or SKIPPED_TOO_LARGE. Null until verification runs; SKIPPED_TOO_LARGE marks an object
+  // published past the scanner's per-file ceiling, so READY alone never implies it was inspected.
+  scanOutcome    String?
+  verifiedAt     DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      temporal.UpdatedAt
+
+  @@index([status, updatedAt], map: "stored_files_status_updatedAt_idx")
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "stored_files_org_createdAt_id_desc_idx")
+  @@index([deletedAt, id], name: "stored_files_deleted_idx", where: sql`("deletedAt" IS NOT NULL)`)
+  @@check(expression: sql`(size > 0)`, name: "stored_files_size_rule")
+  @@check(expression: sql`(status = ANY (ARRAY['FINALIZING'::text, 'VERIFYING'::text, 'READY'::text, 'REJECTED'::text]))`, name: "stored_files_status_rule")
+  @@check(expression: sql`(("scanOutcome" IS NULL) OR ("scanOutcome" = ANY (ARRAY['CLEAN'::text, 'SKIPPED_TOO_LARGE'::text])))`, name: "stored_files_scan_outcome_rule")
+  @@rls
+  @@map("stored_files")
+}
+
+// `id` is application-stamped UUIDv7 — producer needs the value inside the
+// same transaction to correlate aggregate writes with the outbox row.
+model OutboxEvent {
+  id             Uuid    @id
+  organizationId Uuid?
+  eventType      String
+  aggregateId    String
+  payload        Jsonb
+  processedAt    DateTime?
+  attempts       Int       @default(0)
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  // Earliest time the relay may claim this row again. Stamped by the CLAIM statement itself (not
+  // by the error handler) so a relay that crashes mid-dispatch still leaves the row invisible for
+  // the backoff window instead of being re-claimed on the very next poll tick.
+  nextAttemptAt  DateTime?
+
+  @@index([createdAt, id], name: "outbox_events_pending_idx", where: sql`("processedAt" IS NULL)`)
+  @@index([createdAt], name: "outbox_events_processed_idx", where: sql`("processedAt" IS NOT NULL)`)
+  @@map("outbox_events")
+}
+
+// `userId` intentionally has no FK — audit must survive User deletion.
+// Range-partitioned monthly by `createdAt` (see migration
+// `20260501T0000_init`). Postgres requires the partition key to participate
+// in the primary key, hence the composite `@@id([id, createdAt])` —
+// application stamps UUIDv7 ids so id-only uniqueness is preserved by
+// construction even though no global UNIQUE constraint enforces it.
+model AuditLog {
+  id             Uuid
+  organizationId Uuid?
+  userId         Uuid?
+  action         String
+  resource       String?
+  metadata       Jsonb
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  @@id([id, createdAt])
+  @@index([userId, createdAt], map: "audit_logs_userId_createdAt_idx")
+  @@index([action, createdAt], map: "audit_logs_action_createdAt_idx")
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "audit_logs_organizationId_createdAt_id_idx")
+  // Compliance query path — "every admin action on resource X in window Y".
+  // Two-column index with createdAt last so it remains useful for range scans.
+  @@index([resource, createdAt], map: "audit_logs_resource_createdAt_idx")
+  @@rls
+  @@control(external)
+  @@map("audit_logs")
+}
+
+// Machine-to-machine credential. Only the SHA-256 digest of the raw key is stored — the raw value
+// is shown once at creation and is unrecoverable afterwards. `prefix` is the human-readable
+// fragment the UI lists so an operator can tell two keys apart without seeing either secret.
+model ApiKey {
+  id             Uuid    @id @default(sql`uuidv7()`)
+  organizationId Uuid
+  name           String
+  prefix         String
+  keyHash        String    @unique(map: "api_keys_keyHash_key")
+  scopes         String[]
+  createdById    Uuid?
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      temporal.UpdatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "api_keys_organizationId_fkey", index: "api_keys_org_createdAt_id_desc_idx")
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "api_keys_createdById_fkey")
+
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "api_keys_org_createdAt_id_desc_idx")
+  @@index([createdById], map: "api_keys_createdById_idx")
+  @@map("api_keys")
+}
+
+model Notification {
+  id             Uuid    @id @default(sql`uuidv7()`)
+  organizationId Uuid
+  userId         Uuid
+  type           String
+  title          String
+  body           String
+  data           Jsonb      @default(json`{}`)
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "notifications_organizationId_fkey", index: "notifications_org_user_createdAt_id_desc_idx")
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "notifications_userId_fkey", index: "notifications_userId_readAt_idx")
+
+  @@index([organizationId, userId, sort(createdAt, Desc), sort(id, Desc)], map: "notifications_org_user_createdAt_id_desc_idx")
+  @@index([userId, readAt], map: "notifications_userId_readAt_idx")
+  @@index([createdAt], name: "notifications_read_createdAt_idx", where: sql`("readAt" IS NOT NULL)`)
+  @@rls
+  @@map("notifications")
+}
+
+// Scoped to one organization by design: a nullable organizationId would need a partial unique
+// index to keep a single global row per key, which Prisma cannot declare.
+model FeatureFlag {
+  id                Uuid   @id @default(sql`uuidv7()`)
+  organizationId    Uuid
+  key               String
+  description       String?
+  enabled           Boolean  @default(false)
+  rolloutPercentage Int      @default(0)
+  version           Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         temporal.UpdatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "feature_flags_organizationId_fkey", index: "feature_flags_organizationId_key_key")
+
+  @@unique([organizationId, key], map: "feature_flags_organizationId_key_key")
+  @@index([organizationId, sort(createdAt, Desc), sort(id, Desc)], map: "feature_flags_org_createdAt_id_desc_idx")
+  @@check(expression: sql`(("rolloutPercentage" >= 0) AND ("rolloutPercentage" <= 100))`, name: "feature_flags_rollout_rule")
+  @@rls
+  @@map("feature_flags")
+}
+
+// Platform-wide legal documents. Not tenant-scoped: every organization is served the same
+// published version, and acceptance is recorded per user.
+model Term {
+  id          Uuid    @id @default(sql`uuidv7()`)
+  type        String
+  version     String
+  content     String
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   temporal.UpdatedAt
+
+  acceptances TermAcceptance[]
+
+  @@unique([type, version], map: "terms_type_version_key")
+  @@index([type, sort(publishedAt, Desc)], map: "terms_type_publishedAt_idx")
+  @@check(expression: sql`(type = ANY (ARRAY['terms_of_service'::text, 'privacy_policy'::text, 'cookie_policy'::text]))`, name: "terms_type_rule")
+  @@map("terms")
+}
+
+model TermAcceptance {
+  id         Uuid   @id @default(sql`uuidv7()`)
+  termId     Uuid
+  userId     Uuid?
+  acceptedAt DateTime @default(now())
+  ipAddress  String?
+
+  term Term  @relation(fields: [termId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "term_acceptances_termId_fkey", index: "term_acceptances_termId_userId_key")
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "term_acceptances_userId_fkey", index: "term_acceptances_userId_acceptedAt_idx")
+
+  @@unique([termId, userId], map: "term_acceptances_termId_userId_key")
+  @@index([userId, sort(acceptedAt, Desc)], map: "term_acceptances_userId_acceptedAt_idx")
+  @@map("term_acceptances")
+}
+
+policy_all stored_files_tenant_isolation {
+  target    = StoredFile
+  roles     = [public]
+  using     = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+  withCheck = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+}
+
+policy_all notifications_tenant_isolation {
+  target    = Notification
+  roles     = [public]
+  using     = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+  withCheck = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+}
+
+policy_all feature_flags_tenant_isolation {
+  target    = FeatureFlag
+  roles     = [public]
+  using     = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+  withCheck = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+}

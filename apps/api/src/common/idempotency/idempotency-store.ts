@@ -22,26 +22,20 @@ export type AcquireResult =
   | { readonly acquired: true; readonly ownerToken: string }
   | { readonly acquired: false; readonly record: IdempotencyRecord };
 
-const COMPLETE_IF_OWNER_SCRIPT = `
+const UNLESS_OWNER_RETURN_0 = `
 local current = redis.call('get', KEYS[1])
 if not current then return 0 end
 local record = cjson.decode(current)
-if record.state ~= 'pending' or record.ownerToken ~= ARGV[1] then return 0 end
+if record.state ~= 'pending' or record.ownerToken ~= ARGV[1] then return 0 end`;
+
+const COMPLETE_IF_OWNER_SCRIPT = `${UNLESS_OWNER_RETURN_0}
 redis.call('set', KEYS[1], ARGV[2], 'PX', ARGV[3])
 return 1`;
 
-const RELEASE_IF_OWNER_SCRIPT = `
-local current = redis.call('get', KEYS[1])
-if not current then return 0 end
-local record = cjson.decode(current)
-if record.state ~= 'pending' or record.ownerToken ~= ARGV[1] then return 0 end
+const RELEASE_IF_OWNER_SCRIPT = `${UNLESS_OWNER_RETURN_0}
 return redis.call('del', KEYS[1])`;
 
-const CAP_TTL_IF_OWNER_SCRIPT = `
-local current = redis.call('get', KEYS[1])
-if not current then return 0 end
-local record = cjson.decode(current)
-if record.state ~= 'pending' or record.ownerToken ~= ARGV[1] then return 0 end
+const CAP_TTL_IF_OWNER_SCRIPT = `${UNLESS_OWNER_RETURN_0}
 return redis.call('pexpire', KEYS[1], ARGV[2], 'LT')`;
 
 // Redis-backed store for the idempotency plugin. `acquire` is the concurrency-safe primitive:

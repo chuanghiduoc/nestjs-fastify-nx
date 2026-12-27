@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { Client } from 'pg';
 import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -20,17 +21,21 @@ describe('outbox triggers (integration)', () => {
   let database: TestDatabase;
   let prisma: PrismaService;
   let cleaner: DatabaseCleaner;
+  let db: Client;
 
   beforeAll(async () => {
     database = await createMigratedTestDatabase();
     const dbUrl = database.url;
     process.env['DATABASE_URL'] = dbUrl;
+    db = new Client({ connectionString: dbUrl });
+    await db.connect();
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    cleaner = new DatabaseCleaner(prisma.db);
+    cleaner = new DatabaseCleaner(database.url);
   }, 180_000);
 
   afterAll(async () => {
+    await db?.end();
     await prisma?.onApplicationShutdown();
     await database?.drop();
   }, 60_000);
@@ -40,11 +45,11 @@ describe('outbox triggers (integration)', () => {
   });
 
   async function createUser(email: string): Promise<string> {
-    const rows = await prisma.db.$queryRawUnsafe<{ id: string }[]>(
+    const { rows } = await db.query<{ id: string }>(
       `INSERT INTO users (id, name, email, "emailVerified", role, status, "createdAt", "updatedAt")
        VALUES (uuidv7(), 'trigger probe', $1, true, 'USER', 'ACTIVE', NOW(), NOW())
        RETURNING id`,
-      email,
+      [email],
     );
     const id = rows[0]?.id;
     // An INSERT ... RETURNING that yields no row means the trigger fixture itself is broken;
@@ -57,25 +62,23 @@ describe('outbox triggers (integration)', () => {
   // `expiresIn` is an interval literal: a positive one is a live session, a negative one is
   // the already-expired garbage the scheduler reaps.
   async function createSession(userId: string, token: string, expiresIn: string): Promise<void> {
-    await prisma.db.$executeRawUnsafe(
+    await db.query(
       `INSERT INTO sessions (id, "expiresAt", token, "createdAt", "updatedAt", "userId")
        VALUES (uuidv7(), NOW() + $1::interval, $2, NOW(), NOW(), $3::uuid)`,
-      expiresIn,
-      token,
-      userId,
+      [expiresIn, token, userId],
     );
   }
 
   async function countEvents(eventType: string): Promise<number> {
-    const rows = await prisma.db.$queryRawUnsafe<{ count: bigint }[]>(
+    const { rows } = await db.query<{ count: string }>(
       `SELECT COUNT(*) AS count FROM outbox_events WHERE "eventType" = $1`,
-      eventType,
+      [eventType],
     );
     return Number(rows[0]?.count ?? 0);
   }
 
   async function clearOutbox(): Promise<void> {
-    await prisma.db.$executeRawUnsafe(`DELETE FROM outbox_events`);
+    await db.query(`DELETE FROM outbox_events`);
   }
 
   it('emits users.registered on insert', async () => {
@@ -95,7 +98,7 @@ describe('outbox triggers (integration)', () => {
     await createSession(userId, 'signout-token', '7 days');
     await clearOutbox();
 
-    await prisma.db.$executeRawUnsafe(`DELETE FROM sessions WHERE token = 'signout-token'`);
+    await db.query(`DELETE FROM sessions WHERE token = 'signout-token'`);
 
     expect(await countEvents('users.logged_out')).toBe(1);
   });
@@ -108,12 +111,11 @@ describe('outbox triggers (integration)', () => {
     await clearOutbox();
 
     // The exact statement PrismaSessionRepository.deleteExpired issues.
-    await prisma.db.$executeRawUnsafe(
+    await db.query(
       `DELETE FROM sessions WHERE id IN (
          SELECT id FROM sessions WHERE "expiresAt" < NOW() - ($1 || ' days')::interval LIMIT $2
        )`,
-      '1',
-      1_000,
+      ['1', 1_000],
     );
 
     expect(await countEvents('users.logged_out')).toBe(0);
@@ -128,7 +130,7 @@ describe('outbox triggers (integration)', () => {
     }
     await clearOutbox();
 
-    await prisma.db.$executeRawUnsafe(`DELETE FROM users WHERE id = $1::uuid`, userId);
+    await db.query(`DELETE FROM users WHERE id = $1::uuid`, [userId]);
 
     expect(await countEvents('users.logged_out')).toBe(0);
   });
@@ -139,9 +141,7 @@ describe('outbox triggers (integration)', () => {
     await createSession(userId, 'mixed-expired', '-30 days');
     await clearOutbox();
 
-    await prisma.db.$executeRawUnsafe(
-      `DELETE FROM sessions WHERE token IN ('mixed-live', 'mixed-expired')`,
-    );
+    await db.query(`DELETE FROM sessions WHERE token IN ('mixed-live', 'mixed-expired')`);
 
     // Exactly one: the live row, not the expired one deleted in the same statement.
     expect(await countEvents('users.logged_out')).toBe(1);
@@ -149,7 +149,7 @@ describe('outbox triggers (integration)', () => {
 
   describe('teams and invitations', () => {
     async function storedEvents(eventType: string) {
-      const rows = await prisma.db.outboxEvent.findMany({ where: { eventType } });
+      const rows = await prisma.db.orm.public.OutboxEvent.where({ eventType }).all();
       return rows.map(({ organizationId, aggregateId, payload }) => ({
         organizationId,
         aggregateId,
@@ -158,19 +158,21 @@ describe('outbox triggers (integration)', () => {
     }
 
     async function createOrganization(): Promise<string> {
-      const { id } = await prisma.db.organization.create({
-        data: { name: 'Acme', slug: `acme-${generateId()}` },
+      const { id } = await prisma.db.orm.public.Organization.create({
+        name: 'Acme',
+        slug: `acme-${generateId()}`,
       });
       return id;
     }
 
     it('reports a team that is created, renamed and deleted', async () => {
       const organizationId = await createOrganization();
-      const { id: teamId } = await prisma.db.team.create({
-        data: { organizationId, name: 'Platform' },
+      const { id: teamId } = await prisma.db.orm.public.Team.create({
+        organizationId,
+        name: 'Platform',
       });
-      await prisma.db.team.update({ where: { id: teamId }, data: { name: 'Core' } });
-      await prisma.db.team.delete({ where: { id: teamId } });
+      await prisma.db.orm.public.Team.where({ id: teamId }).updateFirst({ name: 'Core' });
+      await prisma.db.orm.public.Team.where({ id: teamId }).deleteFirst();
 
       const tenant = { organizationId, aggregateId: organizationId };
       expect(await storedEvents('organizations.team_created')).toEqual([
@@ -186,18 +188,21 @@ describe('outbox triggers (integration)', () => {
 
     it('stays silent when a team update keeps the name', async () => {
       const organizationId = await createOrganization();
-      const { id } = await prisma.db.team.create({ data: { organizationId, name: 'Platform' } });
+      const { id } = await prisma.db.orm.public.Team.create({ organizationId, name: 'Platform' });
 
-      await prisma.db.team.update({ where: { id }, data: { name: 'Platform', memberCount: 1 } });
+      await prisma.db.orm.public.Team.where({ id }).updateFirst({
+        name: 'Platform',
+        memberCount: 1,
+      });
 
       expect(await countEvents('organizations.team_renamed')).toBe(0);
     });
 
     it('stays silent for the teams of a deleted organization', async () => {
       const organizationId = await createOrganization();
-      await prisma.db.team.create({ data: { organizationId, name: 'Platform' } });
+      await prisma.db.orm.public.Team.create({ organizationId, name: 'Platform' });
 
-      await prisma.db.organization.delete({ where: { id: organizationId } });
+      await prisma.db.orm.public.Organization.where({ id: organizationId }).deleteFirst();
 
       expect(await countEvents('organizations.team_deleted')).toBe(0);
       expect(await countEvents('organizations.deleted')).toBe(1);
@@ -207,18 +212,24 @@ describe('outbox triggers (integration)', () => {
       const organizationId = await createOrganization();
       const inviterId = await createUser('inviter@trigger.test');
       const invite = (email: string) =>
-        prisma.db.invitation.create({
-          data: { organizationId, inviterId, email, role: 'member', expiresAt: new Date() },
+        prisma.db.orm.public.Invitation.create({
+          organizationId,
+          inviterId,
+          email,
+          role: 'member',
+          expiresAt: new Date(),
         });
       const canceled = await invite('canceled@trigger.test');
       const rejected = await invite('rejected@trigger.test');
 
-      const cancel = { where: { id: canceled.id }, data: { status: 'canceled' } };
-      await prisma.db.invitation.update(cancel);
-      await prisma.db.invitation.update(cancel);
-      await prisma.db.invitation.update({
-        where: { id: rejected.id },
-        data: { status: 'rejected' },
+      const cancel = () =>
+        prisma.db.orm.public.Invitation.where({ id: canceled.id }).updateFirst({
+          status: 'canceled',
+        });
+      await cancel();
+      await cancel();
+      await prisma.db.orm.public.Invitation.where({ id: rejected.id }).updateFirst({
+        status: 'rejected',
       });
 
       expect(await storedEvents('organizations.invitation_canceled')).toEqual([

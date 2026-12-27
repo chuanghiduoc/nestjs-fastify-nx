@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { I18nService } from 'nestjs-i18n';
 import {
@@ -47,24 +48,24 @@ describe('Better Auth organization role policy (integration)', () => {
       .map((entry) => entry.split(';')[0])
       .join('; ');
     const { id: userId } = response.user;
-    await admin.db.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    await admin.db.orm.public.User.where({ id: userId }).updateFirst({ emailVerified: true });
     return { userId, headers: new Headers({ cookie }) };
   }
 
   async function defineRole(role: string, permissions: readonly Permission[]): Promise<void> {
-    await admin.db.organizationRole.create({
-      data: {
-        organizationId,
-        role,
-        permission: JSON.stringify(groupPermissionsByResource(permissions)),
-      },
+    await admin.db.orm.public.OrganizationRole.create({
+      organizationId,
+      role,
+      permission: JSON.stringify(groupPermissionsByResource(permissions)),
     });
   }
 
   async function join(email: string, role: string): Promise<Account & { memberId: string }> {
     const account = await signUp(email);
-    const member = await admin.db.member.create({
-      data: { organizationId, userId: account.userId, role },
+    const member = await admin.db.orm.public.Member.create({
+      organizationId,
+      userId: account.userId,
+      role,
     });
     return { ...account, memberId: member.id };
   }
@@ -84,7 +85,7 @@ describe('Better Auth organization role policy (integration)', () => {
   }
 
   function pendingInvitations() {
-    return admin.db.invitation.findMany({ where: { organizationId, status: 'pending' } });
+    return admin.db.orm.public.Invitation.where({ organizationId, status: 'pending' }).all();
   }
 
   beforeAll(async () => {
@@ -92,7 +93,7 @@ describe('Better Auth organization role policy (integration)', () => {
     process.env['DATABASE_URL'] = database.url;
     admin = new PrismaService();
     await admin.onModuleInit();
-    cleaner = new DatabaseCleaner(admin.db);
+    cleaner = new DatabaseCleaner(database.url);
 
     process.env['DATABASE_URL'] = apiRoleUrl(database.url);
     tenant = new PrismaService();
@@ -104,8 +105,9 @@ describe('Better Auth organization role policy (integration)', () => {
       {
         session: {
           resolveOrganizationId: async (userId) => {
-            const personal = await admin.db.organization.create({
-              data: { name: 'Personal', slug: `personal-${userId}` },
+            const personal = await admin.db.orm.public.Organization.create({
+              name: 'Personal',
+              slug: `personal-${userId}`,
             });
             return personal.id;
           },
@@ -153,7 +155,13 @@ describe('Better Auth organization role policy (integration)', () => {
         body: { memberIdOrEmail: leaver.memberId, organizationId },
       });
 
-      expect(await admin.db.member.count({ where: { id: leaver.memberId } })).toBe(0);
+      expect(
+        (
+          await admin.db.orm.public.Member.where({ id: leaver.memberId }).aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(0);
     });
 
     it('refuses both actions to a custom role without the permissions', async () => {
@@ -229,14 +237,14 @@ describe('Better Auth organization role policy (integration)', () => {
 
     it('keeps the active organization of a caller who names an organization of others', async () => {
       const outsider = await signUp('outsider@policy.test');
-      const session = { where: { userId: outsider.userId } };
-      const before = await admin.db.session.findFirstOrThrow(session);
+      const session = admin.db.orm.public.Session.where({ userId: outsider.userId });
+      const before = await session.firstOrThrow();
 
       expect(await read(outsider, 'get-organization', { organizationId })).toMatchObject({
         status: 403,
       });
 
-      const after = await admin.db.session.findFirstOrThrow(session);
+      const after = await session.firstOrThrow();
       expect(before.activeOrganizationId).not.toBeNull();
       expect(after.activeOrganizationId).toBe(before.activeOrganizationId);
     });
@@ -271,7 +279,10 @@ describe('Better Auth organization role policy (integration)', () => {
     it('keeps a resent invitation usable after its first inviter left the organization', async () => {
       const first = await join('first@policy.test', SYSTEM_ROLES.ADMIN);
       await invite(first, SYSTEM_ROLES.MEMBER);
-      await admin.db.member.deleteMany({ where: { organizationId, userId: first.userId } });
+      await admin.db.orm.public.Member.where({
+        organizationId,
+        userId: first.userId,
+      }).deleteAndCount();
       const invitation = await resendInvitation(owner, SYSTEM_ROLES.MEMBER);
       const invitee = await signUp(INVITEE_EMAIL);
 
@@ -285,8 +296,10 @@ describe('Better Auth organization role policy (integration)', () => {
 
     it('refuses a role whose statements exist only in Better Auth', async () => {
       await defineRole('recruiter', [PERMISSIONS.MEMBER_INVITE]);
-      await admin.db.organizationRole.create({
-        data: { organizationId, role: 'role-admin', permission: '{"ac":["create","update"]}' },
+      await admin.db.orm.public.OrganizationRole.create({
+        organizationId,
+        role: 'role-admin',
+        permission: '{"ac":["create","update"]}',
       });
       const recruiter = await join('recruiter@policy.test', 'recruiter');
 
@@ -303,7 +316,9 @@ describe('Better Auth organization role policy (integration)', () => {
           body: { memberId: manager.memberId, role: SYSTEM_ROLES.ADMIN, organizationId },
         }),
       ).rejects.toMatchObject(exceedsGrant);
-      const member = await admin.db.member.findUniqueOrThrow({ where: { id: manager.memberId } });
+      const member = await admin.db.orm.public.Member.where({
+        id: manager.memberId,
+      }).firstOrThrow();
       expect(member.role).toBe('manager');
     });
 
@@ -335,7 +350,9 @@ describe('Better Auth organization role policy (integration)', () => {
           body: { email: INVITEE_EMAIL, role: SYSTEM_ROLES.MEMBER, organizationId: id },
         }),
       ).rejects.toThrow();
-      expect(await admin.db.invitation.count()).toBe(0);
+      expect(
+        (await admin.db.orm.public.Invitation.aggregate((rows) => ({ total: rows.count() }))).total,
+      ).toBe(0);
     });
 
     it('invites nobody to a role that the organization does not define', async () => {
@@ -345,8 +362,10 @@ describe('Better Auth organization role policy (integration)', () => {
 
     it('invites nobody to a role whose permissions cannot be parsed', async () => {
       const administrator = await join('administrator@policy.test', SYSTEM_ROLES.ADMIN);
-      await admin.db.organizationRole.create({
-        data: { organizationId, role: 'broken', permission: '{not json' },
+      await admin.db.orm.public.OrganizationRole.create({
+        organizationId,
+        role: 'broken',
+        permission: '{not json',
       });
 
       await expect(invite(administrator, 'broken')).rejects.toThrow();
@@ -356,7 +375,7 @@ describe('Better Auth organization role policy (integration)', () => {
 
   describe('pending invitations', () => {
     it('keeps the team of the previous invitation when it is resent without a team', async () => {
-      const team = await admin.db.team.create({ data: { name: 'Alpha', organizationId } });
+      const team = await admin.db.orm.public.Team.create({ name: 'Alpha', organizationId });
       await invite(owner, SYSTEM_ROLES.MEMBER, team.id);
 
       await resendInvitation(owner, SYSTEM_ROLES.MEMBER);
@@ -367,7 +386,7 @@ describe('Better Auth organization role policy (integration)', () => {
     it('keeps the previous invitation when a new one names several teams', async () => {
       const previous = await invite(owner, SYSTEM_ROLES.MEMBER);
       const teams = await Promise.all(
-        ['Alpha', 'Beta'].map((name) => admin.db.team.create({ data: { name, organizationId } })),
+        ['Alpha', 'Beta'].map((name) => admin.db.orm.public.Team.create({ name, organizationId })),
       );
       send.mockClear();
 
@@ -431,13 +450,20 @@ describe('Better Auth organization role policy (integration)', () => {
 
     it('cannot be deleted', async () => {
       await expect(deleteAuditor()).rejects.toMatchObject(roleInUse);
-      expect(await admin.db.organizationRole.count({ where: { organizationId } })).toBe(1);
+      expect(
+        (
+          await admin.db.orm.public.OrganizationRole.where({ organizationId }).aggregate(
+            (rows) => ({ total: rows.count() }),
+          )
+        ).total,
+      ).toBe(1);
     });
 
     it('cannot be deleted by an id in capital letters', async () => {
-      const { id } = await admin.db.organizationRole.findFirstOrThrow({
-        where: { organizationId, role: 'auditor' },
-      });
+      const { id } = await admin.db.orm.public.OrganizationRole.where({
+        organizationId,
+        role: 'auditor',
+      }).firstOrThrow();
 
       await expect(
         auth.api.deleteOrgRole({
@@ -448,15 +474,16 @@ describe('Better Auth organization role policy (integration)', () => {
     });
 
     it('does not block the deletion of another role that the request names', async () => {
-      const { id } = await admin.db.organizationRole.findFirstOrThrow({
-        where: { organizationId, role: 'auditor' },
-      });
+      const { id } = await admin.db.orm.public.OrganizationRole.where({
+        organizationId,
+        role: 'auditor',
+      }).firstOrThrow();
       await defineRole('unused', [PERMISSIONS.AUDIT_LOG_READ]);
       const body = { roleName: 'unused', roleId: id, organizationId };
 
       await auth.api.deleteOrgRole({ headers: owner.headers, body });
 
-      const remaining = await admin.db.organizationRole.findMany({ where: { organizationId } });
+      const remaining = await admin.db.orm.public.OrganizationRole.where({ organizationId }).all();
       expect(remaining.map(({ role }) => role)).toEqual(['auditor']);
     });
 
@@ -470,20 +497,32 @@ describe('Better Auth organization role policy (integration)', () => {
     });
 
     it('survives a deletion that races a new invitation', async () => {
-      await admin.db.invitation.deleteMany({ where: { organizationId } });
+      await admin.db.orm.public.Invitation.where({ organizationId }).deleteAndCount();
 
       await Promise.allSettled([deleteAuditor(), invite(owner, 'auditor'), deleteAuditor()]);
 
-      const defined = await admin.db.organizationRole.count({ where: { organizationId } });
+      const defined = (
+        await admin.db.orm.public.OrganizationRole.where({ organizationId }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total;
       expect((await pendingInvitations()).length).toBeLessThanOrEqual(defined);
     });
 
     it('can be deleted after the invitation expired', async () => {
-      await admin.db.invitation.updateMany({ data: { expiresAt: new Date(Date.now() - 1_000) } });
+      await admin.db.orm.public.Invitation.where(all()).updateAndCount({
+        expiresAt: new Date(Date.now() - 1_000),
+      });
 
       await deleteAuditor();
 
-      expect(await admin.db.organizationRole.count({ where: { organizationId } })).toBe(0);
+      expect(
+        (
+          await admin.db.orm.public.OrganizationRole.where({ organizationId }).aggregate(
+            (rows) => ({ total: rows.count() }),
+          )
+        ).total,
+      ).toBe(0);
     });
   });
 
@@ -509,13 +548,13 @@ describe('Better Auth organization role policy (integration)', () => {
     });
 
     it('lets one of two concurrent requests take the last place', async () => {
-      await admin.db.organizationRole.createMany({
-        data: Array.from({ length: MAX_ROLES_PER_ORGANIZATION - 1 }, (_, index) => ({
+      await admin.db.orm.public.OrganizationRole.createAll(
+        Array.from({ length: MAX_ROLES_PER_ORGANIZATION - 1 }, (_, index) => ({
           organizationId,
           role: `filler-${index}`,
           permission: '{}',
         })),
-      });
+      );
 
       const responses = await Promise.all([createRole('sales'), createRole('support')]);
 
@@ -524,9 +563,13 @@ describe('Better Auth organization role policy (integration)', () => {
       expect(await refused?.json()).toMatchObject({
         code: ERROR_CODES.ORGANIZATION_ROLE_LIMIT_REACHED,
       });
-      expect(await admin.db.organizationRole.count({ where: { organizationId } })).toBe(
-        MAX_ROLES_PER_ORGANIZATION,
-      );
+      expect(
+        (
+          await admin.db.orm.public.OrganizationRole.where({ organizationId }).aggregate(
+            (rows) => ({ total: rows.count() }),
+          )
+        ).total,
+      ).toBe(MAX_ROLES_PER_ORGANIZATION);
     });
   });
 });

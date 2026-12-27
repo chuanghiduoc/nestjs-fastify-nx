@@ -20,7 +20,7 @@ function messagesOf(result: ReturnType<ReturnType<typeof createGraphqlErrorForma
 describe('createGraphqlErrorFormatter', () => {
   it('masks an unexpected failure in production', () => {
     const leaky = new GraphQLError('connect ECONNREFUSED 10.0.0.5:5432 (postgres)', {
-      originalError: new Error('connect ECONNREFUSED 10.0.0.5:5432 (postgres)'),
+      cause: new Error('connect ECONNREFUSED 10.0.0.5:5432 (postgres)'),
       path: ['users'],
     });
 
@@ -32,7 +32,7 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('masks the raw message in every environment', () => {
     const leaky = new GraphQLError('connect ECONNREFUSED 10.0.0.5:5432 (postgres)', {
-      originalError: new Error('connect ECONNREFUSED 10.0.0.5:5432 (postgres)'),
+      cause: new Error('connect ECONNREFUSED 10.0.0.5:5432 (postgres)'),
     });
 
     expect(messagesOf(format(leaky))).toEqual(['Internal server error']);
@@ -40,10 +40,10 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('leaves a deliberate 4xx alone — it was raised for the client to read', () => {
     const forbidden = new GraphQLError('Insufficient permissions', {
-      originalError: new ForbiddenException('Insufficient permissions'),
+      cause: new ForbiddenException('Insufficient permissions'),
     });
     const domain = new GraphQLError('User not found', {
-      originalError: new DomainException({
+      cause: new DomainException({
         kind: 'not_found',
         code: 'user_not_found',
         violations: [{ path: 'userId', code: 'not_found', message: 'User not found' }],
@@ -58,7 +58,7 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('masks a 5xx HttpException — the status is deliberate, the message is not', () => {
     const internal = new GraphQLError('Storage upload failed: bucket acl denied', {
-      originalError: new HttpException('Storage upload failed: bucket acl denied', 500),
+      cause: new HttpException('Storage upload failed: bucket acl denied', 500),
     });
 
     expect(messagesOf(format(internal))).toEqual(['Internal server error']);
@@ -66,7 +66,7 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('drops internal GraphQL extensions together with the message', () => {
     const internal = new GraphQLError('database failed', {
-      originalError: new Error('database failed'),
+      cause: new Error('database failed'),
       extensions: {
         code: 'PRISMA_P1001',
         stacktrace: ['at prisma.user.findUnique (/app/repository.ts:42)'],
@@ -84,7 +84,7 @@ describe('createGraphqlErrorFormatter', () => {
   });
 
   it('leaves a graphql-level error alone — it describes the query the client sent', () => {
-    // No originalError: syntax/validation errors say nothing about our internals.
+    // No cause: syntax/validation errors say nothing about our internals.
     const validation = new GraphQLError('Cannot query field "nope" on type "UserType".');
 
     expect(messagesOf(format(validation))).toEqual([
@@ -100,7 +100,7 @@ describe('createGraphqlErrorFormatter', () => {
       }),
     ];
     const wrapped = new GraphQLError('Graphql validation error', {
-      originalError: Object.assign(new Error('Graphql validation error'), {
+      cause: Object.assign(new Error('Graphql validation error'), {
         code: 'MER_ERR_GQL_VALIDATION',
         statusCode: 400,
         errors: nested,
@@ -116,7 +116,7 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('still masks a mercurius error that reports a server-side status', () => {
     const wrapped = new GraphQLError('schema build failed at /app/schema.ts', {
-      originalError: Object.assign(new Error('schema build failed at /app/schema.ts'), {
+      cause: Object.assign(new Error('schema build failed at /app/schema.ts'), {
         code: 'MER_ERR_INVALID_OPTS',
         statusCode: 500,
       }),
@@ -130,7 +130,7 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('preserves path so a masked error still says which field failed', () => {
     const leaky = new GraphQLError('internal detail', {
-      originalError: new Error('internal detail'),
+      cause: new Error('internal detail'),
       path: ['users', 0, 'email'],
     });
 
@@ -141,10 +141,10 @@ describe('createGraphqlErrorFormatter', () => {
 
   it('masks only the internal error when errors are mixed', () => {
     const leaky = new GraphQLError('internal detail', {
-      originalError: new Error('internal detail'),
+      cause: new Error('internal detail'),
     });
     const forbidden = new GraphQLError('Insufficient permissions', {
-      originalError: new ForbiddenException('Insufficient permissions'),
+      cause: new ForbiddenException('Insufficient permissions'),
     });
 
     expect(messagesOf(format(leaky, forbidden))).toEqual([
@@ -158,7 +158,7 @@ describe('createGraphqlErrorFormatter', () => {
     const unserializable = new GraphQLError(
       'Enum "UserStatus" cannot represent value: "ARCHIVED"',
       {
-        originalError: new GraphQLError('Enum "UserStatus" cannot represent value: "ARCHIVED"'),
+        cause: new GraphQLError('Enum "UserStatus" cannot represent value: "ARCHIVED"'),
       },
     );
 

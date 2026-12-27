@@ -91,11 +91,11 @@ if [[ $NO_INFRA -eq 0 ]]; then
   docker compose "${COMPOSE_ARGS[@]}" up --no-log-prefix garage-init
 
   # Apply migrations from the host, always to the bundled Postgres.
-  # `deploy` only runs committed migrations — no schema drift prompts.
-  sec::log "Applying migrations (prisma migrate deploy)"
+  # `db migrate` runs only committed migrations — no schema drift prompts.
+  sec::log "Applying migrations (prisma db migrate)"
   DATABASE_DIRECT_URL='' \
     DATABASE_URL="postgresql://$(sec::urlencode "${POSTGRES_USER:-postgres}"):$(sec::urlencode "${POSTGRES_PASSWORD:-postgres}")@localhost:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-nestjs_db}" \
-    pnpm exec prisma migrate deploy
+    pnpm exec prisma db migrate --no-advance-ref
 
   # --no-deps because the compose `migration` service is not used on this path — migrations were
   # just applied from the host, and pulling it in would build an image this flow never runs.

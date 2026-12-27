@@ -1,3 +1,4 @@
+import { all } from '@prisma/orm-postgres/orm-client';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { EMAIL_TEMPLATES } from '@nestjs-fastify-nx/shared';
@@ -51,9 +52,10 @@ describe('Auth E2E (Better Auth)', () => {
       const userId = signup.body.user.id as string;
 
       const prisma = ctx.prisma.db;
-      const rows = await prisma.outboxEvent.findMany({
-        where: { eventType: 'users.registered', aggregateId: userId },
-      });
+      const rows = await prisma.orm.public.OutboxEvent.where({
+        eventType: 'users.registered',
+        aggregateId: userId,
+      }).all();
       expect(rows).toHaveLength(1);
       const payload = rows[0].payload as {
         eventId: string;
@@ -98,9 +100,10 @@ describe('Auth E2E (Better Auth)', () => {
 
       const userId = signup.body.user.id as string;
       const prisma = ctx.prisma.db;
-      const rows = await prisma.outboxEvent.findMany({
-        where: { eventType: 'users.logged_in', aggregateId: userId },
-      });
+      const rows = await prisma.orm.public.OutboxEvent.where({
+        eventType: 'users.logged_in',
+        aggregateId: userId,
+      }).all();
       expect(rows).toHaveLength(1);
       const payload = rows[0].payload as {
         eventId: string;
@@ -325,9 +328,10 @@ describe('Auth E2E (Better Auth)', () => {
         .expect(200);
 
       const prisma = ctx.prisma.db;
-      const rows = await prisma.outboxEvent.findMany({
-        where: { eventType: 'users.logged_out', aggregateId: userId },
-      });
+      const rows = await prisma.orm.public.OutboxEvent.where({
+        eventType: 'users.logged_out',
+        aggregateId: userId,
+      }).all();
       expect(rows).toHaveLength(1);
       const payload = rows[0].payload as {
         eventId: string;
@@ -386,14 +390,16 @@ describe('Auth E2E (Better Auth)', () => {
     }
 
     async function setRemainingLifetime(remainingMs: number): Promise<void> {
-      await ctx.prisma.db.session.updateMany({
-        data: { expiresAt: new Date(Date.now() + remainingMs) },
+      await ctx.prisma.db.orm.public.Session.where(all()).updateAndCount({
+        expiresAt: new Date(Date.now() + remainingMs),
       });
     }
 
     async function longestRemainingLifetime(): Promise<number> {
-      const { _max } = await ctx.prisma.db.session.aggregate({ _max: { expiresAt: true } });
-      return (_max.expiresAt?.getTime() ?? 0) - Date.now();
+      const { latest } = await ctx.prisma.db.orm.public.Session.aggregate((rows) => ({
+        latest: rows.max('expiresAt'),
+      }));
+      return (latest?.getTime() ?? 0) - Date.now();
     }
 
     it.each(['rest', 'graphql'])('sends the renewed cookie once on %s', async (transport) => {
@@ -452,7 +458,7 @@ describe('Auth E2E (Better Auth)', () => {
       const { cookie } = await signIn();
       await setRemainingLifetime(state === 'expired' ? -DAY_MS : 5 * DAY_MS);
       if (state === 'banned') {
-        await ctx.prisma.db.user.updateMany({ data: { status: 'BANNED' } });
+        await ctx.prisma.db.orm.public.User.where(all()).updateAndCount({ status: 'BANNED' });
       }
 
       const res = await request(ctx.app.getHttpServer())

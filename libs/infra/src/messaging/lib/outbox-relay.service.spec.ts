@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { rawSqlStub, type StubbedStatement } from '@nestjs-fastify-nx/testing';
 import { OutboxRelayService } from './outbox-relay.service';
-import { OUTBOX_SCHEMA_VERSION } from './outbox-schema-version';
 import type { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { EventBusService } from './event-bus.service';
 
@@ -22,58 +22,70 @@ interface UpdateCall {
   data: Record<string, unknown>;
 }
 
-/**
- * Builds a fake PrismaService modelling the three-stage dispatch:
- *  - claim:    inside `transaction(...)` via tx.$queryRaw
- *  - mark/err: outside tx via prisma.writeTarget().outboxEvent.update (per row)
- *  - stuck:    outside tx via prisma.writeTarget().outboxEvent.count
- */
-function buildPrisma(opts: { claim: (limit: number) => OutboxRow[] }): {
-  prisma: PrismaService;
-  updateCalls: UpdateCall[];
-  countMock: ReturnType<typeof vi.fn>;
-  updateManyMock: ReturnType<typeof vi.fn>;
-  excludedIdsPerClaim: string[][];
-} {
-  const updateCalls: UpdateCall[] = [];
-  const excludedIdsPerClaim: string[][] = [];
+class FakeOutboxRows {
+  constructor(
+    private readonly db: FakeOutboxDatabase,
+    private readonly filters: readonly unknown[] = [],
+  ) {}
 
-  const transaction = vi.fn(async <T>(fn: (tx: unknown) => Promise<T>) =>
-    fn({
-      $queryRaw: vi.fn(
-        async (
-          _sql: TemplateStringsArray,
-          _maxAttempts: number,
-          excludedIds: string[],
-          batch: number,
-        ) => {
-          excludedIdsPerClaim.push(excludedIds);
-          return opts.claim(batch);
-        },
-      ),
-    }),
-  );
+  where(filter: unknown): FakeOutboxRows {
+    return new FakeOutboxRows(this.db, [...this.filters, filter]);
+  }
 
-  const countMock = vi.fn(async () => 0);
-  const updateMock = vi.fn(async (call: UpdateCall) => {
-    updateCalls.push(call);
-    return {};
-  });
-  const updateManyMock = vi.fn(async () => ({ count: 0 }));
+  select(): FakeOutboxRows {
+    return this;
+  }
 
-  const db = {
-    outboxEvent: {
-      count: countMock,
-      update: updateMock,
-      updateMany: updateManyMock,
-    },
+  distinct(): FakeOutboxRows {
+    return this;
+  }
+
+  all(): Promise<{ eventType: string }[]> {
+    return Promise.resolve([]);
+  }
+
+  aggregate(): Promise<{ total: number }> {
+    return this.db.countParked();
+  }
+
+  updateAndCount(data: Record<string, unknown>): Promise<number> {
+    const [selector] = this.filters as [{ id?: string }];
+    if (selector.id === undefined) return this.db.redrive(data);
+    this.db.updateCalls.push({ where: { id: selector.id }, data });
+    return Promise.resolve(1);
+  }
+}
+
+class FakeOutboxDatabase {
+  readonly updateCalls: UpdateCall[] = [];
+  readonly countParked = vi.fn(() => Promise.resolve({ total: 0 }));
+  readonly redrive = vi.fn((_data: Record<string, unknown>) => Promise.resolve(0));
+  readonly orm = { public: { OutboxEvent: new FakeOutboxRows(this) } };
+}
+
+function claimTransaction(claim: (statement: StubbedStatement) => OutboxRow[]) {
+  return {
+    raw: rawSqlStub(),
+    sql: { public: { outbox_events: { columns: {} } } },
+    query: (statement: StubbedStatement) => Promise.resolve(claim(statement)),
   };
+}
+
+function buildPrisma(opts: { claim: (limit: number) => OutboxRow[] }) {
+  const database = new FakeOutboxDatabase();
+  const excludedIdsPerClaim: string[][] = [];
+  const tx = claimTransaction(({ params }) => {
+    const [, excludedIds, batch] = params as [number, string, number];
+    excludedIdsPerClaim.push(excludedIds.split(',').filter(Boolean));
+    return opts.claim(batch);
+  });
+  const transaction = vi.fn(<T>(fn: (client: unknown) => Promise<T>) => fn(tx));
 
   return {
-    prisma: { transaction, writeTarget: () => db } as unknown as PrismaService,
-    updateCalls,
-    countMock,
-    updateManyMock,
+    prisma: { transaction, writeTarget: () => database } as unknown as PrismaService,
+    updateCalls: database.updateCalls,
+    countMock: database.countParked,
+    redriveMock: database.redrive,
     excludedIdsPerClaim,
   };
 }
@@ -238,39 +250,35 @@ describe('OutboxRelayService', () => {
 
   describe('re-driving rows parked by a schema-version skew', () => {
     it('revives the rows this relay can read before its first claim as leader', async () => {
-      const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+      const { prisma, redriveMock } = buildPrisma({ claim: () => [] });
       const relay = new OutboxRelayService(prisma, buildBus());
 
       await relay.tick();
 
-      expect(updateManyMock).toHaveBeenCalledWith({
-        where: {
-          processedAt: null,
-          attempts: { gte: 5 },
-          lastError: { startsWith: 'Unsupported outbox schemaVersion' },
-          payload: { path: ['schemaVersion'], lte: OUTBOX_SCHEMA_VERSION },
-        },
-        data: { attempts: 0, lastError: null, nextAttemptAt: null },
+      expect(redriveMock).toHaveBeenCalledWith({
+        attempts: 0,
+        lastError: null,
+        nextAttemptAt: null,
       });
-      expect(updateManyMock.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(redriveMock.mock.invocationCallOrder[0]).toBeLessThan(
         vi.mocked(prisma.transaction).mock.invocationCallOrder[0],
       );
     });
 
     it('leaves parked rows alone at bootstrap and while this replica is a follower', async () => {
-      const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+      const { prisma, redriveMock } = buildPrisma({ claim: () => [] });
       const relay = new OutboxRelayService(prisma, buildBus(), { isLeader: () => false });
 
       relay.onApplicationBootstrap();
       await relay.tick();
       await relay.onModuleDestroy();
 
-      expect(updateManyMock).not.toHaveBeenCalled();
+      expect(redriveMock).not.toHaveBeenCalled();
     });
 
     it('revives again as soon as this replica regains the lease', async () => {
       let leader = true;
-      const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+      const { prisma, redriveMock } = buildPrisma({ claim: () => [] });
       const relay = new OutboxRelayService(prisma, buildBus(), { isLeader: () => leader });
 
       await relay.tick();
@@ -279,30 +287,30 @@ describe('OutboxRelayService', () => {
       leader = true;
       await relay.tick();
 
-      expect(updateManyMock).toHaveBeenCalledTimes(2);
+      expect(redriveMock).toHaveBeenCalledTimes(2);
     });
 
     it('revives at most once per minute while this replica keeps leading', async () => {
       vi.useFakeTimers();
       try {
-        const { prisma, updateManyMock } = buildPrisma({ claim: () => [] });
+        const { prisma, redriveMock } = buildPrisma({ claim: () => [] });
         const relay = new OutboxRelayService(prisma, buildBus());
 
         await relay.tick();
         await relay.tick();
-        expect(updateManyMock).toHaveBeenCalledTimes(1);
+        expect(redriveMock).toHaveBeenCalledTimes(1);
 
         await vi.advanceTimersByTimeAsync(60_000);
         await relay.tick();
-        expect(updateManyMock).toHaveBeenCalledTimes(2);
+        expect(redriveMock).toHaveBeenCalledTimes(2);
       } finally {
         vi.useRealTimers();
       }
     });
 
     it('keeps draining when the revive statement fails', async () => {
-      const { prisma, updateManyMock } = buildPrisma({ claim: () => [buildRow()] });
-      updateManyMock.mockRejectedValueOnce(new Error('database unavailable'));
+      const { prisma, redriveMock } = buildPrisma({ claim: () => [buildRow()] });
+      redriveMock.mockRejectedValueOnce(new Error('database unavailable'));
       const relay = new OutboxRelayService(prisma, buildBus());
 
       expect(await relay.tick()).toBe(1);
@@ -434,21 +442,14 @@ describe('OutboxRelayService', () => {
     const row = buildRow();
 
     const transaction = vi.fn(async <T>(fn: (tx: unknown) => Promise<T>) => {
-      const result = await fn({
-        $queryRaw: vi.fn(async () => [row]),
-      });
+      const result = await fn(claimTransaction(() => [row]));
       order.push('tx-commit');
       return result;
     });
 
     const prisma = {
       transaction,
-      writeTarget: () => ({
-        outboxEvent: {
-          count: vi.fn(async () => 0),
-          update: vi.fn(async () => ({})),
-        },
-      }),
+      writeTarget: () => new FakeOutboxDatabase(),
     } as unknown as PrismaService;
 
     const bus = buildBus();
@@ -464,7 +465,7 @@ describe('OutboxRelayService', () => {
 
   it('logs a warning when stuck rows exist (attempts >= maxAttempts, processedAt IS NULL)', async () => {
     const { prisma, countMock } = buildPrisma({ claim: () => [] });
-    countMock.mockResolvedValueOnce(2);
+    countMock.mockResolvedValueOnce({ total: 2 });
     const bus = buildBus();
     const relay = new OutboxRelayService(prisma, bus);
 

@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { I18nService } from 'nestjs-i18n';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
+  untilLockWaits,
+  withDatabase,
   apiRoleUrl,
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
@@ -54,32 +56,32 @@ describe('Better Auth member role guard (integration)', () => {
 
   async function signUpVerified(email: string): Promise<{ userId: string; headers: Headers }> {
     const account = await signUp(email);
-    await admin.db.user.update({ where: { id: account.userId }, data: { emailVerified: true } });
+    await admin.db.orm.public.User.where({ id: account.userId }).updateFirst({
+      emailVerified: true,
+    });
     return account;
   }
 
   async function createPersonalOrganization(userId: string): Promise<string> {
-    const personal = await admin.db.organization.create({
-      data: { name: 'Personal', slug: `personal-${userId}` },
+    const personal = await admin.db.orm.public.Organization.create({
+      name: 'Personal',
+      slug: `personal-${userId}`,
     });
     return personal.id;
   }
 
   async function defineAnalystRole(organizationId: string): Promise<void> {
-    await admin.db.organizationRole.create({
-      data: {
-        organizationId,
-        role: ANALYST_ROLE,
-        permission: JSON.stringify(groupPermissionsByResource(['audit_log:read'])),
-      },
+    await admin.db.orm.public.OrganizationRole.create({
+      organizationId,
+      role: ANALYST_ROLE,
+      permission: JSON.stringify(groupPermissionsByResource(['audit_log:read'])),
     });
   }
 
   async function memberRole(organizationId: string, userId: string): Promise<string | undefined> {
-    const member = await admin.db.member.findUnique({
-      where: { organizationId_userId: { organizationId, userId } },
-      select: { role: true },
-    });
+    const member = await admin.db.orm.public.Member.where({ organizationId, userId })
+      .select('role')
+      .first();
     return member?.role;
   }
 
@@ -90,7 +92,7 @@ describe('Better Auth member role guard (integration)', () => {
     process.env['DATABASE_URL'] = adminUrl;
     admin = new PrismaService();
     await admin.onModuleInit();
-    cleaner = new DatabaseCleaner(admin.db);
+    cleaner = new DatabaseCleaner(database.url);
 
     process.env['DATABASE_URL'] = apiRoleUrl(adminUrl);
     tenant = new PrismaService();
@@ -141,7 +143,10 @@ describe('Better Auth member role guard (integration)', () => {
 
   it('refuses an invitation whose custom role was deleted after it was sent', async () => {
     const invitationId = await inviteAnalyst();
-    await admin.db.organizationRole.deleteMany({ where: { organizationId, role: ANALYST_ROLE } });
+    await admin.db.orm.public.OrganizationRole.where({
+      organizationId,
+      role: ANALYST_ROLE,
+    }).deleteAndCount();
     const invitee = await signUpVerified(INVITEE_EMAIL);
 
     await expect(
@@ -153,22 +158,24 @@ describe('Better Auth member role guard (integration)', () => {
   it.each([
     {
       change: 'left the organization',
-      apply: (userId: string) => admin.db.member.deleteMany({ where: { userId } }),
+      apply: (userId: string) => admin.db.orm.public.Member.where({ userId }).deleteAndCount(),
     },
     {
       change: 'lost the permissions of the role',
       apply: (userId: string) =>
-        admin.db.member.updateMany({ where: { userId }, data: { role: SYSTEM_ROLES.MEMBER } }),
+        admin.db.orm.public.Member.where({ userId }).updateAndCount({ role: SYSTEM_ROLES.MEMBER }),
     },
     {
       change: 'was banned',
       apply: (userId: string) =>
-        admin.db.user.update({ where: { id: userId }, data: { status: 'BANNED' } }),
+        admin.db.orm.public.User.where({ id: userId }).updateFirst({ status: 'BANNED' }),
     },
   ])('refuses an invitation from a person who $change', async ({ apply }) => {
     const inviter = await signUpVerified('inviter@roles.test');
-    await admin.db.member.create({
-      data: { organizationId, userId: inviter.userId, role: SYSTEM_ROLES.ADMIN },
+    await admin.db.orm.public.Member.create({
+      organizationId,
+      userId: inviter.userId,
+      role: SYSTEM_ROLES.ADMIN,
     });
     const invitation = await auth.api.createInvitation({
       headers: inviter.headers,
@@ -191,8 +198,10 @@ describe('Better Auth member role guard (integration)', () => {
 
   it('refuses to give a member a custom role the organization does not define', async () => {
     const colleague = await signUp('colleague@roles.test');
-    const member = await admin.db.member.create({
-      data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.MEMBER },
+    const member = await admin.db.orm.public.Member.create({
+      organizationId,
+      userId: colleague.userId,
+      role: SYSTEM_ROLES.MEMBER,
     });
 
     await expect(
@@ -206,8 +215,10 @@ describe('Better Auth member role guard (integration)', () => {
 
   it('gives a member a custom role the organization defines', async () => {
     const colleague = await signUp('colleague@roles.test');
-    const member = await admin.db.member.create({
-      data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.MEMBER },
+    const member = await admin.db.orm.public.Member.create({
+      organizationId,
+      userId: colleague.userId,
+      role: SYSTEM_ROLES.MEMBER,
     });
 
     await auth.api.updateMemberRole({
@@ -223,24 +234,12 @@ describe('Better Auth member role guard (integration)', () => {
   describe('two owners without other members', () => {
     const SECOND_OWNER_EMAIL = 'second-owner@roles.test';
 
-    async function countWaitingForLock(): Promise<number> {
-      const [row] = await admin.db.$queryRaw<{ waiting: number }[]>`
-        SELECT count(*)::int AS waiting
-          FROM pg_stat_activity
-         WHERE datname = current_database()
-           AND wait_event_type = 'Lock'`;
-      return row?.waiting ?? 0;
-    }
-
     async function overlap(start: () => Promise<unknown>[]) {
-      const { outcomes } = await admin.db.$transaction(async (tx) => {
-        await tx.$executeRaw`
-          SELECT 1 FROM "members" WHERE "organizationId" = ${organizationId}::uuid FOR UPDATE`;
+      const { outcomes } = await admin.transaction(async (tx) => {
+        await tx.orm.public.Member.where({ organizationId }).forUpdate().all();
         const requests = start();
         const settled = Promise.allSettled(requests);
-        await vi.waitFor(async () => expect(await countWaitingForLock()).toBe(requests.length), {
-          timeout: 10_000,
-        });
+        await withDatabase(database.url, (db) => untilLockWaits(db, requests.length));
         return { outcomes: settled };
       });
       return outcomes;
@@ -272,8 +271,10 @@ describe('Better Auth member role guard (integration)', () => {
       },
     ])('keeps one of them when $departure at the same time', async ({ start }) => {
       const second = await signUp(SECOND_OWNER_EMAIL);
-      await admin.db.member.create({
-        data: { organizationId, userId: second.userId, role: SYSTEM_ROLES.OWNER },
+      await admin.db.orm.public.Member.create({
+        organizationId,
+        userId: second.userId,
+        role: SYSTEM_ROLES.OWNER,
       });
 
       const outcomes = await overlap(() => start(second));
@@ -282,15 +283,23 @@ describe('Better Auth member role guard (integration)', () => {
       expect(outcomes.find(({ status }) => status === 'rejected')).toMatchObject({
         reason: { statusCode: 400 },
       });
-      expect(await admin.db.member.count({ where: { organizationId } })).toBe(1);
+      expect(
+        (
+          await admin.db.orm.public.Member.where({ organizationId }).aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(1);
     });
   });
 
   describe('account deletion', () => {
     it('refuses while the account is the only owner of an organization with other members', async () => {
       const colleague = await signUp('colleague@roles.test');
-      await admin.db.member.create({
-        data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.ADMIN },
+      await admin.db.orm.public.Member.create({
+        organizationId,
+        userId: colleague.userId,
+        role: SYSTEM_ROLES.ADMIN,
       });
 
       await expect(policy.assertCanDeleteAccount(owner.userId)).rejects.toMatchObject(
@@ -300,12 +309,10 @@ describe('Better Auth member role guard (integration)', () => {
 
     it('allows it once another member owns the organization', async () => {
       const colleague = await signUp('colleague@roles.test');
-      await admin.db.member.create({
-        data: {
-          organizationId,
-          userId: colleague.userId,
-          role: `${SYSTEM_ROLES.ADMIN}, ${SYSTEM_ROLES.OWNER}`,
-        },
+      await admin.db.orm.public.Member.create({
+        organizationId,
+        userId: colleague.userId,
+        role: `${SYSTEM_ROLES.ADMIN}, ${SYSTEM_ROLES.OWNER}`,
       });
 
       await expect(policy.assertCanDeleteAccount(owner.userId)).resolves.toBeUndefined();
@@ -313,21 +320,39 @@ describe('Better Auth member role guard (integration)', () => {
 
     it('keeps every membership when releasing them would leave members without an owner', async () => {
       const colleague = await signUp('colleague@roles.test');
-      await admin.db.member.create({
-        data: { organizationId, userId: colleague.userId, role: SYSTEM_ROLES.ADMIN },
+      await admin.db.orm.public.Member.create({
+        organizationId,
+        userId: colleague.userId,
+        role: SYSTEM_ROLES.ADMIN,
       });
-      const memberships = await admin.db.member.count({ where: { userId: owner.userId } });
+      const memberships = (
+        await admin.db.orm.public.Member.where({ userId: owner.userId }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total;
 
       await expect(policy.releaseMemberships(owner.userId)).rejects.toMatchObject(
         ownershipRejection,
       );
-      expect(await admin.db.member.count({ where: { userId: owner.userId } })).toBe(memberships);
+      expect(
+        (
+          await admin.db.orm.public.Member.where({ userId: owner.userId }).aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(memberships);
     });
 
     it('releases the memberships of an account that strands nobody', async () => {
       await policy.releaseMemberships(owner.userId);
 
-      expect(await admin.db.member.count({ where: { userId: owner.userId } })).toBe(0);
+      expect(
+        (
+          await admin.db.orm.public.Member.where({ userId: owner.userId }).aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(0);
     });
 
     it('allows it for the only member of an organization and for a member who owns nothing', async () => {

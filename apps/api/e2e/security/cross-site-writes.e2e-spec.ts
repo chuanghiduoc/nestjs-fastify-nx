@@ -30,7 +30,7 @@ describe('Cross-site writes', () => {
       .post('/api/auth/sign-up/email')
       .send({ email, password: 'password1234', name: 'Writer' })
       .expect(200);
-    await ctx.prisma.db.user.updateMany({ where: { email }, data: { emailVerified: true } });
+    await ctx.prisma.db.orm.public.User.where({ email }).updateAndCount({ emailVerified: true });
     cookie = cookieHeaderFromSetCookies(res.headers['set-cookie']);
   });
 

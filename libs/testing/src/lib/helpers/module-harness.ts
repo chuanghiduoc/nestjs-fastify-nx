@@ -3,16 +3,18 @@ import { CommandBus, CqrsModule, QueryBus, type Command, type Query } from '@nes
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ClsModule, ClsService } from 'nestjs-cls';
 import { REQUEST_CONTEXT_KEYS } from '@nestjs-fastify-nx/core';
-import { DatabaseCleaner, type CleanerDatabase } from './database-cleaner';
+import { Pool, type QueryResultRow } from 'pg';
+import { truncateAll } from './database-cleaner';
 import { startBehindLock, untilLockWaits } from './lock-race';
 import { readReportedEvents, type ReportedEvent } from './reported-events';
 import { apiRoleUrl, schedulerRoleUrl, workerRoleUrl } from './runtime-roles';
 import { createMigratedTestDatabase } from './test-database';
 
+const ADMIN_POOL_MAX = 3;
+
 const ROLE_URLS = { api: apiRoleUrl, worker: workerRoleUrl, scheduler: schedulerRoleUrl } as const;
 
 export interface HarnessPrisma {
-  readonly db: CleanerDatabase;
   onModuleInit(): Promise<void>;
   onApplicationShutdown(): Promise<void>;
   runAsSystem<R>(run: () => Promise<R>): Promise<R>;
@@ -22,6 +24,12 @@ export interface HarnessPrisma {
 export interface ProviderOverride {
   readonly provide: InjectionToken;
   readonly useValue: unknown;
+}
+
+export interface StoredUser {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
 }
 
 export interface ModuleHarnessOptions<TPrisma extends HarnessPrisma> {
@@ -40,6 +48,8 @@ export interface ModuleHarness<TPrisma extends HarnessPrisma> {
   inOrganization<R>(organizationId: string, run: () => Promise<R>): Promise<R>;
   asSystem<R>(run: () => Promise<R>): Promise<R>;
   loseRaceTo<R>(winner: () => Promise<unknown>, run: () => Promise<R>): Promise<R>;
+  sql<R extends QueryResultRow>(text: string, values?: unknown[]): Promise<R[]>;
+  storeUser(user: StoredUser): Promise<void>;
   untilLockWaits(count: number): Promise<void>;
   reportedEvents(stream: string): Promise<ReportedEvent[]>;
   reset(): Promise<void>;
@@ -102,11 +112,21 @@ async function closeAll(steps: readonly (() => Promise<unknown>)[]): Promise<voi
   if (failure) throw failure.reason;
 }
 
+async function insertUser(admin: Pool, { id, email, name }: StoredUser): Promise<void> {
+  await admin.query(
+    `INSERT INTO users (id, email, name, "updatedAt") VALUES ($1, $2, $3, now())
+     ON CONFLICT (id) DO NOTHING`,
+    [id, email, name],
+  );
+}
+
 export async function createModuleHarness<TPrisma extends HarnessPrisma>(
   options: ModuleHarnessOptions<TPrisma>,
 ): Promise<ModuleHarness<TPrisma>> {
   const database = await createMigratedTestDatabase();
   const release: (() => Promise<unknown>)[] = [() => database.drop()];
+  const admin = new Pool({ connectionString: database.url, max: ADMIN_POOL_MAX });
+  release.unshift(() => admin.end());
   try {
     const owner = await connectedTo(database.url, '', () => connect(options.prisma));
     release.unshift(() => owner.onApplicationShutdown());
@@ -120,7 +140,6 @@ export async function createModuleHarness<TPrisma extends HarnessPrisma>(
     const module = await connectedTo(roleUrl(database.url), replicaUrl, () => startModule(options));
     release.unshift(() => module.close());
     const cls = module.get(ClsService, { strict: false });
-    const cleaner = new DatabaseCleaner(owner.db);
 
     return {
       module,
@@ -136,13 +155,16 @@ export async function createModuleHarness<TPrisma extends HarnessPrisma>(
       loseRaceTo: async (winner, run) => {
         const { outcome } = await owner.transaction(async () => {
           await winner();
-          return startBehindLock(owner.db, run);
+          return startBehindLock(admin, run);
         });
         return outcome;
       },
-      untilLockWaits: (count) => untilLockWaits(owner.db, count),
-      reportedEvents: (stream) => readReportedEvents(owner.db, stream),
-      reset: () => cleaner.truncateAll(),
+      storeUser: (user) => insertUser(admin, user),
+      untilLockWaits: (count) => untilLockWaits(admin, count),
+      reportedEvents: (stream) => readReportedEvents(admin, stream),
+      sql: async <R extends QueryResultRow>(text: string, values?: unknown[]) =>
+        (await admin.query<R>(text, values)).rows,
+      reset: () => truncateAll(admin),
       close: () => closeAll(release),
     };
   } catch (error) {

@@ -9,6 +9,8 @@ const CONTEXT_APIS = [OWN + '/modules/*', CONTRACTS_OF_CONTEXTS];
 const DATABASE = OWN + '/infra/database';
 const NODE = 'node:*';
 const PURE_PACKAGES = ['zod', 'node:crypto', 'node:stream'];
+const QUERY_CONDITIONS = '@prisma/orm-postgres/orm-client';
+const QUERY_VALUES = '@prisma/orm-postgres/runtime';
 
 const INJECTION = ['Inject', 'Injectable', 'Logger'];
 const DISPATCH = ['CommandBus', 'QueryBus'];
@@ -31,7 +33,6 @@ const CORE_FOLDERS = [
   'storage',
 ];
 const SHARED_FILES = [
-  'access-filter-code',
   'batched-purge',
   'cursor-pagination',
   'db-password-file',
@@ -84,12 +85,18 @@ const API_FOLDERS = [
   'common/throttler',
 ];
 const INFRA_FOLDERS = {
-  auth: ['better-auth', '@nestjs/graphql', 'nestjs-i18n', '@sentry/nestjs'],
+  auth: [
+    'better-auth',
+    '@prisma/orm-better-auth',
+    '@nestjs/graphql',
+    'nestjs-i18n',
+    '@sentry/nestjs',
+  ],
   authorization: ['@nestjs/graphql'],
-  database: ['pg', '@prisma/adapter-pg', '@nestjs/terminus'],
+  database: ['pg', '@prisma/orm-postgres/**', '@prisma/orm-family-sql/errors', '@nestjs/terminus'],
   i18n: ['nestjs-i18n'],
   mail: ['nodemailer'],
-  messaging: ['@nestjs/event-emitter'],
+  messaging: ['@nestjs/event-emitter', '@prisma/orm-postgres/orm-client'],
   observability: ['nestjs-pino', 'pino', '@sentry/*', '@opentelemetry/*'],
   redis: ['ioredis'],
   storage: ['@aws-sdk/*'],
@@ -174,11 +181,18 @@ function contextKinds({ contextVendors, adapterRoles }) {
         CONTRACTS_OF_CONTEXTS,
         OWN + '/infra/**',
         '@nestjs/{common,config,cqrs,bullmq}',
+        QUERY_CONDITIONS,
+        QUERY_VALUES,
         'bullmq',
         'zod',
         NODE,
       ],
-      names: { '@nestjs/common': INJECTION, '@nestjs/cqrs': DISPATCH },
+      names: {
+        '@nestjs/common': INJECTION,
+        '@nestjs/cqrs': DISPATCH,
+        [QUERY_CONDITIONS]: ['all', 'and', 'not', 'or'],
+        [QUERY_VALUES]: ['param'],
+      },
       vendors: contextVendors,
     },
     {
@@ -454,7 +468,7 @@ function appKinds({ apiFolders, workerApps }) {
     {
       kind: 'migration',
       files: ['apps/migration/src/{main,lib/*}.ts'],
-      hint: 'The migration app only runs prisma migrate deploy.',
+      hint: 'The migration app only runs prisma db migrate.',
       local: ['migration'],
       packages: [NODE],
     },

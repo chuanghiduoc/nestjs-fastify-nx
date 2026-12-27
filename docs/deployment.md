@@ -48,55 +48,52 @@ Smoke boot uses project-specific image tags and checks for both labelled resourc
 
 ## Database Migrations
 
-The boilerplate keeps one migration, `20260501000000_init`. It creates the full schema, including the
-custom SQL for row-level security, partitions and triggers. One file shows the full schema, and the
-boilerplate has no database with data to keep. `pnpm check:workspace` refuses a second migration
-until a project freezes this one.
+The boilerplate keeps one migration, `20260501T0000_init`. It creates the full schema, and the boilerplate has
+no database with data to keep. `pnpm check:workspace` refuses a second migration until a project
+freezes this one.
+
+| File                                         | Who writes it       | Content                                                               |
+| -------------------------------------------- | ------------------- | --------------------------------------------------------------------- |
+| `prisma/contract.prisma`                     | You                 | Models, checks, partial indexes, row-level security policies          |
+| `app/20260501T0000_init/init.sql`            | You                 | SQL that the contract cannot express: triggers, functions, partitions |
+| `migration.ts`, `migration.json`, `ops.json` | `pnpm db:fold-init` | The operations that Prisma runs                                       |
+| `prisma/migrations/snapshots/`               | `pnpm db:fold-init` | The contract that `migration.ts` imports                              |
 
 To change the schema:
 
-1. Change `prisma/schema.prisma`.
-2. Run `pnpm db:migrate --create-only --name <slug>`. Prisma writes the SQL to a new folder and does
-   not apply it.
-3. Move the SQL into `20260501000000_init/migration.sql`. Write the final state: change the
-   `CREATE TABLE` statement, and do not add an `ALTER TABLE`.
-4. Add any custom SQL (RLS policies, triggers) to the same file.
-5. Delete the new folder.
-6. Run `pnpm prisma migrate reset`. It deletes all data of your local database and applies `init` again.
+1. Change `prisma/contract.prisma`, and `init.sql` if necessary.
+2. Run `pnpm db:fold-init`.
+3. Create your local database again. This deletes all its data:
 
-**A database that already recorded `init` does not get the change.** `prisma migrate deploy` prints
-"No pending migrations to apply" and exits with code 0, although the file is different. Reset the
-database, or run the new statements by hand. For a deployed project, add any new index in a
-migration of its own. The single-use email change link relies on
-`verifications_used_email_change_link_idx`, which a database that recorded `init` before the index
-existed does not have. Run this statement outside a transaction on a live database. It builds the
-index without blocking writes:
+   ```bash
+   docker compose --env-file .env -f docker/compose.yml -f docker/compose.dev.yml exec postgres dropdb -U postgres --force nestjs_db
+   docker compose --env-file .env -f docker/compose.yml -f docker/compose.dev.yml exec postgres createdb -U postgres nestjs_db
+   pnpm db:deploy && pnpm db:seed
+   ```
 
-```sql
-CREATE UNIQUE INDEX CONCURRENTLY "verifications_used_email_change_link_idx"
-  ON "verifications"("identifier") WHERE "value" = 'used-email-change-link';
-```
+**A database that ran an earlier `init` does not get the change.** If the contract changed,
+`prisma db migrate` stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`. If only `init.sql` changed, it
+prints "Already up to date" and exits with code 0. Refer to
+[The database has a different contract](./runbook.md#5a-the-database-has-a-different-contract).
 
-If the build fails, PostgreSQL leaves an INVALID index with this name. Drop it before you run the
-statement again.
-
-See [Email change links](./authentication-flow.md#an-email-change-link-is-accepted-once). Refer to
-[Checksum drift on an applied migration](./runbook.md#5a-checksum-drift-on-an-applied-migration).
+**Do not run `prisma db update`**, although the error message suggests it. It deletes each table that
+the contract does not declare, and the monthly partitions of `audit_logs` are such tables.
 
 ### Before your project goes to production
 
 Stop the fold before the first deploy to a database with data to keep:
 
 1. Add `init` and its checksum to `frozenMigrations`. Read [Freeze the migrations that a database ran](./forking.md#freeze-the-migrations-that-a-database-ran).
-2. Write each later schema change as a new migration: `pnpm db:migrate --create-only --name <slug>`.
-   Prisma writes the SQL and does not apply it.
-3. Add any custom SQL (RLS policies, triggers) to the new file. Then run `pnpm db:migrate` to apply it.
+2. Write each later schema change as a new migration: change `contract.prisma`, then run
+   `pnpm db:generate` and `pnpm db:plan --name <slug>`. Prisma writes the migration and does not apply it.
+3. Add custom SQL to the new `migration.ts` with `rawSql()`, and run the file with `node` to write
+   `ops.json` again. Then run `pnpm db:deploy` to apply it.
 4. Do not edit a migration that a database has applied. If a migration is wrong, write a new migration
    that corrects it.
 
 Make each migration additive where possible. To change a column on a live table, expand first,
 backfill the data, and then contract in a later release. Do not reset a database that holds data,
-and do not edit its `_prisma_migrations` records as part of a routine deploy.
+and do not edit the tables in its `prisma` schema.
 
 Run migrations **before** you start the API:
 
@@ -606,8 +603,8 @@ required = (10 + 1) × 5 = 55, worker_conns = 1 × 5 = 5
 - `DATABASE_URL` is the runtime connection string for the api, the scheduler and the worker. It
   points at the pooler when you deploy one.
 - `DATABASE_DIRECT_URL` bypasses the pooler. These consumers use it:
-  - `prisma.config.ts`: the Prisma CLI (`migrate dev`, `generate`, `format`).
-  - `apps/migration`, in the `migration` image: `prisma migrate deploy`.
+  - `prisma.config.ts`: the Prisma CLI (`db migrate`, `db verify`).
+  - `apps/migration`, in the `migration` image: `prisma db migrate`.
   - The weekly `VACUUM ANALYZE` in the scheduler, which needs `SET statement_timeout` and
     `VACUUM` on the same backend. It uses `DATABASE_URL` when `DATABASE_DIRECT_URL` is not set.
 - `PgBouncerHealthIndicator` probes the pooler through `DATABASE_URL`. It returns `skipped`

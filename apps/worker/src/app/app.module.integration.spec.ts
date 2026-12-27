@@ -103,19 +103,17 @@ describe('worker AppModule (integration)', () => {
       declaredContentType: 'image/png',
     };
     objects.set(request.key, content);
-    await prisma.db.storedFile.create({
-      data: {
-        id,
-        organizationId: request.organizationId,
-        userId: generateId(),
-        sourceKey: `uploads/${id}.png`,
-        key: request.key,
-        bucket: BUCKET,
-        contentType: request.declaredContentType,
-        size: content.length,
-        etag: id,
-        status: 'VERIFYING',
-      },
+    await prisma.db.orm.public.StoredFile.create({
+      id,
+      organizationId: request.organizationId,
+      userId: generateId(),
+      sourceKey: `uploads/${id}.png`,
+      key: request.key,
+      bucket: BUCKET,
+      contentType: request.declaredContentType,
+      size: content.length,
+      etag: id,
+      status: 'VERIFYING',
     });
     const queue = worker.get<Queue<UploadVerificationRequest>>(
       getQueueToken(QUEUE_NAMES.UPLOAD_VERIFICATION),
@@ -124,7 +122,7 @@ describe('worker AppModule (integration)', () => {
     await queue.add(BULL_JOB_NAMES.VERIFY_MAGIC_BYTES, request);
 
     return vi.waitFor(async () => {
-      const file = await prisma.db.storedFile.findUniqueOrThrow({ where: { id } });
+      const file = await prisma.db.orm.public.StoredFile.where({ id }).firstOrThrow();
       expect(file.status).not.toBe('VERIFYING');
       return file;
     }, VERIFICATION_TIMEOUT_MS);

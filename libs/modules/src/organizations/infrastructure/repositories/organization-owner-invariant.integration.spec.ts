@@ -1,6 +1,10 @@
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createMigratedTestDatabase, DatabaseCleaner } from '@nestjs-fastify-nx/testing';
+import {
+  createMigratedTestDatabase,
+  DatabaseCleaner,
+  withDatabase,
+} from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { SYSTEM_ROLES } from '@nestjs-fastify-nx/shared';
@@ -24,24 +28,20 @@ describe('organization owner invariant (integration)', () => {
   }
 
   async function addMember(name: string, role: string): Promise<string> {
-    const user = await prisma.db.user.create({ data: { name, email: `${name}@owners.test` } });
-    await prisma.db.member.create({ data: { organizationId, userId: user.id, role } });
+    const user = await prisma.db.orm.public.User.create({ name, email: `${name}@owners.test` });
+    await prisma.db.orm.public.Member.create({ organizationId, userId: user.id, role });
     return user.id;
   }
 
   async function roleOf(userId: string): Promise<string | undefined> {
-    const member = await prisma.db.member.findUnique({
-      where: { organizationId_userId: { organizationId, userId } },
-    });
+    const member = await prisma.db.orm.public.Member.where({ organizationId, userId }).first();
     return member?.role;
   }
 
   const setRole = (userId: string, role: string) =>
-    prisma.db.member.updateMany({ where: { organizationId, userId }, data: { role } });
+    prisma.db.orm.public.Member.where({ organizationId, userId }).updateAndCount({ role });
 
-  const refusedByOwnerRule = {
-    meta: { driverAdapterError: { cause: { constraint: { index: OWNER_RETAINED } } } },
-  };
+  const refusedByOwnerRule = { constraint: OWNER_RETAINED };
 
   beforeAll(async () => {
     database = await createMigratedTestDatabase();
@@ -49,7 +49,7 @@ describe('organization owner invariant (integration)', () => {
     process.env['DATABASE_URL'] = databaseUrl;
     prisma = new PrismaService();
     await prisma.onModuleInit();
-    cleaner = new DatabaseCleaner(prisma.db);
+    cleaner = new DatabaseCleaner(databaseUrl);
 
     const admin = await connect(databaseUrl);
     try {
@@ -72,8 +72,9 @@ describe('organization owner invariant (integration)', () => {
 
   beforeEach(async () => {
     await cleaner.truncateAll();
-    const organization = await prisma.db.organization.create({
-      data: { name: 'Owners', slug: 'owners' },
+    const organization = await prisma.db.orm.public.Organization.create({
+      name: 'Owners',
+      slug: 'owners',
     });
     organizationId = organization.id;
   });
@@ -91,7 +92,7 @@ describe('organization owner invariant (integration)', () => {
     await addMember('colleague', SYSTEM_ROLES.MEMBER);
 
     await expect(
-      prisma.db.member.deleteMany({ where: { organizationId, userId: owner } }),
+      prisma.db.orm.public.Member.where({ organizationId, userId: owner }).deleteAndCount(),
     ).rejects.toMatchObject(refusedByOwnerRule);
     expect(await roleOf(owner)).toBe(SYSTEM_ROLES.OWNER);
   });
@@ -100,10 +101,16 @@ describe('organization owner invariant (integration)', () => {
     const owner = await addMember('owner', SYSTEM_ROLES.OWNER);
     await addMember('colleague', SYSTEM_ROLES.ADMIN);
 
-    await expect(prisma.db.user.deleteMany({ where: { id: owner } })).rejects.toMatchObject(
-      refusedByOwnerRule,
-    );
-    expect(await prisma.db.user.count({ where: { id: owner } })).toBe(1);
+    await expect(
+      prisma.db.orm.public.User.where({ id: owner }).deleteAndCount(),
+    ).rejects.toMatchObject(refusedByOwnerRule);
+    expect(
+      (
+        await prisma.db.orm.public.User.where({ id: owner }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(1);
   });
 
   it('lets an owner step down when another owner remains', async () => {
@@ -120,40 +127,47 @@ describe('organization owner invariant (integration)', () => {
 
     await setRole(solo, SYSTEM_ROLES.VIEWER);
     await setRole(solo, SYSTEM_ROLES.OWNER);
-    await prisma.db.user.delete({ where: { id: solo } });
+    await prisma.db.orm.public.User.where({ id: solo }).deleteFirst();
 
-    expect(await prisma.db.member.count({ where: { organizationId } })).toBe(0);
+    expect(
+      (
+        await prisma.db.orm.public.Member.where({ organizationId }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(0);
   });
 
   it('lets every member go in one statement and lets the organization be deleted', async () => {
     await addMember('owner', SYSTEM_ROLES.OWNER);
     await addMember('colleague', SYSTEM_ROLES.ADMIN);
 
-    await prisma.db.member.deleteMany({ where: { organizationId } });
+    await prisma.db.orm.public.Member.where({ organizationId }).deleteAndCount();
     await addMember('next-owner', SYSTEM_ROLES.OWNER);
     await addMember('next-colleague', SYSTEM_ROLES.MEMBER);
-    await prisma.db.organization.delete({ where: { id: organizationId } });
+    await prisma.db.orm.public.Organization.where({ id: organizationId }).deleteFirst();
 
-    expect(await prisma.db.member.count()).toBe(0);
+    expect(
+      (await prisma.db.orm.public.Member.aggregate((rows) => ({ total: rows.count() }))).total,
+    ).toBe(0);
   });
 
   it('cancels pending invitations when the last member of an organization goes', async () => {
     const solo = await addMember('solo', SYSTEM_ROLES.OWNER);
-    const formerMember = await prisma.db.user.create({
-      data: { name: 'former', email: 'former@owners.test' },
+    const formerMember = await prisma.db.orm.public.User.create({
+      name: 'former',
+      email: 'former@owners.test',
     });
     const invitation = { organizationId, inviterId: formerMember.id, role: SYSTEM_ROLES.MEMBER };
     const expiresAt = new Date(Date.now() + 60_000);
-    await prisma.db.invitation.createMany({
-      data: [
-        { ...invitation, email: 'pending@owners.test', status: 'pending', expiresAt },
-        { ...invitation, email: 'accepted@owners.test', status: 'accepted', expiresAt },
-      ],
-    });
+    await prisma.db.orm.public.Invitation.createAll([
+      { ...invitation, email: 'pending@owners.test', status: 'pending', expiresAt },
+      { ...invitation, email: 'accepted@owners.test', status: 'accepted', expiresAt },
+    ]);
 
-    await prisma.db.user.delete({ where: { id: solo } });
+    await prisma.db.orm.public.User.where({ id: solo }).deleteFirst();
 
-    const remaining = await prisma.db.invitation.findMany({ where: { organizationId } });
+    const remaining = await prisma.db.orm.public.Invitation.where({ organizationId }).all();
     expect(remaining.map((row) => row.status)).toEqual(['accepted']);
   });
 
@@ -165,21 +179,19 @@ describe('organization owner invariant (integration)', () => {
       createdById: string,
       revokedAt: Date | null = null,
     ): Promise<void> {
-      await prisma.db.apiKey.create({
-        data: {
-          organizationId,
-          name,
-          prefix: 'sk_test',
-          keyHash: name,
-          scopes: [],
-          createdById,
-          revokedAt,
-        },
+      await prisma.db.orm.public.ApiKey.create({
+        organizationId,
+        name,
+        prefix: 'sk_test',
+        keyHash: name,
+        scopes: [],
+        createdById,
+        revokedAt,
       });
     }
 
     async function revocations(): Promise<Record<string, Date | null>> {
-      const keys = await prisma.db.apiKey.findMany();
+      const keys = await prisma.db.orm.public.ApiKey.all();
       return Object.fromEntries(keys.map((key) => [key.name, key.revokedAt]));
     }
 
@@ -188,7 +200,7 @@ describe('organization owner invariant (integration)', () => {
       await addKey('live', solo);
       await addKey('old', solo, ALREADY_REVOKED);
 
-      await prisma.db.user.delete({ where: { id: solo } });
+      await prisma.db.orm.public.User.where({ id: solo }).deleteFirst();
 
       expect(await revocations()).toEqual({ live: expect.any(Date), old: ALREADY_REVOKED });
     });
@@ -198,7 +210,7 @@ describe('organization owner invariant (integration)', () => {
       await addMember('colleague', SYSTEM_ROLES.ADMIN);
       await addKey('live', owner);
 
-      await prisma.db.member.deleteMany({ where: { organizationId } });
+      await prisma.db.orm.public.Member.where({ organizationId }).deleteAndCount();
 
       expect(await revocations()).toEqual({ live: expect.any(Date) });
     });
@@ -208,7 +220,7 @@ describe('organization owner invariant (integration)', () => {
       await setRole(solo, SYSTEM_ROLES.VIEWER);
       await addKey('live', solo);
 
-      await prisma.db.user.delete({ where: { id: solo } });
+      await prisma.db.orm.public.User.where({ id: solo }).deleteFirst();
 
       expect(await revocations()).toEqual({ live: expect.any(Date) });
     });
@@ -219,8 +231,8 @@ describe('organization owner invariant (integration)', () => {
       await addKey('live', first);
 
       const viewer = await addMember('viewer', SYSTEM_ROLES.VIEWER);
-      await prisma.db.user.delete({ where: { id: viewer } });
-      await prisma.db.user.delete({ where: { id: first } });
+      await prisma.db.orm.public.User.where({ id: viewer }).deleteFirst();
+      await prisma.db.orm.public.User.where({ id: first }).deleteFirst();
       await setRole(second, SYSTEM_ROLES.VIEWER);
 
       expect(await revocations()).toEqual({ live: null });
@@ -231,16 +243,14 @@ describe('organization owner invariant (integration)', () => {
     const owner = await addMember('owner', SYSTEM_ROLES.OWNER);
     const successor = await addMember('successor', SYSTEM_ROLES.ADMIN);
 
-    await prisma.db.$transaction([
-      prisma.db.member.updateMany({
-        where: { organizationId, userId: owner },
-        data: { role: SYSTEM_ROLES.MEMBER },
-      }),
-      prisma.db.member.updateMany({
-        where: { organizationId, userId: successor },
-        data: { role: SYSTEM_ROLES.OWNER },
-      }),
-    ]);
+    await prisma.transaction(async (tx) => {
+      await tx.orm.public.Member.where({ organizationId, userId: owner }).updateAndCount({
+        role: SYSTEM_ROLES.MEMBER,
+      });
+      await tx.orm.public.Member.where({ organizationId, userId: successor }).updateAndCount({
+        role: SYSTEM_ROLES.OWNER,
+      });
+    });
 
     expect(await roleOf(successor)).toBe(SYSTEM_ROLES.OWNER);
   });
@@ -296,21 +306,25 @@ describe('organization owner invariant (integration)', () => {
 
     it('deletes an owner whose organization has no other member and revokes its keys', async () => {
       const solo = await addMember('solo', SYSTEM_ROLES.OWNER);
-      await prisma.db.apiKey.create({
-        data: {
-          organizationId,
-          name: 'live',
-          prefix: 'sk_test',
-          keyHash: 'live',
-          scopes: [],
-          createdById: solo,
-        },
+      await prisma.db.orm.public.ApiKey.create({
+        organizationId,
+        name: 'live',
+        prefix: 'sk_test',
+        keyHash: 'live',
+        scopes: [],
+        createdById: solo,
       });
 
       const result = await purge.query(`DELETE FROM "users" WHERE "id" = $1`, [solo]);
 
       expect(result.rowCount).toBe(1);
-      expect(await prisma.db.apiKey.count({ where: { revokedAt: null } })).toBe(0);
+      expect(
+        (
+          await prisma.db.orm.public.ApiKey.where({ revokedAt: null }).aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(0);
     });
   });
 });
@@ -334,8 +348,11 @@ describe('user status timestamp (integration)', () => {
 
   async function backdated(email: string): Promise<{ id: string; stamp: Date }> {
     const stamp = new Date('2020-01-01T00:00:00.000Z');
-    const user = await prisma.db.user.create({
-      data: { name: email, email, statusChangedAt: stamp, updatedAt: stamp },
+    const user = await prisma.db.orm.public.User.create({
+      name: email,
+      email,
+      statusChangedAt: stamp,
+      updatedAt: stamp,
     });
     return { id: user.id, stamp };
   }
@@ -343,9 +360,11 @@ describe('user status timestamp (integration)', () => {
   it('restarts the clock when the status changes, even through raw SQL', async () => {
     const { id, stamp } = await backdated('raw@status.test');
 
-    await prisma.db.$executeRaw`UPDATE "users" SET "status" = 'INACTIVE' WHERE "id" = ${id}::uuid`;
+    await withDatabase(database.url, (db) =>
+      db.query(`UPDATE "users" SET "status" = 'INACTIVE' WHERE "id" = $1`, [id]),
+    );
 
-    const user = await prisma.db.user.findUniqueOrThrow({ where: { id } });
+    const user = await prisma.db.orm.public.User.where({ id }).firstOrThrow();
     expect(user.updatedAt).toEqual(stamp);
     expect(user.statusChangedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
@@ -353,9 +372,12 @@ describe('user status timestamp (integration)', () => {
   it('leaves the clock alone when another column changes', async () => {
     const { id, stamp } = await backdated('rename@status.test');
 
-    await prisma.db.user.update({ where: { id }, data: { name: 'Renamed', status: 'ACTIVE' } });
+    await prisma.db.orm.public.User.where({ id }).updateFirst({
+      name: 'Renamed',
+      status: 'ACTIVE',
+    });
 
-    const user = await prisma.db.user.findUniqueOrThrow({ where: { id } });
+    const user = await prisma.db.orm.public.User.where({ id }).firstOrThrow();
     expect(user.statusChangedAt).toEqual(stamp);
   });
 });

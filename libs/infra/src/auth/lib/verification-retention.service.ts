@@ -15,13 +15,23 @@ export class VerificationRetentionService {
       logger: this.logger,
       batchSize: positiveIntEnv('VERIFICATION_PURGE_BATCH_SIZE', 1_000),
       maxBatches: positiveIntEnv('VERIFICATION_PURGE_MAX_BATCHES', 200),
-      purgeBatch: (batchSize) => this.prisma.writeTarget().$executeRaw`
+      purgeBatch: (batchSize) => this.dropExpired(graceDays, batchSize),
+    });
+  }
+
+  private async dropExpired(graceDays: number, batchSize: number): Promise<number> {
+    const client = this.prisma.writeTarget();
+    const { affectedRows } = await client.execute(
+      client.raw.sql`
         DELETE FROM "verifications"
          WHERE id IN (
            SELECT id FROM "verifications"
-            WHERE "expiresAt" < NOW() - (${String(graceDays)} || ' days')::interval
+            WHERE "expiresAt" < NOW() - make_interval(days => ${graceDays})
             LIMIT ${batchSize}
-         )`,
-    });
+         )`
+        .affectedCount()
+        .build(),
+    );
+    return affectedRows;
   }
 }

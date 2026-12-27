@@ -55,13 +55,25 @@ describe('Authentication mutation transactions (integration)', () => {
     const scope = createAuthMutationTransactions(prisma.db);
     const identifier = 'commit-success';
     const response = await scope.run(async () => {
-      await scope.client.verification.create({ data: verification(identifier) });
-      expect(await prisma.db.verification.count({ where: { identifier } })).toBe(0);
+      await scope.client.orm.public.Verification.create(verification(identifier));
+      expect(
+        (
+          await prisma.db.orm.public.Verification.where({ identifier }).aggregate((rows) => ({
+            total: rows.count(),
+          }))
+        ).total,
+      ).toBe(0);
       return new Response(null, { status: 204 });
     });
 
     expect(response.status).toBe(204);
-    expect(await prisma.db.verification.count({ where: { identifier } })).toBe(1);
+    expect(
+      (
+        await prisma.db.orm.public.Verification.where({ identifier }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(1);
   });
 
   it('rolls back a write when the operation throws', async () => {
@@ -71,18 +83,24 @@ describe('Authentication mutation transactions (integration)', () => {
 
     await expect(
       scope.run(async () => {
-        await scope.client.verification.create({ data: verification(identifier) });
+        await scope.client.orm.public.Verification.create(verification(identifier));
         throw failure;
       }),
     ).rejects.toBe(failure);
-    expect(await prisma.db.verification.count({ where: { identifier } })).toBe(0);
+    expect(
+      (
+        await prisma.db.orm.public.Verification.where({ identifier }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(0);
   });
 
   it('returns a rejected response without staged cookies and rolls back its writes', async () => {
     const scope = createAuthMutationTransactions(prisma.db);
     const identifier = 'rollback-response';
     const response = await scope.run(async () => {
-      await scope.client.verification.create({ data: verification(identifier) });
+      await scope.client.orm.public.Verification.create(verification(identifier));
       return Response.json(
         { code: 'FIXTURE_FAILURE' },
         { status: 409, headers: { 'set-cookie': 'fixture=pending' } },
@@ -92,15 +110,22 @@ describe('Authentication mutation transactions (integration)', () => {
     expect(response.status).toBe(409);
     expect(response.headers.has('set-cookie')).toBe(false);
     await expect(response.json()).resolves.toEqual({ code: 'FIXTURE_FAILURE' });
-    expect(await prisma.db.verification.count({ where: { identifier } })).toBe(0);
+    expect(
+      (
+        await prisma.db.orm.public.Verification.where({ identifier }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(0);
   });
 
   it('commits account deletion and token consumption before surfacing the direct callback redirect', async () => {
     const auth = createBetterAuth(prisma.db, { send: () => Promise.resolve() }, {} as I18nService, {
       session: {
         resolveOrganizationId: async (userId) => {
-          const organization = await prisma.db.organization.create({
-            data: { name: 'Deletion Fixture', slug: 'deletion-' + userId },
+          const organization = await prisma.db.orm.public.Organization.create({
+            name: 'Deletion Fixture',
+            slug: 'deletion-' + userId,
           });
           return organization.id;
         },
@@ -122,7 +147,7 @@ describe('Authentication mutation transactions (integration)', () => {
     const id = signUp.response.user.id;
     const token = 'fixture-redirect-confirmation';
     const identifier = 'delete-account-' + token;
-    await prisma.db.verification.create({ data: verification(identifier, id) });
+    await prisma.db.orm.public.Verification.create(verification(identifier, id));
 
     await expect(
       auth.api.deleteUserCallback({
@@ -131,7 +156,16 @@ describe('Authentication mutation transactions (integration)', () => {
       }),
     ).rejects.toMatchObject({ statusCode: 302 });
 
-    expect(await prisma.db.user.count({ where: { id } })).toBe(0);
-    expect(await prisma.db.verification.count({ where: { identifier } })).toBe(0);
+    expect(
+      (await prisma.db.orm.public.User.where({ id }).aggregate((rows) => ({ total: rows.count() })))
+        .total,
+    ).toBe(0);
+    expect(
+      (
+        await prisma.db.orm.public.Verification.where({ identifier }).aggregate((rows) => ({
+          total: rows.count(),
+        }))
+      ).total,
+    ).toBe(0);
   });
 });

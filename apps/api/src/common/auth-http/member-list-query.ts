@@ -38,9 +38,7 @@ function filterOn(filteredField: z.infer<typeof field>, operator: unknown): z.Zo
       .unknown()
       .refine((name) => !refusedOperators.includes(String(name)), RULES.isEnum)
       .optional(),
-    filterValue: LIST_OPERATORS.includes(String(operator))
-      ? z.array(value, RULES.isArray)
-      : value.optional(),
+    filterValue: LIST_OPERATORS.includes(String(operator)) ? z.array(value, RULES.isArray) : value,
   });
 }
 

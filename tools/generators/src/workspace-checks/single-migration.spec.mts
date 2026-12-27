@@ -4,23 +4,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { migrationProblems } from './single-migration.mjs';
 
-const BASELINE = '20260501000000_init';
-const ADDED = '20260601000000_add_products';
-const SQL = 'CREATE TABLE "products" ();\n';
-const CHECKSUM = createHash('sha256').update(SQL).digest('hex');
+const BASELINE = '20260501T0000_init';
+const ADDED = '20260601T0000_add_products';
+const OPERATIONS = '[\n  { "id": "table.products" }\n]\n';
+const CHECKSUM = createHash('sha256').update(OPERATIONS).digest('hex');
 
 describe('migrationProblems', () => {
   let folder: string;
 
-  function addMigration(name: string, sql: string): void {
+  function addMigration(name: string, operations: string): void {
     mkdirSync(join(folder, name));
-    writeFileSync(join(folder, name, 'migration.sql'), sql);
+    writeFileSync(join(folder, name, 'ops.json'), operations);
   }
 
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'migrations-'));
-    writeFileSync(join(folder, 'migration_lock.toml'), '');
-    addMigration(BASELINE, SQL);
+    addMigration(BASELINE, OPERATIONS);
   });
 
   afterEach(() => {
@@ -32,19 +31,19 @@ describe('migrationProblems', () => {
   });
 
   it('reports a second migration while no migration is frozen', () => {
-    addMigration(ADDED, SQL);
+    addMigration(ADDED, OPERATIONS);
 
     expect(migrationProblems(folder, {})).toEqual([expect.stringContaining(ADDED)]);
   });
 
   it('accepts a second migration after the baseline is frozen', () => {
-    addMigration(ADDED, SQL);
+    addMigration(ADDED, OPERATIONS);
 
     expect(migrationProblems(folder, { [BASELINE]: CHECKSUM })).toEqual([]);
   });
 
   it('reports a frozen migration that a merge changed', () => {
-    writeFileSync(join(folder, BASELINE, 'migration.sql'), `${SQL}CREATE INDEX "x";\n`);
+    writeFileSync(join(folder, BASELINE, 'ops.json'), `${OPERATIONS}[]\n`);
 
     expect(migrationProblems(folder, { [BASELINE]: CHECKSUM })).toEqual([
       expect.stringContaining(BASELINE),
@@ -58,7 +57,7 @@ describe('migrationProblems', () => {
   });
 
   it('gives the same checksum for a checkout with Windows line endings', () => {
-    writeFileSync(join(folder, BASELINE, 'migration.sql'), SQL.replaceAll('\n', '\r\n'));
+    writeFileSync(join(folder, BASELINE, 'ops.json'), OPERATIONS.replaceAll('\n', '\r\n'));
 
     expect(migrationProblems(folder, { [BASELINE]: CHECKSUM })).toEqual([]);
   });

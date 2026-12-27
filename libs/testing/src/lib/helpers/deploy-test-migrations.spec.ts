@@ -22,7 +22,6 @@ describe('buildMigrationEnv', () => {
 
     expect(env['DATABASE_URL']).toBe(TEST_DB_URL);
     expect(env['DATABASE_DIRECT_URL']).toBe(TEST_DB_URL);
-    expect(env['PRISMA_HIDE_UPDATE_MESSAGE']).toBe('true');
   });
 
   it('drops DB_PASSWORD_FILE so the secret-file indirection cannot rewrite the test DSN', () => {
@@ -42,7 +41,7 @@ describe('buildMigrationEnv', () => {
 });
 
 describe('deployTestMigrations', () => {
-  it('runs prisma migrate deploy with the isolated environment', () => {
+  it('runs prisma db migrate with the isolated environment', () => {
     vi.stubEnv('DATABASE_DIRECT_URL', 'postgresql://dev:dev@localhost:5432/dev_direct');
     vi.stubEnv('DB_PASSWORD_FILE', '/run/secrets/db_password');
     execFileSyncMock.mockReset();
@@ -56,11 +55,11 @@ describe('deployTestMigrations', () => {
       { env: NodeJS.ProcessEnv; cwd: string },
     ];
     expect(command).toBe(process.execPath);
-    expect(args.slice(-2)).toEqual(['migrate', 'deploy']);
+    expect(args.slice(1)).toEqual(['db', 'migrate', '--no-advance-ref']);
     expect(options.env['DATABASE_URL']).toBe(TEST_DB_URL);
     expect(options.env['DATABASE_DIRECT_URL']).toBe(TEST_DB_URL);
     expect(options.env).not.toHaveProperty('DB_PASSWORD_FILE');
-    expect(existsSync(join(options.cwd, 'prisma', 'schema.prisma'))).toBe(true);
+    expect(existsSync(join(options.cwd, 'prisma.config.ts'))).toBe(true);
 
     vi.unstubAllEnvs();
   });

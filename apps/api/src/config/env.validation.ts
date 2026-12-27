@@ -24,7 +24,8 @@ import {
 // The package version is the single source of truth for APP_VERSION's default; nx release bumps it
 // (and root) in lockstep. Operators can still override APP_VERSION/APP_NAME via env.
 import pkg from '../../package.json';
-import { isCompilableTrustedProxyList, parseTrustedProxies } from '../common/http/trusted-proxies';
+import { parseCommaSeparatedList } from '../common/http/comma-separated-list';
+import { isCompilableTrustedProxyList } from '../common/http/trusted-proxies';
 
 const STORED_FILE_SIZE_COLUMN_MAX_BYTES = 2_147_483_647;
 const UPLOAD_CONCURRENCY_MAX = 1000;
@@ -113,22 +114,12 @@ const envShape = z.object({
   HOST: z.string().default('0.0.0.0'),
   ERROR_DOCS_BASE_URL: z.url().optional(),
   HTTP_MAX_EVENT_LOOP_DELAY_MS: z.coerce.number().int().min(10).max(60_000).default(1_000),
-  CORS_ORIGINS: z
-    .string()
-    .default('')
-    .transform((v) =>
-      v
-        ? v
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : [],
-    ),
+  CORS_ORIGINS: z.string().default('').transform(parseCommaSeparatedList),
   // Wrong value lets attacker spoof req.ip and bypass rate limits. Empty trusts no proxy at all.
   TRUST_PROXY_CIDRS: z
     .string()
     .default('')
-    .transform(parseTrustedProxies)
+    .transform(parseCommaSeparatedList)
     .refine(isCompilableTrustedProxyList, {
       error:
         'TRUST_PROXY_CIDRS must be a comma-separated list of IPs, CIDR ranges, or proxy-addr presets (loopback, linklocal, uniquelocal)',

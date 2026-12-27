@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Logger } from '@nestjs/common';
 import { isAPIError } from 'better-auth/api';
-import type { PrismaClient, TransactionClient } from '@nestjs-fastify-nx/infra/database';
+import type {
+  DatabaseQueries,
+  PrismaClient,
+  TransactionClient,
+} from '@nestjs-fastify-nx/infra/database';
 
 class RejectedAuthResponse extends Error {
   constructor(readonly response: Response) {
@@ -122,15 +126,25 @@ async function runDeferred(deferred: readonly DeferredWork[]): Promise<void> {
   }
 }
 
-function scopedClient(prisma: PrismaClient, scope: AsyncLocalStorage<MutationScope>): PrismaClient {
-  return new Proxy(prisma, {
-    get(target, property) {
-      const active = scope.getStore()?.client ?? target;
-      const value: unknown = Reflect.get(active, property, active);
-      const bound: unknown = typeof value === 'function' ? value.bind(active) : value;
-      return bound;
-    },
+export type AuthDatabase = DatabaseQueries & Pick<PrismaClient, 'contract'>;
+
+function scopedClient(prisma: PrismaClient, scope: AsyncLocalStorage<MutationScope>): AuthDatabase {
+  const active = (): DatabaseQueries => scope.getStore()?.client ?? prisma;
+  const orm = new Proxy(prisma.orm, {
+    get: (_target, namespace) => Reflect.get(active().orm, namespace) as unknown,
   });
+  return {
+    contract: prisma.contract,
+    sql: prisma.sql,
+    raw: prisma.raw,
+    orm,
+    toSql: (plan) => prisma.toSql(plan),
+    fragment: prisma.fragment.bind(prisma),
+    query: ((...args: Parameters<DatabaseQueries['query']>) =>
+      active().query(...args)) as DatabaseQueries['query'],
+    execute: (...args) => active().execute(...args),
+    prepare: prisma.prepare.bind(prisma),
+  };
 }
 
 export function createAuthMutationTransactions(prisma: PrismaClient) {
@@ -147,7 +161,7 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
 
     const deferred: DeferredWork[] = [];
     try {
-      const outcome = await prisma.$transaction((tx) =>
+      const outcome = await prisma.transaction((tx) =>
         scope.run({ client: tx, deferred }, () => settle(work, commitFailure)),
       );
       if (outcome.kind === 'failure') throw outcome.error;

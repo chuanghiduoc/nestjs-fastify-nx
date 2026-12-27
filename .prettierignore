@@ -4,3 +4,6 @@ node_modules
 .serena
 coverage
 pnpm-lock.yaml
+
+# Prisma writes these files, and the checksum of ops.json is fixed
+prisma/migrations/

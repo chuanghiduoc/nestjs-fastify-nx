@@ -26,14 +26,8 @@ updates:
       # OpenTelemetry set has to move in one change.
       - dependency-name: '@opentelemetry/core'
         update-types: [version-update:semver-major]
-      # graphql 17 breaks the mercurius stack — mercurius@16 peers `graphql ^16`
-      # and @nestjs/graphql peers `graphql ^16.11`. Hold at 16.x until the
-      # Mercurius/@nestjs GraphQL packages ship graphql 17 support.
-      - dependency-name: graphql
-        update-types: [version-update:semver-major]
-      # cookie v2 breaks light-my-request's cookie.serialize() call and triggers an Nx 23 lockfile
-      # pruning defect for worker/scheduler images; see docs/contributor-gotchas.md.
-      - dependency-name: cookie
+      # @nx/webpack accepts webpack-cli 5 to 7.
+      - dependency-name: webpack-cli
         update-types: [version-update:semver-major]
       # TypeScript 7 (the native/Go `@typescript/native` compiler) is not yet
       # supported by the tools that bind to the TS 6 Compiler API — verified by

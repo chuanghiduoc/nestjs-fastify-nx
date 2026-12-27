@@ -7,7 +7,6 @@ describe('findMemberListErrors', () => {
   it.each([
     ['no filter', {}],
     ['empty form fields', { sortBy: '', filterField: '', filterValue: 'x' }],
-    ['a field without a value', { filterField: 'userId' }],
     ['a list of ids', { filterField: 'userId', filterOperator: 'in', filterValue: [ID, ID] }],
     ['a part of a role', { filterField: 'role', filterOperator: 'contains', filterValue: 'own' }],
     [
@@ -20,6 +19,7 @@ describe('findMemberListErrors', () => {
 
   it.each([
     ['an unknown field', { filterField: 'email' }, 'filterField', 'invalid_enum_value'],
+    ['a field without a value', { filterField: 'userId' }, 'filterValue', 'invalid_uuid'],
     ['a malformed id', { filterField: 'userId', filterValue: 'x' }, 'filterValue', 'invalid_uuid'],
     [
       'a malformed time',

@@ -53,9 +53,20 @@ function linterFor(project: Partial<ProjectMap>) {
 const importOf = (source: string) => `import x from '${source}';`;
 
 const REJECTED: [string, string, string][] = [
-  ...['stripe', 'mongodb', 'kafkajs', 'axios', 'pg', '@prisma/client', 'ioredis', 'node:fs'].map(
-    (source): [string, string, string] => [`${source} in a handler`, OPERATION, importOf(source)],
-  ),
+  ...[
+    'stripe',
+    'mongodb',
+    'kafkajs',
+    'axios',
+    'pg',
+    '@prisma/orm-postgres/runtime',
+    'ioredis',
+    'node:fs',
+  ].map((source): [string, string, string] => [
+    `${source} in a handler`,
+    OPERATION,
+    importOf(source),
+  ]),
   ...['stripe', 'nodemailer', 'ioredis', '@nestjs-fastify-nx/infra/storage'].map(
     (source): [string, string, string] => [`${source} in a listener`, LISTENER, importOf(source)],
   ),
@@ -66,7 +77,7 @@ const REJECTED: [string, string, string][] = [
       importOf(source),
     ],
   ),
-  ...['stripe', 'pg', '@prisma/adapter-pg'].map((source): [string, string, string] => [
+  ...['stripe', 'pg', '@prisma/orm-family-sql/errors'].map((source): [string, string, string] => [
     `${source} in an adapter of a context that does not declare it`,
     ADAPTER,
     importOf(source),
@@ -208,6 +219,11 @@ const ACCEPTED: [string, string, string][] = [
     'a scheduled task that dispatches a command',
     TASK,
     "import { CommandBus } from '@nestjs/cqrs';\nimport { PurgeOrdersCommand } from '@nestjs-fastify-nx/modules/orders';",
+  ],
+  [
+    'the operators of a query in a repository',
+    `${USERS}/infrastructure/repositories/prisma-user.repository.ts`,
+    "import { or } from '@prisma/orm-postgres/orm-client';\nimport { param } from '@prisma/orm-postgres/runtime';",
   ],
   [
     'the contract of its own context in an adapter that implements a published port',

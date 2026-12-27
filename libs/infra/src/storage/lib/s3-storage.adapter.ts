@@ -35,8 +35,18 @@ const CHECKSUM_MODES: readonly ChecksumMode[] = ['WHEN_SUPPORTED', 'WHEN_REQUIRE
 const DEFAULT_PRESIGN_EXPIRY_SECONDS = 300;
 const SDK_MAX_ATTEMPTS = 3;
 const SDK_SOCKET_IDLE_TIMEOUT_MS = 120_000;
-const ABSENT_BUCKET_CODES = ['NotFound', 'NoSuchBucket'] as const;
-const ABSENT_OBJECT_CODES = ['NotFound', 'NoSuchKey'] as const;
+const ABSENT_BUCKET_CODES = ['NotFound', 'NoSuchBucket'];
+const ABSENT_OBJECT_CODES = ['NotFound', 'NoSuchKey'];
+
+interface S3Failure {
+  readonly name?: string;
+  readonly $metadata?: { readonly httpStatusCode?: number };
+}
+
+function isAbsent(err: unknown, codes: readonly string[]): boolean {
+  const { name = '', $metadata } = Object(err) as S3Failure;
+  return $metadata?.httpStatusCode === 404 || codes.includes(name);
+}
 
 function assertByteArray(body: unknown): { transformToByteArray: () => Promise<Uint8Array> } {
   const candidate = body as { transformToByteArray?: () => Promise<Uint8Array> } | undefined;
@@ -141,15 +151,10 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnApplicatio
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
       return;
     } catch (err) {
-      const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata
-        ?.httpStatusCode;
-      const code = (err as { name?: string })?.name;
-      const missing =
-        status === 404 ||
-        ABSENT_BUCKET_CODES.includes(code as (typeof ABSENT_BUCKET_CODES)[number]);
-      if (!missing) {
+      if (!isAbsent(err, ABSENT_BUCKET_CODES)) {
         // A non-404 (403, connection refused, TLS failure) means the bucket may well exist and we
         // simply cannot see it — creating it would be wrong, so surface the fault instead.
+        const status = (Object(err) as S3Failure).$metadata?.httpStatusCode;
         const suffix = status === undefined ? '' : ` (status=${status})`;
         this.handleStartupFailure(err, `Bucket head check failed${suffix}`);
         return;
@@ -287,15 +292,7 @@ export class S3StorageAdapter implements StoragePort, OnModuleInit, OnApplicatio
         etag: res.ETag,
       };
     } catch (err) {
-      const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata
-        ?.httpStatusCode;
-      const name = (err as { name?: string })?.name;
-      if (
-        status === 404 ||
-        ABSENT_OBJECT_CODES.includes(name as (typeof ABSENT_OBJECT_CODES)[number])
-      ) {
-        return null;
-      }
+      if (isAbsent(err, ABSENT_OBJECT_CODES)) return null;
       throw this.failure(FAILURES.head, { key }, err);
     }
   }

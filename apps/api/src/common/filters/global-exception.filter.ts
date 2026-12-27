@@ -10,7 +10,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import type { FastifyAdapter } from '@nestjs/platform-fastify';
 import { GqlArgumentsHost, GqlContextType } from '@nestjs/graphql';
 import * as Sentry from '@sentry/nestjs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { I18nService } from 'nestjs-i18n';
 import { DomainException, type DomainErrorKind } from '@nestjs-fastify-nx/core';
@@ -24,10 +24,13 @@ import {
   PROBLEM_CONTENT_TYPE,
   type HealthChecks,
 } from './problem-details.helper';
-import { resolveFastifyCode, resolveFastifyStatus } from './fastify-error-handler';
+import type { RequestIdCarrier } from '../logging/request-id';
+import {
+  isProblemDetailsShape,
+  resolveFastifyCode,
+  resolveFastifyStatus,
+} from './fastify-error-handler';
 import { ClientGraphqlError } from '../../graphql/client-graphql-error';
-
-type RawWithIds = IncomingMessage & { requestId?: string; correlationId?: string };
 
 interface NormalizedError {
   status: number;
@@ -55,25 +58,18 @@ const HTTP_STATUS_TO_I18N_KEY: Record<number, string> = {
   [HttpStatus.GATEWAY_TIMEOUT]: I18N_KEYS.common.request_timeout,
 };
 
-// Safety-net for Prisma errors that reach the global filter unhandled — maps the well-known codes to a
-// correct client status instead of a blanket 500. The raw Prisma message (which can name tables,
-// columns, and constraints) is NEVER sent to the client: only the mapped status/code/title go out, and
-// the full error is logged server-side. Explicit domain handling (DomainException, per-handler
-// try/catch) still takes precedence — this only fires when nothing else classified the error.
-const PRISMA_ERROR_MAP: Record<string, { status: number; code: string }> = {
-  P2002: { status: HttpStatus.CONFLICT, code: ERROR_CODES.CONFLICT }, // unique constraint violation
-  P2003: { status: HttpStatus.CONFLICT, code: ERROR_CODES.CONFLICT }, // foreign-key constraint violation
-  P2025: { status: HttpStatus.NOT_FOUND, code: ERROR_CODES.NOT_FOUND }, // record required but not found
-  P2023: { status: HttpStatus.BAD_REQUEST, code: ERROR_CODES.BAD_REQUEST }, // inconsistent column data (e.g. malformed UUID)
-  P2028: { status: HttpStatus.SERVICE_UNAVAILABLE, code: ERROR_CODES.SERVICE_UNAVAILABLE }, // transaction API error/timeout
-  P2024: { status: HttpStatus.SERVICE_UNAVAILABLE, code: ERROR_CODES.SERVICE_UNAVAILABLE }, // connection-pool timeout
+const SQL_STATE_RESPONSES: Record<string, { status: number; code: string }> = {
+  '23503': { status: HttpStatus.CONFLICT, code: ERROR_CODES.CONFLICT },
+  '23505': { status: HttpStatus.CONFLICT, code: ERROR_CODES.CONFLICT },
+  '22P02': { status: HttpStatus.BAD_REQUEST, code: ERROR_CODES.BAD_REQUEST },
 };
 
-const UNAVAILABLE_FAILURE_KINDS = new Set([
-  'DatabaseNotReachable',
-  'ConnectionClosed',
-  'SocketTimeout',
-  'TooManyConnections',
+const DATABASE_ERROR_NAMES = new Set(['SqlQueryError', 'SqlConnectionError']);
+const DATABASE_ERROR_CODE = /^(?:RUNTIME|DRIVER|ORM|CONTRACT)\.[A-Z_]+$/;
+const UNAVAILABLE_ERROR_CODES = new Set([
+  'DRIVER.CONNECTION_FAILED',
+  'DRIVER.NOT_CONNECTED',
+  'RUNTIME.TRANSACTION_TIMEOUT',
 ]);
 const UNAVAILABLE_SQL_STATE = /^(?:08|53|57P)/;
 const CONNECTION_FAILURE_MESSAGE =
@@ -81,52 +77,44 @@ const CONNECTION_FAILURE_MESSAGE =
 const MAX_CAUSE_DEPTH = 4;
 
 interface DatabaseFailure {
+  readonly name?: unknown;
+  readonly code?: unknown;
+  readonly sqlState?: unknown;
   readonly message?: unknown;
   readonly cause?: unknown;
-  readonly meta?: {
-    readonly driverAdapterError?: {
-      readonly cause?: { readonly kind?: unknown; readonly originalCode?: unknown };
-    };
-  };
 }
 
-export function isDatabaseUnavailable(exception: unknown, depth = 0): boolean {
-  if (typeof exception !== 'object' || exception === null || depth > MAX_CAUSE_DEPTH) return false;
-  const { message, cause, meta } = exception as DatabaseFailure;
-  const failure = meta?.driverAdapterError?.cause;
+function asFailure(exception: unknown): DatabaseFailure | undefined {
+  return typeof exception === 'object' && exception !== null ? exception : undefined;
+}
+
+function isDatabaseUnavailable(exception: unknown, depth = 0): boolean {
+  const failure = asFailure(exception);
+  if (!failure || depth > MAX_CAUSE_DEPTH) return false;
   return (
-    UNAVAILABLE_FAILURE_KINDS.has(String(failure?.kind)) ||
-    UNAVAILABLE_SQL_STATE.test(String(failure?.originalCode)) ||
-    CONNECTION_FAILURE_MESSAGE.test(String(message)) ||
-    isDatabaseUnavailable(cause, depth + 1)
+    failure.name === 'SqlConnectionError' ||
+    UNAVAILABLE_ERROR_CODES.has(String(failure.code)) ||
+    UNAVAILABLE_SQL_STATE.test(String(failure.sqlState)) ||
+    CONNECTION_FAILURE_MESSAGE.test(String(failure.message)) ||
+    isDatabaseUnavailable(failure.cause, depth + 1)
   );
 }
 
-// Structural detection (not `instanceof`) so the filter needs no compile-time dependency on
-// @prisma/client internals. Matches Prisma's known-request errors, which always carry a `Pxxxx` code.
-export function isPrismaKnownError(
-  exception: unknown,
-): exception is { code: string; name: string } {
+function isDatabaseError(exception: unknown): boolean {
+  const failure = asFailure(exception);
   return (
-    typeof exception === 'object' &&
-    exception !== null &&
-    (exception as { name?: unknown }).name === 'PrismaClientKnownRequestError' &&
-    typeof (exception as { code?: unknown }).code === 'string' &&
-    /^P\d{4}$/.test((exception as { code: string }).code)
+    failure !== undefined &&
+    (DATABASE_ERROR_NAMES.has(String(failure.name)) ||
+      DATABASE_ERROR_CODE.test(String(failure.code)))
   );
 }
 
-// Prisma has several error classes without a Pxxxx code (validation, initialization,
-// unknown-request, and Rust-engine errors). Their messages can still contain SQL,
-// table/column names, hostnames, and connection details, so they must be treated as
-// internal failures in every environment, including local development.
-export function isPrismaError(exception: unknown): exception is { name: string } {
-  return (
-    typeof exception === 'object' &&
-    exception !== null &&
-    typeof (exception as { name?: unknown }).name === 'string' &&
-    (exception as { name: string }).name.startsWith('PrismaClient')
-  );
+function sqlStateOf(exception: unknown, depth = 0): string | undefined {
+  const failure = asFailure(exception);
+  if (!failure || depth > MAX_CAUSE_DEPTH) return undefined;
+  return typeof failure.sqlState === 'string'
+    ? failure.sqlState
+    : sqlStateOf(failure.cause, depth + 1);
 }
 
 const FIELD_PATH_PLACEHOLDER = '__nestjs_fastify_nx_field_path__';
@@ -150,8 +138,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const { httpAdapter } = this.adapterHost;
     const response = ctx.getResponse<FastifyReply | ServerResponse>();
-    const request = ctx.getRequest<FastifyRequest | RawWithIds>();
-    const raw: RawWithIds = 'raw' in request ? request.raw : request;
+    const request = ctx.getRequest<FastifyRequest | RequestIdCarrier>();
+    const raw: RequestIdCarrier = 'raw' in request ? request.raw : request;
     const lang = resolveRequestLocale(request);
     const safeUrl = sanitizeUrlForLogging(httpAdapter.getRequestUrl(raw));
 
@@ -193,7 +181,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   private reportHttpFailure(
     exception: unknown,
     { status, code, checks }: NormalizedError,
-    { url, raw }: { url: string | undefined; raw: RawWithIds },
+    { url, raw }: { url: string | undefined; raw: RequestIdCarrier },
   ): void {
     if (checks) {
       this.logger.warn({ url, checks }, 'Health check reported a failing dependency');
@@ -210,12 +198,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       this.logger.warn({ statusCode: status, url, code }, 'Auth rejected request');
       return;
     }
-    if (isPrismaKnownError(exception)) {
-      // A Prisma error mapped to a 4xx would otherwise be swallowed silently — log the code (safe;
-      // no schema detail) so an unhandled DB condition reaching the global filter stays observable.
+    if (isDatabaseError(exception)) {
       this.logger.warn(
-        { prismaCode: exception.code, statusCode: status, url, code },
-        'Prisma error mapped to client response by global filter',
+        { sqlState: sqlStateOf(exception), statusCode: status, url, code },
+        'Database error mapped to client response by global filter',
       );
     }
   }
@@ -288,7 +274,7 @@ export function normalizeException(exception: unknown): NormalizedError {
     };
   }
   if (isFastifyLevelError(exception)) return fromFastifyError(exception);
-  if (isPrismaError(exception)) return fromPrismaError(exception);
+  if (isDatabaseError(exception)) return fromDatabaseError(exception);
   if (exception instanceof HttpException) return fromHttpException(exception);
   return {
     status: HttpStatus.INTERNAL_SERVER_ERROR,
@@ -326,16 +312,9 @@ function fromFastifyError(exception: FastifyError): NormalizedError {
   };
 }
 
-function fromPrismaError(exception: { name: string }): NormalizedError {
-  // Prisma safety-net: only MAPPED codes are reclassified; an unmapped Prisma error becomes the
-  // redacted 500 below (it is an unexpected fault, not a client-correctable condition). Detail is
-  // left undefined so translateNormalized fills a generic localized message — the raw Prisma message
-  // is never surfaced.
-  const mapped = isPrismaKnownError(exception) ? PRISMA_ERROR_MAP[exception.code] : undefined;
+function fromDatabaseError(exception: unknown): NormalizedError {
+  const mapped = SQL_STATE_RESPONSES[sqlStateOf(exception) ?? ''];
   if (mapped) return { ...mapped, title: statusTitle(mapped.status) };
-
-  // Never expose an unmapped Prisma message, even when NODE_ENV is development.
-  // Developers still receive the full error through the structured server log/Sentry.
   return {
     status: HttpStatus.INTERNAL_SERVER_ERROR,
     title: statusTitle(HttpStatus.INTERNAL_SERVER_ERROR),
@@ -417,11 +396,5 @@ function isFastifyLevelError(exception: unknown): exception is FastifyError {
 
   // Only accept an RFC 9457-like object here. Treating every object with a numeric `status` as a
   // client error can turn a driver/library exception into a 4xx and expose its raw message.
-  return (
-    typeof candidate['status'] === 'number' &&
-    candidate['status'] >= 400 &&
-    candidate['status'] < 600 &&
-    typeof candidate['title'] === 'string' &&
-    typeof candidate['type'] === 'string'
-  );
+  return isProblemDetailsShape(exception);
 }
