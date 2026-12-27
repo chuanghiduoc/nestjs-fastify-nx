@@ -4,6 +4,7 @@ import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import type { DomainEvent } from '@nestjs-fastify-nx/core';
+import { generateId } from '@nestjs-fastify-nx/shared';
 import { OutboxPublisher } from './outbox-publisher.service';
 import { OutboxRelayService } from './outbox-relay.service';
 import { EventBusService } from './event-bus.service';
@@ -245,6 +246,17 @@ describe('Outbox relay and publisher (integration)', () => {
       lastError: 'No listener registered for domain event "users.registered"',
     });
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivers each event once when several relays claim at the same time', async () => {
+    const eventIds = Array.from({ length: 200 }, () => generateId());
+    await Promise.all(eventIds.map((id) => seedEvent(id, { eventId: id })));
+    const relays = Array.from({ length: 4 }, () => new OutboxRelayService(prisma, bus));
+
+    await Promise.all(relays.map((relay) => relay.tick()));
+
+    const delivered = bus.publish.mock.calls.map(([event]) => (event as DomainEvent).eventId);
+    expect(delivered.sort()).toEqual(eventIds.sort());
   });
 
   it('drains more pending rows than one batch in a single tick', async () => {
