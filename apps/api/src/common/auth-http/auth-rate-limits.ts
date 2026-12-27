@@ -9,6 +9,7 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { sanitizeUrlForLogging } from '@nestjs-fastify-nx/shared';
 import { redisFixedWindowIncr } from '../rate-limit/redis-fixed-window';
 import { clientNetworkKey } from './client-network';
+import { normalizeEmail, type KnownDevices } from './known-devices';
 import { ensureRequestIds } from '../logging/request-id';
 import {
   buildProblemDetails,
@@ -82,6 +83,17 @@ function accountBucketKey(route: string, email: string): string {
   return `auth:account:${route.slice(AUTH_PREFIX.length)}:${account}`;
 }
 
+function attemptBucketKey(
+  req: FastifyRequest,
+  route: string,
+  email: string,
+  knownDevices: KnownDevices,
+): string {
+  const accountKey = accountBucketKey(route, email);
+  const deviceId = route === SIGN_IN_PATH ? knownDevices.identify(req, email) : undefined;
+  return deviceId ? `${accountKey}:${deviceId}` : accountKey;
+}
+
 export type AuthAttemptSettler = (req: IncomingMessage, statusCode: number) => Promise<void>;
 
 export interface AuthRateLimitConfig {
@@ -91,6 +103,7 @@ export interface AuthRateLimitConfig {
   readonly authRateLimitFailOpen: boolean;
   readonly authSessionRateLimitMax: number;
   readonly authSessionRateLimitWindowMs: number;
+  readonly knownDevices: KnownDevices;
 }
 
 export interface AuthRouteConfigs {
@@ -194,9 +207,10 @@ const ACCOUNT_LIMITER_UNAVAILABLE: SendProblemArgs = {
 
 function createAccountLimiter(
   redis: Redis,
-  { authRateLimitMax, authRateLimitWindowMs, authRateLimitFailOpen }: AuthRateLimitConfig,
+  config: AuthRateLimitConfig,
   logger: Logger,
 ): AccountLimiter {
+  const { authRateLimitMax, authRateLimitWindowMs, authRateLimitFailOpen, knownDevices } = config;
   const signInAttempts = new WeakMap<IncomingMessage, string>();
 
   function refuseUncountedAttempt(req: FastifyRequest, reply: FastifyReply, err: unknown) {
@@ -221,11 +235,11 @@ function createAccountLimiter(
       if (rawEmail !== undefined && typeof rawEmail !== 'string') {
         return sendProblem(req, reply, { status: HttpStatus.BAD_REQUEST });
       }
-      const email = rawEmail?.trim().toLowerCase();
+      const email = normalizeEmail(rawEmail);
       if (!email) return;
 
+      const key = attemptBucketKey(req, matchedRoute, email, knownDevices);
       try {
-        const key = accountBucketKey(matchedRoute, email);
         const { count, ttlMs } = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
         if (count > authRateLimitMax) {
           return sendProblem(req, reply, accountLimitExceeded(authRateLimitMax, ttlMs));

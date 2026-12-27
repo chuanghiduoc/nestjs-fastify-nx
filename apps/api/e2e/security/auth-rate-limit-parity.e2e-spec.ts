@@ -2,8 +2,13 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import { request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createTestApp, resetRateLimitBudget, type TestAppContext } from '../test-app';
-import { signUp } from './security-helpers';
+import {
+  cookieHeaderFromSetCookies,
+  createTestApp,
+  resetRateLimitBudget,
+  type TestAppContext,
+} from '../test-app';
+import { mailedToken, signUp } from './security-helpers';
 
 const PASSWORD = 'password1234';
 const WRONG_PASSWORD = 'wrong-password-000';
@@ -196,6 +201,61 @@ describe('Auth rate-limit parity', () => {
         .send({ email, password: WRONG_PASSWORD })
         .expect(401);
     }
+  });
+
+  describe('when a stranger exhausted the sign-in attempts of an account', () => {
+    const signIn = (email: string, password: string, cookie?: string) => {
+      const attempt = request(ctx.app.getHttpServer()).post('/api/auth/sign-in/email');
+      if (cookie) attempt.set('Cookie', cookie);
+      return attempt.send({ email, password });
+    };
+
+    const knownDeviceOf = (cookie: string): string => {
+      const pair = cookie.split('; ').find((entry) => entry.includes('known_device='));
+      if (!pair) throw new Error('known device cookie missing');
+      return pair;
+    };
+
+    it('lets a known device sign in, and limits its own failures', async () => {
+      const owner = await signUp(ctx, 'known-device');
+      const device = knownDeviceOf(owner.cookie);
+      await exhaustAccountBucket(owner.email);
+
+      await signIn(owner.email, PASSWORD).expect(429);
+      await signIn(owner.email, PASSWORD, device).expect(200);
+
+      for (let attempt = 0; attempt < accountLimit; attempt += 1) {
+        await signIn(owner.email, WRONG_PASSWORD, device).expect(401);
+      }
+      await signIn(owner.email, PASSWORD, device).expect(429);
+    });
+
+    it('ignores a device that is known to another account', async () => {
+      const victim = await signUp(ctx, 'victim');
+      const stranger = await signUp(ctx, 'stranger');
+      await exhaustAccountBucket(victim.email);
+
+      await signIn(victim.email, PASSWORD, knownDeviceOf(stranger.cookie)).expect(429);
+    });
+
+    it('lets the owner in from a new device after a password reset', async () => {
+      const { email } = await signUp(ctx, 'reset-unlocks');
+      await exhaustAccountBucket(email);
+      await request(ctx.app.getHttpServer())
+        .post('/api/auth/request-password-reset')
+        .send({ email })
+        .expect(200);
+      const token = await mailedToken(ctx, email, 'password-reset');
+      const newPassword = 'another-password-1234';
+
+      const reset = await request(ctx.app.getHttpServer())
+        .post('/api/auth/reset-password')
+        .send({ token, newPassword })
+        .expect(200);
+      const device = cookieHeaderFromSetCookies(reset.headers['set-cookie']);
+
+      await signIn(email, newPassword, knownDeviceOf(device)).expect(200);
+    });
   });
 
   it('keeps password reset available for an account whose sign-in bucket is exhausted', async () => {

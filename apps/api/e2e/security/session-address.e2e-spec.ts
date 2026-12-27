@@ -3,6 +3,7 @@ import { Logger } from 'nestjs-pino';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BETTER_AUTH_INSTANCE, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
+import { KnownDevices } from '../../src/common/auth-http/known-devices';
 import { createBetterAuthRouteHandler } from '../../src/common/auth-http/better-auth-route-handler';
 import { createTestApp, resetRateLimitBudget, type TestAppContext } from '../test-app';
 import { TEST_PASSWORD, uniqueEmail } from './security-helpers';
@@ -24,6 +25,7 @@ describe('The client address of a session', () => {
         timeoutMs: 30_000,
         logger: ctx.app.get(Logger),
         settleAuthAttempt: () => Promise.resolve(),
+        knownDevices: new KnownDevices('secret', false),
       }),
     );
     await behindProxy.listen({ port: 0, host: LOOPBACK });

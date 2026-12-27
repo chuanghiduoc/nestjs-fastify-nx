@@ -3,6 +3,7 @@ import { captureException } from '@sentry/nestjs';
 import Fastify from 'fastify';
 import type { Logger } from 'nestjs-pino';
 import type { BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth';
+import { KnownDevices } from './known-devices';
 import { createBetterAuthRouteHandler } from './better-auth-route-handler';
 
 vi.mock('@sentry/nestjs', () => ({ captureException: vi.fn() }));
@@ -16,6 +17,7 @@ async function callHangingAuth(method: 'GET' | 'POST') {
       timeoutMs: 20,
       logger: { error: vi.fn(), warn: vi.fn() } as unknown as Logger,
       settleAuthAttempt: vi.fn(),
+      knownDevices: new KnownDevices('secret', false),
     }),
   );
   const response = await app.inject({ method, url: '/api/auth/organization/create' });
@@ -48,6 +50,7 @@ async function callLateAuth(outcome: 'finished' | 'failed'): Promise<{ warn: Moc
         timeoutMs: 20,
         logger: { error: vi.fn(), warn } as unknown as Logger,
         settleAuthAttempt: vi.fn(),
+        knownDevices: new KnownDevices('secret', false),
       },
     ),
   );
@@ -77,6 +80,7 @@ describe('createBetterAuthRouteHandler watchdog', () => {
           timeoutMs: 20,
           logger: { error: vi.fn(), warn: vi.fn() } as unknown as Logger,
           settleAuthAttempt: vi.fn(),
+          knownDevices: new KnownDevices('secret', false),
         },
       ),
     );
@@ -128,5 +132,33 @@ describe('createBetterAuthRouteHandler watchdog', () => {
     expect(response.statusCode).toBe(503);
     expect(response.headers['retry-after']).toBeUndefined();
     expect(response.json().detail).toContain('can still complete');
+  });
+});
+
+describe('the known device cookie', () => {
+  it.each([
+    { sent: 'known_device=a.b', seen: null },
+    { sent: 'theme=dark; known_device=a.b; lang=vi', seen: 'theme=dark; lang=vi' },
+  ])('is removed from "$sent" before Better Auth reads it', async ({ sent, seen }) => {
+    const app = Fastify();
+    const handler = async (req: Request) => Response.json({ cookie: req.headers.get('cookie') });
+    app.all(
+      '/api/auth/*',
+      createBetterAuthRouteHandler({ handler } as unknown as BetterAuthInstance, {
+        timeoutMs: 1_000,
+        logger: { error: vi.fn(), warn: vi.fn() } as unknown as Logger,
+        settleAuthAttempt: vi.fn(),
+        knownDevices: new KnownDevices('secret', false),
+      }),
+    );
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      headers: { cookie: sent },
+    });
+    await app.close();
+
+    expect(response.json()).toEqual({ cookie: seen });
   });
 });

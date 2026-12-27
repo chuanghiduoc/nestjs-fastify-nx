@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RedisContainer, type StartedRedisContainer } from '@testcontainers/redis';
 import { composeServiceImage } from '@nestjs-fastify-nx/testing';
+import fastifyCookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance } from 'fastify';
 import Redis from 'ioredis';
 import type { Logger } from 'nestjs-pino';
 import { registerAuthRateLimits } from './auth-rate-limits';
+import { KnownDevices } from './known-devices';
 
 const SIGN_IN = '/api/auth/sign-in/email';
 const ACCOUNT_MAX = 2;
@@ -33,6 +35,7 @@ describe('registerAuthRateLimits (integration)', () => {
   beforeEach(async () => {
     await redis.flushdb();
     app = Fastify({ logger: false });
+    await app.register(fastifyCookie);
     const { strictAuthRouteConfig } = await registerAuthRateLimits(
       app,
       redis,
@@ -43,6 +46,7 @@ describe('registerAuthRateLimits (integration)', () => {
         authRateLimitFailOpen: false,
         authSessionRateLimitMax: 100,
         authSessionRateLimitWindowMs: WINDOW_MS,
+        knownDevices: new KnownDevices('secret', false),
       },
       { warn: vi.fn(), error: vi.fn() } as unknown as Logger,
     );

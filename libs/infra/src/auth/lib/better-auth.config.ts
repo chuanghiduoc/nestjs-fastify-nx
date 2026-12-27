@@ -23,6 +23,7 @@ import {
   type AuthMailDispatcher,
 } from './auth-emails';
 import { claimEmailChangeLink } from './email-change-link';
+import { recordPasswordReset } from './password-reset-owner';
 import { readSessionInOneQuery } from './session-lookup-adapter';
 import { readMemberDates } from './member-date-adapter';
 import type { BetterAuthPolicies, OrganizationPolicy } from './auth-policies';
@@ -330,6 +331,13 @@ function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntim
   });
 }
 
+const PASSWORD_OPTIONS = {
+  enabled: true,
+  minPasswordLength: 12,
+  revokeSessionsOnPasswordReset: true,
+  onPasswordReset: recordPasswordReset,
+};
+
 function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
   const { mutation, policies, emails } = runtime;
   const { secret, baseURL, trustedOrigins, socialProviders } = settings;
@@ -343,9 +351,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     ),
     ...(Object.keys(socialProviders).length > 0 ? { socialProviders } : {}),
     emailAndPassword: {
-      enabled: true,
-      minPasswordLength: 12,
-      revokeSessionsOnPasswordReset: true,
+      ...PASSWORD_OPTIONS,
       sendResetPassword: (data, request) => emails.sendPasswordReset(data, request),
     },
     emailVerification: {

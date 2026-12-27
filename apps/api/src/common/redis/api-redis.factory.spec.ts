@@ -1,9 +1,11 @@
 import { once } from 'node:events';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
+import fastifyCookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type Redis from 'ioredis';
 import type { Logger } from 'nestjs-pino';
+import { KnownDevices } from '../auth-http/known-devices';
 import { registerAuthRateLimits } from '../auth-http/auth-rate-limits';
 import {
   API_REDIS_REPLY_TIMEOUT_MS,
@@ -204,6 +206,7 @@ describe('createApiRedis against a server that stops answering', () => {
     async ({ failOpen, expectedStatus }) => {
       await withSilentRedis(async (redis) => {
         const app = Fastify({ logger: false });
+        await app.register(fastifyCookie);
         const { strictAuthRouteConfig } = await registerAuthRateLimits(
           app,
           redis,
@@ -214,6 +217,7 @@ describe('createApiRedis against a server that stops answering', () => {
             authRateLimitFailOpen: failOpen,
             authSessionRateLimitMax: 60,
             authSessionRateLimitWindowMs: 60_000,
+            knownDevices: new KnownDevices('secret', false),
           },
           { warn: vi.fn(), error: vi.fn() } as unknown as Logger,
         );

@@ -221,6 +221,13 @@ one normalized address. The address is the `email` field, or `newEmail` on `chan
 and lower-cased. The bucket counts every request that the network limit admitted and whose JSON body
 carries the field, whatever the endpoint then answers; only a successful sign-in clears its own
 bucket. An exhausted account bucket answers 429.
+
+A stranger can exhaust the sign-in bucket of any address. To keep the owner in, a browser that signs
+in, signs up or resets the password gets a signed `known_device` cookie for that address, and its
+sign-in attempts count in a bucket of its own. An owner on a new device can reset the password to get
+the cookie. A client that keeps no cookies uses the shared bucket. A change of `BETTER_AUTH_SECRET`
+makes each device unknown again.
+
 When the Redis of the account bucket is unavailable the request answers 503 unless
 `AUTH_RATE_LIMIT_FAIL_OPEN` is set. The email change flow is described in
 [authentication-flow.md](./authentication-flow.md#an-email-change-link-is-accepted-once).
