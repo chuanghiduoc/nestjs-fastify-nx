@@ -1,0 +1,40 @@
+x-lite-app: &lite-app
+  environment:
+    REDIS_CACHE_HOST: redis-queue
+    REDIS_CACHE_PORT: '6380'
+    REDIS_CACHE_PASSWORD: ${REDIS_QUEUE_PASSWORD:-}
+    STORAGE_DRIVER: local
+    STORAGE_LOCAL_ROOT: /var/lib/app/storage
+    STORAGE_PUBLIC_ENDPOINT: http://localhost:${API_PORT:-3000}
+  volumes:
+    - local_storage:/var/lib/app/storage
+  depends_on:
+    redis-cache:
+      condition: service_healthy
+      required: false
+    garage:
+      condition: service_healthy
+      required: false
+    garage-init:
+      condition: service_completed_successfully
+      required: false
+
+services:
+  redis-cache:
+    profiles: [full]
+
+  redis-commander:
+    profiles: [full]
+
+  garage:
+    profiles: [full]
+
+  garage-init:
+    profiles: [full]
+
+  api: *lite-app
+  worker: *lite-app
+  scheduler: *lite-app
+
+volumes:
+  local_storage:

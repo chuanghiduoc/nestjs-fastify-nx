@@ -28,15 +28,15 @@ NestJS 12, Fastify, Prisma 8, PostgreSQL 19, Redis, BullMQ and Better Auth, in o
 
 ## Quick start
 
-You need Docker, Node.js 26 and pnpm 12. On Windows, run the scripts in Git Bash or WSL.
+You need only Docker. On Windows, run the scripts in Git Bash or WSL.
 
 ```bash
 git clone https://github.com/chuanghiduoc/nestjs-fastify-nx.git && cd nestjs-fastify-nx
-./scripts/gen-env.sh && pnpm install
-./scripts/build-dev.sh
+./scripts/gen-env.sh
+./scripts/build-dev.sh --lite
 ```
 
-The API reference is at <http://localhost:3000/docs>. The development stack uses about 1 GB of RAM when idle.
+The API reference is at <http://localhost:3000/docs>. The stack uses about 1 GB of RAM when idle. `--lite` runs one Redis and keeps files on disk. Without it, you get two Redis and an S3 server, as in production.
 
 ### Try it
 
@@ -62,7 +62,15 @@ curl -b cookies.txt http://localhost:3000/api/v1/audit-logs
 
 The welcome email is in Mailpit at <http://localhost:8025>. Sign up a second account, and it sees only its own audit log.
 
-To write code with hot reload, stop the stack with `./scripts/teardown.sh --keep-volumes`, then run `./scripts/dev.sh api`.
+### Write code
+
+Install Node.js 26 and pnpm 12, then start the API with hot reload:
+
+```bash
+./scripts/teardown.sh --keep-volumes
+pnpm install
+./scripts/dev.sh api
+```
 
 ## What you get
 

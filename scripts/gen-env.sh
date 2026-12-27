@@ -69,12 +69,19 @@ if [[ $ROTATE -eq 1 && "$MODE" != "prod" ]]; then
   done
 fi
 
-# openssl is not guaranteed on a dev box; node is, because the repo cannot be built without it.
 random_secret() {
+  if ! command -v node >/dev/null 2>&1; then
+    openssl rand -base64 "${1:-24}" | tr '+/' '-_' | tr -d '=\r\n'
+    return
+  fi
   node -e "process.stdout.write(require('node:crypto').randomBytes(${1:-24}).toString('base64url'))"
 }
 
 random_hex() {
+  if ! command -v node >/dev/null 2>&1; then
+    openssl rand -hex "${1}" | tr -d '\r\n'
+    return
+  fi
   node -e "process.stdout.write(require('node:crypto').randomBytes(${1}).toString('hex'))"
 }
 

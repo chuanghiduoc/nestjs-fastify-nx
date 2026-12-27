@@ -2,10 +2,11 @@
 # Build all services in development mode using docker compose.
 #
 # Usage:
-#   ./scripts/build-dev.sh [SERVICE...] [--with-obs] [--help]
+#   ./scripts/build-dev.sh [SERVICE...] [--lite] [--with-obs] [--help]
 #
 # Arguments:
 #   SERVICE...    One or more service names to build (default: api worker scheduler migration)
+#   --lite        One Redis and local file storage in place of two Redis and Garage
 #   --with-obs    Include the observability overlay (Prometheus, Grafana, Jaeger, OTel)
 #
 # Env flags:
@@ -30,10 +31,11 @@ cd "$(sec::repo_root)"
 sec::source_env COMPOSE_PROJECT_NAME API_PORT API_REPLICAS WORKER_REPLICAS GRAFANA_ADMIN_PASSWORD
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-  echo "Usage: ./scripts/build-dev.sh [SERVICE...] [--with-obs] [--help]"
+  echo "Usage: ./scripts/build-dev.sh [SERVICE...] [--lite] [--with-obs] [--help]"
   echo ""
   echo "Arguments:"
   echo "  SERVICE...    Services to build (default: api worker scheduler migration)"
+  echo "  --lite        One Redis and local file storage in place of two Redis and Garage"
   echo "  --with-obs    Also start the observability stack (Prometheus/Grafana/Jaeger/OTel)"
   echo ""
   echo "Env flags:"
@@ -55,11 +57,13 @@ fi
 # so excluding it from the build list silently ships stale migration logic.
 DEFAULT_SERVICES=(api worker scheduler migration)
 WITH_OBS=0
+LITE=0
 SERVICES=()
 
 for arg in "$@"; do
   case "$arg" in
     --with-obs) WITH_OBS=1 ;;
+    --lite) LITE=1 ;;
     --*)
       sec::err "Unknown flag: $arg  (try --help)"
       exit 1
@@ -83,6 +87,9 @@ fi
 # is also injected into containers via `env_file: ../.env`; the CLI flag
 # covers the host-side substitution that env_file cannot.
 COMPOSE_ARGS=(--env-file .env -f docker/compose.yml -f docker/compose.dev.yml)
+if [[ $LITE -eq 1 ]]; then
+  COMPOSE_ARGS+=(-f docker/compose.dev-lite.yml)
+fi
 if [[ $WITH_OBS -eq 1 ]]; then
   COMPOSE_ARGS+=(-f docker/compose.observability.yml)
   sec::log "Observability overlay enabled (Prometheus + Grafana + Jaeger + OTel)"
