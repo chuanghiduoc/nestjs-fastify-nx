@@ -1,8 +1,8 @@
 # contracts
 
-Shared types and DTOs that cross bounded-context boundaries — pagination
-envelopes, integration event schemas, public response shapes consumed by both
-backend modules and generated clients.
+Shared types and DTOs that cross bounded-context boundaries: pagination envelopes, error
+problems and public response shapes. The payload schema of an event does not go here. It goes in the
+`contract/` folder of the context that publishes it.
 
 **Tag**: `scope:contracts` — may only depend on `scope:shared`.
 
@@ -53,11 +53,3 @@ lib has no offset request DTO.
 
 Use this lib when you need a serializable contract. Use
 [`@nestjs-fastify-nx/shared`](../shared/README.md) when you need a pure function.
-
-## Adding integration events
-
-When two bounded contexts need to react to each other, declare the event
-schema here (not inside either module). The producer publishes via
-`EVENT_PUBLISHER_PORT`; the consumer subscribes via a NestJS listener. The
-event payload type imported from `contracts` is the only shared surface —
-neither side imports the other's domain code.

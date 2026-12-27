@@ -10,6 +10,8 @@ import {
 // is inlined (not imported from libs/shared) because scope:migration has an empty
 // boundary allow-list — schema rollouts must stay decoupled from runtime business code.
 
+const DEFAULT_SESSION_OPTIONS = '-c lock_timeout=5s';
+
 const log = (msg: string): void => {
   process.stdout.write(`[migration] ${new Date().toISOString()} ${msg}\n`);
 };
@@ -68,6 +70,8 @@ async function bootstrap(): Promise<void> {
       new Error('no database DSN configured'),
     );
   }
+
+  process.env['PGOPTIONS'] ??= DEFAULT_SESSION_OPTIONS;
 
   try {
     await runWithRetry(

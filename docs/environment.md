@@ -329,13 +329,14 @@ webhooks: see [HTTP Idempotency](./code-standards.md#http-idempotency--request-t
 
 ## Seeding
 
-| Variable                   | Default | Required     | Description                                                                           |
-| -------------------------- | ------- | ------------ | ------------------------------------------------------------------------------------- |
-| `RUN_SEED`                 | `false` | No           | When `true`, the migration container runs `prisma/seed.mjs` after `prisma db migrate` |
-| `SEED_ADMIN_EMAIL`         | —       | When seeding | Admin email; the seed creates a `User` + `Account` row pair                           |
-| `SEED_ADMIN_PASSWORD`      | —       | When seeding | Admin password, scrypt-hashed via `better-auth/crypto`                                |
-| `MIGRATION_MAX_ATTEMPTS`   | `10`    | No           | Cold-start retry count for `prisma db migrate`                                        |
-| `MIGRATION_RETRY_DELAY_MS` | `1500`  | No           | Non-blocking delay between migration attempts                                         |
+| Variable                   | Default              | Required     | Description                                                                                                                                                                                                            |
+| -------------------------- | -------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RUN_SEED`                 | `false`              | No           | When `true`, the migration container runs `prisma/seed.mjs` after `prisma db migrate`                                                                                                                                  |
+| `SEED_ADMIN_EMAIL`         | —                    | When seeding | Admin email; the seed creates a `User` + `Account` row pair                                                                                                                                                            |
+| `SEED_ADMIN_PASSWORD`      | —                    | When seeding | Admin password, scrypt-hashed via `better-auth/crypto`                                                                                                                                                                 |
+| `MIGRATION_MAX_ATTEMPTS`   | `10`                 | No           | Cold-start retry count for `prisma db migrate`                                                                                                                                                                         |
+| `MIGRATION_RETRY_DELAY_MS` | `1500`               | No           | Non-blocking delay between migration attempts                                                                                                                                                                          |
+| `PGOPTIONS`                | `-c lock_timeout=5s` | No           | Session options of the migration. A statement that waits longer for a table lock stops, and the migration starts again. Set it to an empty value for `CREATE INDEX CONCURRENTLY`, which must wait for old transactions |
 
 ## Eventing & Outbox
 

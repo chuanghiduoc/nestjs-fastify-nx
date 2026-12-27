@@ -74,6 +74,10 @@ describe('injectDatabasePassword', () => {
 });
 
 describe('isRetryableDeployError', () => {
+  it('retries a migration that gave up waiting for a table lock', () => {
+    expect(isRetryableDeployError(new Error('canceling statement due to lock timeout'))).toBe(true);
+  });
+
   it('retries connection-class failures only', () => {
     expect(isRetryableDeployError(new Error('connect ECONNREFUSED 127.0.0.1:5432'))).toBe(true);
     expect(isRetryableDeployError(new Error('ECONNREFUSED 127.0.0.1:5432'))).toBe(true);

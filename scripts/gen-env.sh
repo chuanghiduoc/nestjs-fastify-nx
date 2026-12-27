@@ -406,6 +406,8 @@ ensure_runtime_credentials() {
   ensure_storage_key
   ensure_secret REDIS_CACHE_PASSWORD 24
   ensure_secret REDIS_QUEUE_PASSWORD 24
+  ensure_value_over_example GARAGE_RPC_SECRET "$(random_hex 32)"
+  ensure_secret GARAGE_ADMIN_TOKEN 32
 }
 
 if [[ "$MODE" == "dev" ]]; then
@@ -429,8 +431,6 @@ ensure_value POSTGRES_ADMIN_USER postgres
 ensure_secret POSTGRES_ADMIN_PASSWORD 24
 ensure_runtime_credentials
 
-ensure_value_over_example GARAGE_RPC_SECRET "$(random_hex 32)"
-ensure_secret GARAGE_ADMIN_TOKEN 32
 ensure_secret STORAGE_LOCAL_SIGNING_SECRET 32
 ensure_value STORAGE_BUCKET uploads
 ensure_secret BULL_BOARD_PASSWORD 18

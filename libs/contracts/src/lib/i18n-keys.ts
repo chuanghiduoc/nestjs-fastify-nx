@@ -1,4 +1,4 @@
-// Single source of truth for translation keys. Every JSON namespace MUST mirror this map — see libs/infra/i18n/README.md for the workflow.
+// Single source of truth for translation keys. Every JSON namespace MUST mirror this map.
 // Naming: <namespace>.<group>.<key>. Namespaces line up with JSON files: common, validation, errors, emails.
 export const I18N_KEYS = {
   common: {

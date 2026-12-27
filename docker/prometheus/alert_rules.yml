@@ -69,6 +69,15 @@ groups:
           summary: 'Queue {{ $labels.queue }} backlog above 1000'
           description: '{{ $value }} jobs waiting in {{ $labels.queue }} for 10m — workers may be under-provisioned or stalled.'
 
+      - alert: QueueNotConsumed
+        expr: max by (queue) (bullmq_oldest_waiting_job_age_seconds) > 300
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Queue {{ $labels.queue }} is not consumed'
+          description: 'The oldest job in {{ $labels.queue }} has waited {{ $value | humanizeDuration }}. The worker is down, stuck or too slow — docs/runbook.md "BullMQ".'
+
       - alert: QueueFailuresRising
         expr: max by (queue) (rate(bullmq_jobs_total{status="failed"}[5m])) > 0.1
         for: 5m

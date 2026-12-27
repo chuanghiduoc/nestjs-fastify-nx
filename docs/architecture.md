@@ -36,7 +36,7 @@ nestjs-fastify-nx/
 │   │       └── observability/  # OpenTelemetry SDK bootstrap, metrics, Sentry init
 │   ├── core/         # Cross-cutting: base classes, decorators, errors
 │   ├── shared/       # Pure utilities (uuid v7, pagination, queue names)
-│   ├── contracts/    # Cross-module DTOs, integration event schemas
+│   ├── contracts/    # Cross-module DTOs, error catalog, i18n keys
 │   ├── testing/      # Testcontainers, module harness, DatabaseCleaner
 │   └── api-client/   # Orval-generated REST client (consumed by frontends)
 ├── prisma/           # contract.prisma, migrations/, seed.mjs

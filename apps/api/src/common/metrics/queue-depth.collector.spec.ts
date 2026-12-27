@@ -19,6 +19,7 @@ function makeMockQueue(name: string, counts: Record<string, number>): Queue {
   return {
     name,
     getJobCounts: vi.fn().mockResolvedValue(counts),
+    getWaiting: vi.fn().mockResolvedValue([]),
   } as unknown as Queue;
 }
 
@@ -27,6 +28,10 @@ function makeMockMetrics(): MetricsService {
   return {
     bullmqQueueDepth: {
       labels: vi.fn().mockReturnValue({ set }),
+      reset: vi.fn(),
+    },
+    bullmqOldestWaitingJobAge: {
+      labels: vi.fn().mockReturnValue({ set: vi.fn() }),
       reset: vi.fn(),
     },
   } as unknown as MetricsService;
@@ -115,5 +120,6 @@ describe('QueueDepthCollector', () => {
     for (const handler of leader.lostHandlers) handler();
 
     expect(metrics.bullmqQueueDepth.reset).toHaveBeenCalledOnce();
+    expect(metrics.bullmqOldestWaitingJobAge.reset).toHaveBeenCalledOnce();
   });
 });

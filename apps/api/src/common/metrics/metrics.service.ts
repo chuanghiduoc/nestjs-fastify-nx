@@ -68,6 +68,13 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     registers: [this.registry],
   });
 
+  readonly bullmqOldestWaitingJobAge = new Gauge({
+    name: 'bullmq_oldest_waiting_job_age_seconds',
+    help: 'Age of the oldest job that no worker has taken yet, zero for an empty queue',
+    labelNames: ['queue'] as const,
+    registers: [this.registry],
+  });
+
   readonly bullmqDlqDepth = new Gauge({
     name: 'bullmq_dlq_depth',
     help: 'Jobs waiting for manual triage in each dead-letter queue',

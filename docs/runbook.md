@@ -82,7 +82,7 @@ scheduler version that has the listener.
 
 ## 2. DLQ full (BullMQ)
 
-**Symptom:** `DeadLetterQueueNotEmpty` fires (`bullmq_dlq_depth` above zero for 5 minutes), or the worker stops processing jobs. Bull Board (`/api/admin/queues`) shows a large failed job count. New jobs queue but never complete.
+**Symptom:** `QueueNotConsumed` fires (the oldest waiting job is older than 5 minutes), `DeadLetterQueueNotEmpty` fires (`bullmq_dlq_depth` above zero for 5 minutes), or the worker stops processing jobs. Bull Board (`/api/admin/queues`) shows a large failed job count. New jobs queue but never complete.
 
 **Diagnostic:**
 
@@ -314,6 +314,8 @@ docker compose --env-file .env -f docker/compose.yml -f docker/compose.prod.yml 
 pnpm prisma db verify --db "$DATABASE_DIRECT_URL"
 ```
 
+**The three `extra: …/system_access` lines are normal.** `db-grants` creates this policy for the scheduler role on `feature_flags`, `notifications` and `stored_files`, and the contract does not declare it. Look only at the other lines.
+
 **Action:**
 
 1. Restore the edited migration to the content of the release that the database applied.
@@ -379,7 +381,7 @@ Read the diff row by row:
 - **A row exists only in the live output.** It is either an object of a migration the scratch database did not apply, or one the current `init` no longer creates. Drop the second kind.
 - **After any of these,** run the runtime grants again (`docker compose -f docker/compose.yml -f docker/compose.prod.yml run --rm --no-deps db-grants`): a function that was dropped and created again has lost the `EXECUTE` grant the scheduler role needs.
 
-**Escalation:** If `prisma db verify` still shows differences, do not sign the database. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first.
+**Escalation:** If `prisma db verify` still shows a difference other than `system_access`, do not sign the database. Restore a backup taken before the change (`./scripts/pg-backup.sh restore <dump-file>`), or apply the missing DDL first.
 
 ---
 
