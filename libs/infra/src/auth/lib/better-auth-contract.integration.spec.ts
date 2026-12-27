@@ -20,13 +20,16 @@ beforeAll(async () => {
 
 afterAll(() => database?.close());
 
-const UUID_FIELDS_DECLARED_AS_TEXT = [
+const ACCEPTED_DIFFERENCES = [
+  'User.twoFactorEnabled: must be `Boolean?`, because Better Auth can write null to it',
   'Session.activeOrganizationId: must be `String?` (found pg/uuid@1)',
   'Session.activeTeamId: must be `String?` (found pg/uuid@1)',
+  'TwoFactor.verified: must be `Boolean?`, because Better Auth can write null to it',
+  'TwoFactor.failedVerificationCount: must be `Int?`, because Better Auth can write null to it',
   'Invitation.teamId: must be `String?` (found pg/uuid@1)',
 ];
 
-it('has each field that Better Auth writes, and differs only in optional uuid references', async () => {
+it('has each field that Better Auth writes, and differs only in uuid references and in stricter two-factor columns', async () => {
   const { options } = instance.auth;
   const checked = betterAuth({
     ...options,
@@ -39,5 +42,5 @@ it('has each field that Better Auth writes, and differs only in optional uuid re
   );
 
   const differences = failure.message.split('\n').filter((line) => /^ {2}\w+\.\w+: /.test(line));
-  expect(differences.map((line) => line.trim())).toEqual(UUID_FIELDS_DECLARED_AS_TEXT);
+  expect(differences.map((line) => line.trim())).toEqual(ACCEPTED_DIFFERENCES);
 });

@@ -209,7 +209,8 @@ Optional. Each provider activates only when **both** its `*_CLIENT_ID` and `*_CL
 Two-tier auth rate limit (Auth0/Cognito pattern). Every `/api/auth/*` route is limited by the
 client network (the IPv4 address, or the IPv6 /64 for IPv6). The STRICT routes
 (`sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`,
-`send-verification-email`, `change-password`, `change-email`, `verify-password`, `delete-user`) allow
+`send-verification-email`, `change-password`, `change-email`, `verify-password`, `delete-user` and each
+`two-factor/*` route) allow
 `AUTH_IP_RATE_LIMIT_MAX` per `AUTH_RATE_LIMIT_WINDOW_MS`; the LOOSE limit covers every other route,
 including `sign-out`, `get-session`, `revoke-session` and `organization/invite-member`, and allows
 `AUTH_SESSION_RATE_LIMIT_MAX` per `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`.
@@ -226,7 +227,8 @@ A stranger can exhaust the sign-in bucket of any address. To keep the owner in, 
 in, signs up or resets the password gets a signed `known_device` cookie for that address, and its
 sign-in attempts count in a bucket of its own. An owner on a new device can reset the password to get
 the cookie. A client that keeps no cookies uses the shared bucket. A change of `BETTER_AUTH_SECRET`
-makes each device unknown again.
+makes each device unknown again, and it makes the two-factor secrets unreadable: read
+[Two-factor sign-in](./authentication-flow.md#two-factor-sign-in) before you change it.
 
 When the Redis of the account bucket is unavailable the request answers 503 unless
 `AUTH_RATE_LIMIT_FAIL_OPEN` is set. The email change flow is described in

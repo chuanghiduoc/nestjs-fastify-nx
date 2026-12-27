@@ -16,12 +16,12 @@ function lookedUpToken({ model, where, join, select }: FindOneQuery): string | u
 function sessionWithUserQuery(client: DatabaseQueries, token: string) {
   const { id, expiresAt, createdAt, updatedAt, ipAddress, userAgent, ...session } =
     client.sql.public.sessions.columns;
-  const { name, email, emailVerified, image, role, status, ...user } =
+  const { name, email, emailVerified, image, role, status, twoFactorEnabled, ...user } =
     client.sql.public.users.columns;
   return client.raw.sql`
     SELECT s.id, s."expiresAt", s.token, s."createdAt", s."updatedAt", s."ipAddress", s."userAgent",
            s."userId", s."activeOrganizationId", s."activeTeamId",
-           u.name, u.email, u."emailVerified", u.image, u.role, u.status,
+           u.name, u.email, u."emailVerified", u.image, u.role, u.status, u."twoFactorEnabled",
            u."createdAt" AS "userCreatedAt", u."updatedAt" AS "userUpdatedAt"
       FROM "sessions" s
       JOIN "users" u ON u.id = s."userId"
@@ -32,7 +32,7 @@ function sessionWithUserQuery(client: DatabaseQueries, token: string) {
       userId: session.userId,
       activeOrganizationId: session.activeOrganizationId,
       activeTeamId: session.activeTeamId,
-      ...{ name, email, emailVerified, image, role, status },
+      ...{ name, email, emailVerified, image, role, status, twoFactorEnabled },
       userCreatedAt: user.createdAt,
       userUpdatedAt: user.updatedAt,
     })
@@ -42,9 +42,9 @@ function sessionWithUserQuery(client: DatabaseQueries, token: string) {
 async function readSessionWithUser(client: DatabaseQueries, token: string) {
   const [row] = await client.query(sessionWithUserQuery(client, token));
   if (!row) return null;
-  const { name, email, emailVerified, image, role, status, ...rest } = row;
+  const { name, email, emailVerified, image, role, status, twoFactorEnabled, ...rest } = row;
   const { userCreatedAt: createdAt, userUpdatedAt: updatedAt, ...session } = rest;
-  const profile = { name, email, emailVerified, image, role, status };
+  const profile = { name, email, emailVerified, image, role, status, twoFactorEnabled };
   return { ...session, user: { id: session.userId, ...profile, createdAt, updatedAt } };
 }
 

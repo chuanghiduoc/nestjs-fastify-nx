@@ -18,8 +18,10 @@ model User {
   statusChangedAt DateTime         @default(now())
   createdAt       DateTime         @default(now())
   updatedAt       temporal.UpdatedAt
+  twoFactorEnabled Boolean @default(false)
   sessions        Session[]
   accounts        Account[]
+  twoFactor       TwoFactor?
   memberships     Member[]
   teamMembers     TeamMember[]
   sentInvitations Invitation[]
@@ -100,6 +102,21 @@ model Verification {
   @@index([identifier, sort(createdAt, Desc)], map: "verifications_identifier_createdAt_idx")
   @@index([expiresAt], map: "verifications_expiresAt_idx")
   @@map("verifications")
+}
+
+model TwoFactor {
+  id                      Uuid    @id @default(sql`uuidv7()`)
+  userId                  Uuid    @unique(map: "two_factors_userId_key")
+  user                    User    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "two_factors_userId_fkey", index: "two_factors_userId_key")
+  secret                  String
+  backupCodes             String
+  verified                Boolean @default(false)
+  failedVerificationCount Int     @default(0)
+  lockedUntil             DateTime?
+  createdAt               DateTime @default(now())
+  updatedAt               temporal.UpdatedAt
+
+  @@map("two_factors")
 }
 
 model Organization {

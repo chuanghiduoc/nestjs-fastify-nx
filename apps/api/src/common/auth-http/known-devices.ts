@@ -13,9 +13,10 @@ export function normalizeEmail(email: unknown): string | undefined {
   return (typeof email === 'string' && email.trim().toLowerCase()) || undefined;
 }
 
-function emailOfNewSession(req: FastifyRequest, response: Response): string | undefined {
+async function emailOfNewSession(response: Response): Promise<string | undefined> {
   if (!response.headers.getSetCookie().some(isSessionTokenCookie)) return undefined;
-  return normalizeEmail((req.body as { email?: unknown } | undefined)?.email);
+  const body = (await response.clone().json()) as { user?: { email?: unknown } } | null;
+  return normalizeEmail(body?.user?.email);
 }
 
 export class KnownDevices {
@@ -48,9 +49,9 @@ export class KnownDevices {
     else delete headers.cookie;
   }
 
-  remember(req: FastifyRequest, request: Request, response: Response): void {
+  async remember(request: Request, response: Response): Promise<void> {
     if (response.status !== HttpStatus.OK) return;
-    const email = emailOfPasswordReset(request) ?? emailOfNewSession(req, response);
+    const email = emailOfPasswordReset(request) ?? (await emailOfNewSession(response));
     if (email) response.headers.append('set-cookie', this.issue(email));
   }
 

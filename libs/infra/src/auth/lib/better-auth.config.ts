@@ -14,7 +14,7 @@ import {
 } from 'better-auth/api';
 import { prismaAdapter } from '@prisma/orm-better-auth';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { bearer, openAPI, organization } from 'better-auth/plugins';
+import { bearer, openAPI, organization, twoFactor } from 'better-auth/plugins';
 import type { DatabaseQueries, PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
 import {
@@ -102,6 +102,8 @@ const DISABLED_AUTH_PATHS = [
   '/reference',
   '/open-api/generate-schema',
   '/organization/cancel-invitation',
+  '/two-factor/send-otp',
+  '/two-factor/verify-otp',
 ];
 const VERIFIED_EMAIL_PATHS: ReadonlySet<string> = new Set([
   '/change-email',
@@ -179,6 +181,7 @@ function readObjectProperty(input: unknown, key: string): unknown {
 }
 
 interface AuthSettings {
+  readonly appName: string | undefined;
   readonly secret: string | undefined;
   readonly baseURL: string | undefined;
   readonly trustedOrigins: string[];
@@ -211,7 +214,13 @@ function readAuthSettings(): AuthSettings {
     logger.log(`Social login enabled: ${enabledProviders.join(', ')}`);
   }
 
-  return { secret, baseURL: process.env['BETTER_AUTH_URL'], trustedOrigins, socialProviders };
+  return {
+    appName: process.env['APP_NAME'],
+    secret,
+    baseURL: process.env['BETTER_AUTH_URL'],
+    trustedOrigins,
+    socialProviders,
+  };
 }
 
 interface AuthRuntime {
@@ -331,6 +340,19 @@ function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntim
   });
 }
 
+function authPlugins(runtime: AuthRuntime) {
+  // bearer() lets non-browser clients (WebSocket, mobile, service-to-service) authenticate with
+  // `Authorization: Bearer <session-token>`. Better Auth verifies the token signature and maps it
+  // to the correctly-named session cookie (incl. the __Secure- prefix under useSecureCookies),
+  // which a hand-rolled synthetic cookie can't do reliably.
+  return [
+    openAPI(),
+    twoFactor(),
+    bearer({ requireSignature: true }),
+    organizationPlugin(runtime),
+  ] as const;
+}
+
 const PASSWORD_OPTIONS = {
   enabled: true,
   minPasswordLength: 12,
@@ -340,9 +362,10 @@ const PASSWORD_OPTIONS = {
 
 function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
   const { mutation, policies, emails } = runtime;
-  const { secret, baseURL, trustedOrigins, socialProviders } = settings;
+  const { appName, secret, baseURL, trustedOrigins, socialProviders } = settings;
   return betterAuth({
     hooks: { before: requestPolicyHook(runtime) },
+    ...(appName ? { appName } : {}),
     ...(secret ? { secret } : {}),
     ...(baseURL ? { baseURL } : {}),
     database: readSessionInOneQuery(
@@ -390,11 +413,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
       // deployment-topology call left to the operator.
       useSecureCookies: usesSecureCookies(baseURL),
     },
-    // bearer() lets non-browser clients (WebSocket, mobile, service-to-service) authenticate with
-    // `Authorization: Bearer <session-token>`. Better Auth verifies the token signature and maps it
-    // to the correctly-named session cookie (incl. the __Secure- prefix under useSecureCookies),
-    // which a hand-rolled synthetic cookie can't do reliably.
-    plugins: [openAPI(), bearer({ requireSignature: true }), organizationPlugin(runtime)],
+    plugins: [...authPlugins(runtime)],
   });
 }
 

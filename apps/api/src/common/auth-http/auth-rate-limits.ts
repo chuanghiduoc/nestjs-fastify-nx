@@ -31,6 +31,12 @@ export const STRICT_RATE_LIMITED_AUTH_PATHS = new Set([
   '/api/auth/change-email',
   '/api/auth/verify-password',
   '/api/auth/delete-user',
+  '/api/auth/two-factor/enable',
+  '/api/auth/two-factor/disable',
+  '/api/auth/two-factor/get-totp-uri',
+  '/api/auth/two-factor/generate-backup-codes',
+  '/api/auth/two-factor/verify-totp',
+  '/api/auth/two-factor/verify-backup-code',
 ]);
 
 export const INVITATION_PATH = '/api/auth/organization/invite-member';

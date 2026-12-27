@@ -76,11 +76,11 @@ pnpm install
 
 **For your customers**
 
-- Sign-up, sign-in, password reset and email verification. Google, GitHub and Facebook sign-in start when you set their keys.
+- Sign-up, sign-in, password reset, email verification and two-factor sign-in with an authenticator app. Google, GitHub and Facebook sign-in start when you set their keys.
 - Organizations with teams, invitations and custom roles.
 - API keys that can never do more than the person who made them.
 - File uploads to S3 or to a local disk, in-app notifications, feature flags, legal terms, and a list of devices to sign out.
-- An audit log for each organization.
+- An audit log for each organization, and a ban that ends each session of a user.
 
 **For your team**
 
@@ -104,7 +104,7 @@ pnpm install
 **Maybe not**, if you need:
 
 - a small CRUD API. This repository has four apps, strict module rules and row-level security, and you must learn them first. The [NestJS CLI](https://docs.nestjs.com/cli/overview) is a better start.
-- a frontend, two-factor sign-in or billing. They are not included.
+- a frontend or billing. They are not included.
 - MongoDB or MySQL. The isolation depends on PostgreSQL.
 
 ## How it works
