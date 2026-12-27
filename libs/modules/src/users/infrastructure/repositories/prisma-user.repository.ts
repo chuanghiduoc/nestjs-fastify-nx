@@ -19,4 +19,34 @@ export class PrismaUserRepository implements UserRepositoryPort {
       User.reconstitute({ ...row, role: row.role as UserRole, status: row.status as UserStatus })
     );
   }
+
+  async lock(ids: readonly string[]): Promise<void> {
+    const client = this.prisma.writeTarget();
+    await client.execute(
+      client.raw.sql`
+        SELECT id FROM "users"
+         WHERE id = ANY(string_to_array(${ids.join(',')}, ',')::uuid[])
+         ORDER BY id
+           FOR UPDATE`
+        .affectedCount()
+        .build(),
+    );
+  }
+
+  async ban(id: string): Promise<boolean> {
+    const count = await this.prisma
+      .writeTarget()
+      .orm.public.User.where({ id })
+      .where((row) => row.status.neq(UserStatus.BANNED))
+      .updateAndCount({ status: UserStatus.BANNED });
+    return count > 0;
+  }
+
+  async unban(id: string): Promise<boolean> {
+    const count = await this.prisma
+      .writeTarget()
+      .orm.public.User.where({ id, status: UserStatus.BANNED })
+      .updateAndCount({ status: UserStatus.ACTIVE });
+    return count > 0;
+  }
 }

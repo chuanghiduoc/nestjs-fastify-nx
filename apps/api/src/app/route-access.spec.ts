@@ -93,6 +93,8 @@ const DECLARED_ACCESS: Readonly<Record<string, readonly string[]>> = {
   'DELETE /upload/:id': [ANY_SIGNED_IN_CALLER],
 
   'GET /users/me': [ANY_SIGNED_IN_CALLER],
+  'PUT /users/:id/ban': [PLATFORM_ADMIN],
+  'DELETE /users/:id/ban': [PLATFORM_ADMIN],
 };
 
 function isClass(value: unknown): value is ClassRef {

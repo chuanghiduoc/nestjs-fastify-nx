@@ -25,6 +25,10 @@
       "types": "./src/organizations/contract/index.ts",
       "default": "./src/organizations/contract/index.ts"
     },
+    "./sessions/contract": {
+      "types": "./src/sessions/contract/index.ts",
+      "default": "./src/sessions/contract/index.ts"
+    },
     "./terms/contract": {
       "types": "./src/terms/contract/index.ts",
       "default": "./src/terms/contract/index.ts"

@@ -20,17 +20,21 @@ export class AuditLogListener {
   // unknown keys pass through into metadata rather than being validated away.
   @OnEvent(AUDITED_EVENT_STREAMS.USERS, { async: true, promisify: true, suppressErrors: false })
   async handleUserEvent(event: DomainEvent): Promise<void> {
-    const { ip, userAgent, ...metadata } = event.payload;
+    const { ip, userAgent, actorId, ...metadata } = event.payload;
 
     // Errors propagate to EventBusService.publish; the outbox relay marks lastError.
     await this.commandBus.execute(
       new RecordAuditLogCommand({
         eventId: event.eventId,
         organizationId: event.organizationId ?? null,
-        userId: event.aggregateId,
+        userId: typeof actorId === 'string' ? actorId : event.aggregateId,
         action: event.eventType,
         resource: 'user',
-        metadata: { ...metadata, eventId: event.eventId },
+        metadata: {
+          ...metadata,
+          ...(actorId ? { resourceId: event.aggregateId } : {}),
+          eventId: event.eventId,
+        },
         ipAddress: typeof ip === 'string' ? ip : null,
         userAgent: typeof userAgent === 'string' ? userAgent : null,
         occurredAt: event.occurredAt,

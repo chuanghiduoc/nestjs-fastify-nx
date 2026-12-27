@@ -1,7 +1,9 @@
 export {
+  userBanChangedPayloadSchema,
   userLoggedInPayloadSchema,
   userLoggedOutPayloadSchema,
   userRegisteredPayloadSchema,
+  type UserBanChangedPayload,
   type UserLoggedInPayload,
   type UserLoggedOutPayload,
   type UserRegisteredPayload,

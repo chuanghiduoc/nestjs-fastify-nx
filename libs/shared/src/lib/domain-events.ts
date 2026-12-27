@@ -6,6 +6,8 @@ export const DOMAIN_EVENTS = {
   USERS_REGISTERED: 'users.registered',
   USERS_LOGGED_IN: 'users.logged_in',
   USERS_LOGGED_OUT: 'users.logged_out',
+  USERS_BANNED: 'users.banned',
+  USERS_UNBANNED: 'users.unbanned',
   ORGANIZATIONS_CREATED: 'organizations.created',
   ORGANIZATIONS_DELETED: 'organizations.deleted',
   ORGANIZATIONS_MEMBER_ADDED: 'organizations.member_added',
@@ -29,6 +31,8 @@ export const DOMAIN_EVENTS = {
 export type DomainEventType = (typeof DOMAIN_EVENTS)[keyof typeof DOMAIN_EVENTS];
 
 export const PUBLISHER_DOMAIN_EVENTS: ReadonlySet<string> = new Set([
+  DOMAIN_EVENTS.USERS_BANNED,
+  DOMAIN_EVENTS.USERS_UNBANNED,
   DOMAIN_EVENTS.FEATURE_FLAGS_CREATED,
   DOMAIN_EVENTS.FEATURE_FLAGS_UPDATED,
   DOMAIN_EVENTS.FEATURE_FLAGS_DELETED,
