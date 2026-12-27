@@ -116,7 +116,8 @@ password. The routes are the routes of the Better Auth `two-factor` plugin.
 - One sign-in accepts 5 wrong codes. After 10 wrong codes in a row, the second factor of the account
   is locked for 15 minutes. A person needs the correct password to cause this.
 - With `"trustDevice": true` in the code request, the browser does not ask for a code for 30 days.
-- A sign-in with Google, GitHub or Facebook does not ask for a code. The provider does that check.
+- A sign-in with Google, GitHub or Facebook does not ask for a code. The settings of the provider
+  account decide if a second factor is necessary, and this API does not check them.
 - Codes by email or SMS are not available. `send-otp` and `verify-otp` answer 404.
 - The database keeps the secret and the backup codes encrypted with `BETTER_AUTH_SECRET`. A change of
   that secret makes them unreadable, and each user must set up the second factor again.
