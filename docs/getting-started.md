@@ -15,7 +15,7 @@ cd nestjs-fastify-nx
 # 2. Copy environment file
 ./scripts/gen-env.sh             # creates .env and generates a real BETTER_AUTH_SECRET
 
-# 3. Start all services (DB + Redis + Garage + API with hot-reload)
+# 3. Start all services. For hot reload, use ./scripts/dev.sh api
 docker compose --env-file .env -f docker/compose.yml -f docker/compose.dev.yml up
 ```
 
