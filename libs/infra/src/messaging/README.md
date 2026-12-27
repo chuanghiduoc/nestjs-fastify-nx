@@ -1,69 +1,28 @@
 # messaging
 
-Internal event bus and transactional outbox — the seam between domain events
-and durable side-effects (BullMQ jobs, integration events).
+The event bus and the transactional outbox. For its purpose and its limits, read
+[What the outbox is for](../../../../docs/code-standards.md#what-the-outbox-is-for).
 
 **Tag**: `scope:infra`.
 
-## Public API
+| Export                    | Purpose                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| `MessagingModule`         | The event bus and the publisher                                                      |
+| `OutboxPublisher`         | The adapter of `EVENT_PUBLISHER_PORT`                                                |
+| `EventBusService`         | Delivers an event to the `@OnEvent` listeners, in the scope of its organization      |
+| `OutboxRelayModule`       | The relay. Only the scheduler imports it                                             |
+| `OUTBOX_RELAY_LEADERSHIP` | Token that decides if this replica can relay. The scheduler binds its leader service |
+| `OutboxRetentionService`  | Deletes old rows                                                                     |
 
-```ts
-import {
-  MessagingModule,
-  EventBusService,
-  OutboxPublisher,
-  OutboxRelayModule,
-  OutboxRetentionService,
-  OUTBOX_RELAY_LEADERSHIP,
-  type OutboxRelayLeadership,
-} from '@nestjs-fastify-nx/infra/messaging';
-```
+## Publish
 
-The package keeps `OutboxRelayService` and `OUTBOX_SCHEMA_VERSION` internal. The version stamps every
-serialized payload, so a relay can tell which shape it is reading. `OutboxRetentionService` deletes old
-rows. `OUTBOX_RELAY_LEADERSHIP` is the token `OutboxRelayModule` resolves to decide whether this
-replica may drain the outbox — the scheduler binds its `SchedulerLeaderService` to it, which is why
-only one replica relays at a time.
+A handler injects `EVENT_PUBLISHER_PORT` from `@nestjs-fastify-nx/core` and publishes inside `transaction()` of
+`TRANSACTION_PORT`. The event row then commits with the state change. Outside a transaction, `OutboxPublisher`
+throws. Triggers write the events of the tables that Better Auth writes.
 
-## The publisher port
+## Relay
 
-Domain code publishes through the `EVENT_PUBLISHER_PORT` token (defined in
-`@nestjs-fastify-nx/core`). `OutboxPublisher` implements it and writes to the Postgres table
-`outbox_events`. For atomic aggregate + event commits, call
-the publisher from `PrismaService.transaction(...)`; its async transaction context automatically
-routes the outbox write through the same Prisma client. Database triggers remain appropriate for
-writers such as Better Auth that own their transaction outside the application service.
-
-## Outbox flow
-
-```
-Prisma transaction / database trigger
-  ├── insert/update domain row
-  └── insert outbox_events row (same tx, atomic)
-
-OutboxRelayService (in scheduler app)
-  ├── poll outbox_events WHERE processedAt IS NULL
-  ├── dispatch to @OnEvent listeners (which write a row of their context or enqueue a BullMQ job)
-  ├── mark processedAt = now()
-  └── on failure: increment attempts, retry up to OUTBOX_MAX_ATTEMPTS, then park
-```
-
-Tunables (see `docs/environment.md`):
-
-| Variable                      | Default | Purpose                      |
-| ----------------------------- | ------- | ---------------------------- |
-| `OUTBOX_POLL_INTERVAL_MS`     | `1000`  | Relay polling cadence        |
-| `OUTBOX_BATCH_SIZE`           | `50`    | Max events claimed per batch |
-| `OUTBOX_MAX_BATCHES_PER_TICK` | `20`    | Max batches claimed per poll |
-| `OUTBOX_MAX_ATTEMPTS`         | `10`    | Retry budget before parking  |
-
-## Why the outbox?
-
-A naive `EventEmitter` publish after `prisma.transaction` introduces a
-window where the DB commit succeeds but the publish fails (process crashes,
-Redis is down, listener throws). The outbox closes that window, because the event row is written
-by the same transaction as the aggregate change: either both are durable or neither is.
-`OutboxPublisher` throws outside `PrismaService.transaction(...)`.
-
-The outbox is not a queue. For the difference, and for the choice between BullMQ, RabbitMQ and
-Kafka, read [What the outbox is for](../../../../docs/code-standards.md#what-the-outbox-is-for).
+`OutboxRelayService` reads the rows with an empty `processedAt`, awaits the listeners and sets `processedAt`. After
+a failure it tries again with a backoff, up to `OUTBOX_MAX_ATTEMPTS` (10), then parks the row. A permanent
+`DomainException` parks it immediately. For the variables, read
+[Eventing & Outbox](../../../../docs/environment.md#eventing--outbox).

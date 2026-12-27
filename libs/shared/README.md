@@ -1,46 +1,20 @@
 # shared
 
-Framework-agnostic utilities consumed by every layer of the workspace. Pure
-functions, constants, and type aliases — no NestJS decorators, no I/O, no
-runtime dependencies on the rest of the monorepo.
+Pure functions, constants and types for every layer, scripts included. No NestJS and no Prisma.
 
-**Tag**: `scope:shared` — leaf node of the dependency graph; depends on
-nothing internal.
+**Tag**: `scope:shared`. It depends on nothing internal.
 
-## Public API
+| Export                                                     | Purpose                                                             |
+| ---------------------------------------------------------- | ------------------------------------------------------------------- |
+| `generateId()`                                             | UUIDv7. Use it for each id                                          |
+| `generateCorrelationId()`                                  | Correlation id of a request chain                                   |
+| `encodeCursor`, `decodeCursor`, `takePage`, `lastCursorOf` | Cursor pagination                                                   |
+| `DecodedCursor`                                            | A valid cursor. Repository ports accept this type, not a raw string |
+| `PERMISSIONS`, `RESOURCE_TYPES`, `SYSTEM_ROLES`            | The permission catalog                                              |
+| `DOMAIN_EVENTS`                                            | Names of the domain events                                          |
+| `QUEUE_NAMES`, `BULL_JOB_NAMES`, `RETRIED_JOB_OPTIONS`     | Queue names, job names and retry options                            |
+| `SENSITIVE_REDACT_PATHS`, `SENSITIVE_REDACT_CENSOR`        | Log redaction for pino                                              |
+| `intEnv`, `positiveIntEnv`, `boolEnv`, `stringEnv`         | Read `process.env` outside the config validation of Nest            |
+| `injectDatabasePassword(url, file)`                        | Adds the password of a secret file to a database URL                |
 
-```ts
-import {
-  generateId,
-  generateCorrelationId,
-  encodeCursor,
-  decodeCursor,
-  type DecodedCursor,
-  QUEUE_NAMES,
-  type QueueName,
-  SENSITIVE_REDACT_PATHS,
-  SENSITIVE_REDACT_CENSOR,
-  intEnv,
-  positiveIntEnv,
-  boolEnv,
-  injectDatabasePassword,
-} from '@nestjs-fastify-nx/shared';
-```
-
-| Export                                               | Purpose                                                                                    |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `generateId()`                                       | UUID v7 generator (`uuid@14`) — sortable, time-ordered                                     |
-| `generateCorrelationId()`                            | Correlation id for a request/trace chain                                                   |
-| `encodeCursor(sortField, id)` / `decodeCursor(s)`    | Composite `base64url(iso:id)` cursor — cursor pagination is the default for resource lists |
-| `DecodedCursor`                                      | A cursor that has passed validation; repository ports take this, never a raw string        |
-| `QUEUE_NAMES` / `QueueName`                          | Single source of truth for BullMQ queue identifiers                                        |
-| `SENSITIVE_REDACT_PATHS` / `SENSITIVE_REDACT_CENSOR` | Pino redaction config — drops `cookie` / `authorization` headers                           |
-| `intEnv` / `positiveIntEnv` / `boolEnv`              | Typed `process.env` readers with defaults, for code outside Nest's config validation       |
-| `injectDatabasePassword(url)`                        | Splices a Docker/K8s secret file into a password-less DB URL                               |
-
-## Why a separate lib?
-
-Keeping these primitives outside `core` and `infra` means they can be used
-inside DTOs (which run on both server and generated clients), inside test
-helpers, and inside lightweight scripts (e.g. `scripts/*`) without dragging
-NestJS or Prisma along.
+`src/index.ts` is the full list.

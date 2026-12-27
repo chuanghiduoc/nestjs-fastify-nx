@@ -4,55 +4,53 @@ This document is the authority for the code in this repository.
 
 **A rule has no exception.** If code and this document disagree, correct the code. If a rule is wrong, change this document, the lint rule and the code in one change. Do not add a list of exempt files.
 
-ESLint applies most of these rules in the editor, in the pre-commit hook and in CI. `pnpm check:workspace` applies the rules that need the full repository. It runs before a push and in CI. A comment cannot turn a rule off: ESLint ignores each `eslint-disable`, and `@ts-ignore` and `@ts-expect-error` are errors. A rule with the check "Review" has no tool. The reviewer is responsible for it.
-
-- [Architecture Rules](#architecture-rules), and [each file has a declared kind](#each-file-has-a-declared-kind)
-- [What the outbox is for](#what-the-outbox-is-for), and [BullMQ, RabbitMQ or Kafka](#bullmq-rabbitmq-or-kafka)
-- [Forbidden](#forbidden)
-- [Common pitfalls](#common-pitfalls)
-- [What only a review can find](#what-only-a-review-can-find)
+- ESLint applies most rules in the editor, in the pre-commit hook and in CI.
+- `pnpm check:workspace` applies the rules that need the full repository, before a push and in CI.
+- ESLint ignores each `eslint-disable`. `@ts-ignore` and `@ts-expect-error` are errors.
 
 ## Architecture Rules
 
-A context is a folder in `libs/modules/src/`. The rules come from external sources, not from the existing code.
+A context is a folder in `libs/modules/src/`.
 
-| #   | Rule                                                                                                                                                   | Source                                                                                                                                        | Check                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1   | A context publishes a small API: its barrel and its `contract/`. All other files are private. A repository is always private.                          | [NestJS](https://docs.nestjs.com/modules), [Spring Modulith](https://docs.spring.io/spring-modulith/reference/fundamentals.html)              | `libs-groups/no-cross-context-imports`, `no-restricted-syntax`    |
-| 2   | A dependency between two contexts is declared. The dependencies contain no cycle.                                                                      | [Spring Modulith](https://docs.spring.io/spring-modulith/reference/fundamentals.html)                                                         | `CONTRACT_EDGES` and its spec                                     |
-| 3   | Only the owner of a table writes it.                                                                                                                   | [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)                                                            | `libs-groups/prisma-table-ownership`. No grant can permit a write |
-| 4   | A read of a table of another owner is declared, with a reason and a test.                                                                              | Decision of this project. The source of rule 3 permits no read. That is too strict for a guard and for a join while the database is shared.   | `TABLE_GRANTS` and its spec                                       |
-| 5   | Contexts communicate through domain events. If the caller needs the result immediately, it calls a port in the `contract/` of the owner.               | Decision of this project. The source of rule 3 permits events only. That is too strict while the contexts share one process and one database. | `CONTRACT_EDGES`                                                  |
-| 6   | An event goes to the outbox in the same transaction as the state change. Each listener is idempotent.                                                  | [Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)                                                      | `OutboxPublisher` throws outside a transaction. Integration specs |
-| 7   | A business rule stays in the context that owns its data. `libs/infra` holds adapters. An app wires modules and starts work on a schedule.              | Hexagonal Architecture                                                                                                                        | Rule 3 stops the writes. Review for the other rules               |
-| 8   | If an invariant must hold at commit for rows of two owners, the database keeps it with a constraint or a trigger. Application code does not repeat it. | Decision of this project                                                                                                                      | Integration specs and review                                      |
+| #   | Rule                                                                                                                                      | Check                                                          |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 1   | A context publishes its barrel and its `contract/`. All other files are private. A repository is always private                           | `libs-groups/no-cross-context-imports`, `no-restricted-syntax` |
+| 2   | A dependency between two contexts is declared, and the dependencies contain no cycle                                                      | `CONTRACT_EDGES` and its spec                                  |
+| 3   | Only the owner of a table writes it. No grant can permit a write                                                                          | `libs-groups/prisma-table-ownership`                           |
+| 4   | A read of a table of another owner is declared, with a reason and a test                                                                  | `TABLE_GRANTS` and its spec                                    |
+| 5   | Contexts communicate through domain events. A caller that needs the result immediately calls a port in the owner's `contract/`            | `CONTRACT_EDGES`                                               |
+| 6   | An event goes to the outbox in the transaction of the state change. Each listener is idempotent                                           | `OutboxPublisher` throws outside a transaction                 |
+| 7   | A business rule stays in the context that owns its data. `libs/infra` holds adapters. An app wires modules and starts scheduled work      | Review                                                         |
+| 8   | If an invariant must hold at commit for rows of two owners, a database constraint or trigger keeps it. The application does not repeat it | Integration specs, review                                      |
+
+Sources: [NestJS modules](https://docs.nestjs.com/modules), [Spring Modulith](https://docs.spring.io/spring-modulith/reference/fundamentals.html), [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd). Rules 4, 5 and 8 are decisions of this project.
 
 ### Each file has a declared kind
 
-`tools/generators/src/eslint-rules/file-kinds.map.mjs` lists each kind of file, its path and the imports that it can use. ESLint refuses all other files and imports. Thus the rule also covers a feature that does not exist yet: a new package, folder or app is refused until a person declares it.
+`tools/generators/src/eslint-rules/file-kinds.map.mjs` lists each kind of file, its path and the imports that it can use. ESLint refuses all other files and imports.
 
-| Lint refuses                                                        | Do this                                                                                                                                      |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| A file (`architecture/known-file`)                                  | Move the code to a kind that exists. If the project needs a new folder, declare it in `project.map.mjs`                                      |
-| An npm package (`boundaries/dependencies`)                          | Write a port and an adapter in `infrastructure/`. Then declare the package for that context in `contextVendors`                              |
-| An import of the `contract/` of another context                     | Add the edge to `contractEdges` in `project.map.mjs`. The edges must not form a cycle                                                        |
-| An import of another layer, or of a private file of another context | Change the design. No declaration permits it                                                                                                 |
-| A runtime global such as `process` or `setInterval` (`no-undef`)    | Read the environment with `stringEnv()`, `positiveIntEnv()` or `boolEnv()`. For a schedule, add a task. For a network call, write an adapter |
+| Lint refuses                                                        | Do this                                                                                                                        |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A file (`architecture/known-file`)                                  | Move the code to a kind that exists. For a new folder, declare it in `project.map.mjs`                                         |
+| An npm package (`boundaries/dependencies`)                          | Write a port and an adapter in `infrastructure/`. Declare the package in `contextVendors`                                      |
+| An import of the `contract/` of another context                     | Add the edge to `contractEdges` in `project.map.mjs`                                                                           |
+| An import of another layer, or of a private file of another context | Change the design. No declaration permits it                                                                                   |
+| A runtime global such as `process` or `setInterval` (`no-undef`)    | Use `stringEnv()`, `positiveIntEnv()` or `boolEnv()` for the environment, a task for a schedule, an adapter for a network call |
 
-A file in `infrastructure/` has the name `<name>.<role>.ts`. The roles are `adapter`, `client`, `dispatcher`, `factory`, `mapper`, `provider`, `query`, `repository`, `schema` and `where`. A file without a role is often a business rule in the wrong layer.
+A file in `infrastructure/` has the name `<name>.<role>.ts`. The roles are `adapter`, `client`, `dispatcher`, `factory`, `mapper`, `provider`, `query`, `repository`, `schema` and `where`.
 
-`project.map.mjs` holds the declarations of a project that started from this boilerplate. Read [Start a project from this boilerplate](./forking.md).
+A project that started from this boilerplate declares its own data in `project.map.mjs`: read [forking.md](./forking.md).
 
 ### Lock, decide, write
 
-Some rules need rows that stay locked until the write. Keep the decision out of the repository:
+When rows must stay locked until the write, keep the decision out of the repository:
 
-1. The handler injects `TRANSACTION_PORT` from `libs/core` and opens `transaction()`.
+1. The handler injects `TRANSACTION_PORT` from `libs/core` and opens `transaction()`, or `runInOrganization()` for a tenant scope.
 2. A method of the repository port locks the rows and returns them as an entity.
-3. The entity decides. It throws `DomainException` if the rule refuses the change.
+3. The entity decides, and throws `DomainException` to refuse.
 4. A second method of the port writes the result.
 
-The port has two methods: `transaction()`, and `runInOrganization()` for a tenant scope. Lint refuses `PrismaService` in a handler or an application service, so only a repository knows the ORM. For a job that belongs to an organization, the processor puts the `organizationId` in the command, and the handler opens the scope.
+For a job of an organization, the processor puts the `organizationId` in the command, and the handler opens the scope.
 
 ### How two contexts communicate
 
@@ -66,22 +64,11 @@ The port has two methods: `transaction()`, and `runInOrganization()` for a tenan
 | A job runs on a schedule                              | A command of the owner. The scheduler dispatches it     |
 | Every context needs a technical capability            | A port in `libs/core` with an adapter in `libs/infra`   |
 
-```typescript
-// DO: a composition controller imports context barrels and dispatches through the buses
-import { ListMembersQuery } from '@nestjs-fastify-nx/modules/organizations';
-
-// DO: a context imports the contract of another context along a declared edge
-import { organizationMemberAddedPayloadSchema } from '@nestjs-fastify-nx/modules/organizations/contract';
-
-// DON'T: a context imports the barrel or a file of another context
-// libs/modules/src/users/… → @nestjs-fastify-nx/modules/audit-log
-```
-
-If lint rejects an import or a table access, change the design. For the full dependency matrix, read [architecture.md → Module Boundary Rules](./architecture.md#module-boundary-rules).
+For the dependency matrix, read [Module Boundary Rules](./architecture.md#module-boundary-rules).
 
 ### What the outbox is for
 
-The outbox has one task: the state change and the record of its event commit together, or neither commits. Without it, a crash between the database commit and the send loses the event, and a rollback after the send reports a change that never happened. No broker removes this gap, because a broker does not take part in the PostgreSQL transaction. Refer to [Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html).
+The [outbox](https://microservices.io/patterns/data/transactional-outbox.html) has one task: the state change and the record of its event commit together, or neither commits. No broker does this, because a broker does not take part in the PostgreSQL transaction.
 
 **The outbox is not a queue.** It is a transfer point. A queue does the work.
 
@@ -90,316 +77,222 @@ state change + event row   →  relay  →  listener  →  a short write in its 
 (one transaction)                                 →  a BullMQ job  →  worker  →  mail, HTTP, storage
 ```
 
-The outbox protects an event until the listener adds the job. After that, `redis-queue` holds the job, and it writes its log to disk each second (`appendfsync everysec`). A hard stop of Redis can lose the jobs of the last second. If your project cannot accept this loss, set `appendfsync always` in `docker/compose.yml`. Each write then waits for the disk.
+- One leader runs 8 listeners at a time (`OUTBOX_DISPATCH_CONCURRENCY`). A listener that waits for mail or HTTP holds a slot for up to 30 seconds and delays all contexts. More scheduler replicas do not help.
+- `redis-queue` uses `appendfsync everysec`, so a hard stop of Redis can lose the jobs of the last second. To prevent this at the cost of a disk wait on each write, set `appendfsync always` in `docker/compose.yml`.
 
-One leader drains the table, and it runs 8 listeners at a time (`OUTBOX_DISPATCH_CONCURRENCY`). A listener that waits for mail or HTTP holds one of these slots for up to 30 seconds. Then the events of all other contexts wait, and more scheduler replicas do not help.
+You use the outbox as a queue if:
 
-| Sign that the outbox is used as a queue                                | Correction                                                          | Check                                  |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------- |
-| An event without a state change                                        | Add a job to a queue                                                | `OutboxPublisher` throws               |
-| Code other than the relay reads `outbox_events` to find work           | Subscribe a listener to the event                                   | `libs-groups/prisma-table-ownership`   |
-| A listener calls HTTP, mail or storage                                 | The listener adds a job. The worker makes the call                  | `boundaries/dependencies`, then review |
-| The name of the event is an instruction, such as `emails.send_welcome` | Name the fact: `users.registered`. The consumer selects the action  | Review                                 |
-| A need for a delay, a priority, a rate limit or progress               | Use the options of the job                                          | Review                                 |
-| A screen or a report reads old events                                  | Read `audit_logs`. The purge deletes a processed event after 7 days | `libs-groups/prisma-table-ownership`   |
+- You publish an event without a state change. Add a job.
+- Code other than the relay reads `outbox_events` to find work. Subscribe a listener.
+- A listener calls HTTP, mail or storage. It must add a job.
+- The event name is an instruction, such as `emails.send_welcome`. Name the fact: `users.registered`.
+- You need a delay, a priority, a rate limit or progress. Use the options of the job.
+- A screen or a report reads old events. Read `audit_logs`: a processed event is deleted after 7 days.
 
 ### Outbox or queue
 
-| Situation                                                              | Use                                                                                                   |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Another context must know about a committed change                     | The outbox                                                                                            |
-| A committed change starts slow work, and the work must not be lost     | The outbox. The listener adds a job with a fixed `jobId`                                              |
-| The row itself records the pending work, such as a file in `VERIFYING` | A job after the commit, through a dispatcher. A scheduled command must find and repeat the stuck rows |
-| The caller can repeat the request at no cost, such as a password reset | A job, through a dispatcher. If the queue refuses the job, the caller gets the error                  |
-| Work runs on a schedule                                                | A command of the owner, which the scheduler dispatches                                                |
+| Situation                                                              | Use                                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Another context must know about a committed change                     | The outbox                                                                           |
+| A committed change starts slow work that must not be lost              | The outbox. The listener adds a job with a fixed `jobId`                             |
+| The row itself records the pending work, such as a file in `VERIFYING` | A job after the commit, through a dispatcher. A scheduled command repeats stuck rows |
+| The caller can repeat the request at no cost, such as a password reset | A job, through a dispatcher. If the queue refuses it, the caller gets the error      |
 
-BullMQ ignores `queue.add()` when a job with the same `jobId` exists, also when that job has failed. If a dispatcher must run the work again, call `enqueueUnlessPending()` from `@nestjs-fastify-nx/infra/redis`. It keeps a pending job, and it runs a finished job again if `rerunAfter` contains its state. Do not write this logic again in a context.
+BullMQ ignores `queue.add()` when a job with the same `jobId` exists, also a failed one. To run the work again, call `enqueueUnlessPending()` from `@nestjs-fastify-nx/infra/redis`: it keeps a pending job, and runs a finished job again if `rerunAfter` contains its state.
 
 ### BullMQ, RabbitMQ or Kafka
 
-These products replace what comes **after** the relay. They never replace the outbox. All three can deliver a message two times, so each consumer stays idempotent.
-
-|                       | BullMQ                                                     | RabbitMQ                                                                       | Kafka                                                                                   |
-| --------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| What it is            | A job queue                                                | A message broker                                                               | A partitioned log                                                                       |
-| Select it for         | Background work: retry, delay, priority, rate limit, flows | Messages between services, with routing by exchange and a dead-letter exchange | Many independent consumers of one event history, replay, change data capture, analytics |
-| After the consumer    | The job ends. The retention options delete it              | A queue deletes the message. A stream keeps it                                 | The record stays until the retention of the topic ends                                  |
-| Conditions            | Redis with append-only persistence and `noeviction`        | Manual acknowledgements and publisher confirms                                 | A partition key for order, and rules for schema changes                                 |
-| Cost for this project | None. The stack contains it                                | One more cluster to operate                                                    | One more cluster to operate. The highest cost of the three                              |
-
-**This project uses BullMQ.** The contexts share one database and one deploy, so a broker adds cost and no benefit. Do not add one "for scale". First measure `outbox_lag_seconds`, and make the listeners short.
+**This project uses BullMQ.** The contexts share one database and one deploy, so a broker adds cost and no benefit. If the outbox is slow, first measure `outbox_lag_seconds` and make the listeners short. BullMQ needs Redis with append-only persistence and `noeviction`.
 
 Change the decision only for one of these reasons:
 
-- **RabbitMQ:** a context is a separate service, and several services need the same messages with different routes. Another language is not a reason, because BullMQ has clients for Python, Go, .NET, Elixir and Rust.
-- **Kafka:** several consumers must read the event history again from the start, or a data platform needs the stream. Kafka 4.2 also has queues (share groups), but queues alone do not justify the cost.
-- **In both cases, keep the outbox.** Only the relay changes: it publishes to the broker, or [Debezium](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html) reads `outbox_events` from the write-ahead log. Refer to [scaling-to-services.md](./scaling-to-services.md#stage-2--separate-data-for-an-edge-context).
+- **[RabbitMQ](https://www.rabbitmq.com/docs/reliability):** several separate services need the same messages with different routes. Another language is not a reason: BullMQ has clients for Python, Go, .NET, Elixir and Rust.
+- **[Kafka](https://kafka.apache.org/42/design/design/):** several consumers must read the event history again from the start, or a data platform needs the stream. It costs the most to operate.
 
-BullMQ 6 also has a PostgreSQL backend. It removes Redis from the queue, but its documentation does not describe a job that joins the transaction of the application. Thus it does not replace the outbox.
-
-Sources: [BullMQ](https://docs.bullmq.io/), [BullMQ in production](https://docs.bullmq.io/guide/going-to-production), [RabbitMQ reliability](https://www.rabbitmq.com/docs/reliability), [RabbitMQ streams](https://www.rabbitmq.com/docs/streams), [Kafka design](https://kafka.apache.org/42/design/design/), [Kafka 4.2](https://kafka.apache.org/blog/2026/02/17/apache-kafka-4.2.0-release-announcement/).
+**Keep the outbox in each case.** The relay publishes to the broker, or [Debezium](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html) reads `outbox_events` from the write-ahead log. The PostgreSQL backend of BullMQ 6 does not replace it: no documented job joins the application transaction. All these products can deliver a message two times, so each consumer stays idempotent. Read [scaling-to-services.md](./scaling-to-services.md).
 
 ### When to declare a read
 
 Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, use a port or an event.
 
-- **A guard resolves the caller.** `BetterAuthGuard` and `PostgresPbacAdapter` run on each request, before a context has control. They read the membership and the role. They hold no business rule.
-- **One SQL statement must join, filter or sort across two tables.** A port cannot give one page from two sources. Examples are the member list, which searches by name or email, and the orphan sweep, which finds files without a user.
+- **A guard resolves the caller.** `BetterAuthGuard` and `PostgresPbacAdapter` read the membership and the role before a context has control.
+- **One SQL statement must join, filter or sort across two tables.** Examples: the member list searches by name or email, and the orphan sweep finds files without a user.
 
 ### What lint cannot see
 
-- **Triggers.** When the last member leaves, `members_owner_retained` cancels the pending invitations and revokes the API keys in the same transaction. This is rule 8: with an event, a key stays valid until the relay delivers the event.
-- **The issuer of an API key.** `api_keys_issuer_is_member` reads `members` when a key is inserted, and locks the row until the commit. This is also rule 8: a check in the application cannot stop a member who leaves at the same time.
-- **Better Auth.** It writes `users`, `sessions`, `accounts`, `verifications` and the organization tables through its own Prisma adapter. The contexts give it their decisions through `AuthPolicies`. Do not write these tables from `infra/auth` with our own code.
+- **Triggers.** `members_owner_retained` cancels the pending invitations and revokes the API keys when the last member leaves. With an event, a key stays valid until the relay delivers it (rule 8).
+- **The issuer of an API key.** `api_keys_issuer_is_member` reads `members` on insert and locks the row until the commit. An application check cannot stop a member who leaves at the same time (rule 8).
+- **Better Auth.** It writes `users`, `sessions`, `accounts`, `verifications` and the organization tables through its own adapter. Do not write these tables from `infra/auth` with our own code.
 
 ## Forbidden
 
+ESLint or a spec refuses each row, except:
+
+- **(workspace)**: `pnpm check:workspace` finds it.
+- **(review)**: only a reviewer finds it.
+
 ### Layers and contexts
 
-| Do not                                                                                                                                                    | Because                                                                                | Do this                                                                                                                                   | Check                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Import the barrel or a file of another context                                                                                                            | It couples two contexts without a declaration                                          | Import its `contract/` along a declared edge                                                                                              | `libs-groups/no-cross-context-imports`            |
-| Add code to the root of a group, such as `libs/modules/src/index.ts`, or import that root by a relative path                                              | No context owns the file, so no rule can check its imports or its tables               | Put the code in a folder                                                                                                                  | `libs-groups/no-cross-context-imports`            |
-| Write a table of another owner                                                                                                                            | The rules of the owner do not run                                                      | Send a command, or publish an event that the owner handles                                                                                | `libs-groups/prisma-table-ownership`              |
-| Pass a query argument that lint cannot read, such as a filter that comes in as a parameter                                                                | The value can hold a relation into a table of another owner                            | Write the object in the query, in a constant or in a function that returns it. For a parameter, use a type that holds only its own fields | `libs-groups/prisma-table-ownership`              |
-| Import NestJS, Prisma or an outer layer in `domain/`                                                                                                      | The domain must run without a framework                                                | Define a port in the domain                                                                                                               | `boundaries/dependencies`                         |
-| Import `infrastructure/`, `presentation/` or a `prisma-*` file in an operation                                                                            | An operation depends on ports                                                          | Inject the port                                                                                                                           | `boundaries/dependencies`                         |
-| Call an external service outside `infrastructure/`                                                                                                        | A listener or a transaction can then wait for it                                       | Write an adapter behind a port                                                                                                            | `boundaries/dependencies`, `no-restricted-syntax` |
-| Import `pg` or `@prisma/*` in a context or a composition lib, except `all`, `and`, `or`, `not` and `param` in an adapter, or `ioredis` outside an adapter | A separate connection bypasses the table owner, row-level security and the transaction | Use `PrismaService` in a repository. For Redis, write an adapter behind a port                                                            | `boundaries/dependencies`                         |
-| Use a dynamic `import()` outside `apps/api`                                                                                                               | The import rules do not read it                                                        | Use a static import                                                                                                                       | `no-restricted-syntax`                            |
-| Inject a handler                                                                                                                                          | It bypasses the bus, its trace and its metrics                                         | Dispatch through `CommandBus` or `QueryBus`                                                                                               | `no-restricted-syntax`                            |
-| Export a handler, a repository or a repository token                                                                                                      | Another context can then bypass the public API                                         | Export the command, the query and the result type                                                                                         | `no-restricted-syntax`                            |
-| Use `export *` in a barrel, or a variable for the `exports` of a module                                                                                   | A private file becomes public, and lint cannot see it                                  | Name each export                                                                                                                          | `no-restricted-syntax`                            |
-| Add `domain/` or `application/` to a composition lib, or use the database, a queue, the `EventBus` or an external service there                           | A composition lib only wires and dispatches                                            | Move the logic to the owner                                                                                                               | `no-restricted-syntax`, `boundaries/dependencies` |
-| Use `@nestjs/swagger` or `class-validator` outside the presentation layer                                                                                 | A handler must run without HTTP                                                        | Use pure TypeScript types                                                                                                                 | `boundaries/dependencies`                         |
-| Put a port with a business noun in `libs/core`                                                                                                            | `libs/core` holds technical capabilities only                                          | Put it in the `contract/` of the owner                                                                                                    | Review                                            |
-| Put a rule or a constant of one context in `libs/shared`                                                                                                  | Another context can then depend on it without a declared edge                          | Put it in the context. Export it from the barrel if an app needs it                                                                       | `pnpm check:workspace`                            |
-| Use a queue or the storage in `apps/scheduler`, or a data client in a scheduled task                                                                      | The task then holds the rule of a context                                              | Dispatch a command of the owner                                                                                                           | `boundaries/dependencies`                         |
-| Put `@Cron()` outside `apps/scheduler/src/app/tasks/<name>.task.ts`                                                                                       | Each replica then runs the job                                                         | Add a task file. It runs through `LeaderJobRunner`                                                                                        | `no-restricted-syntax`, `cron-jobs.spec.ts`       |
-| Put a business rule in a controller, a guard, a cron task or a module file                                                                                | The rule does not run for the other entry points                                       | Put it in the entity or in the operation                                                                                                  | Review                                            |
+| Do not                                                                                                                          | Do this                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Import the barrel or a file of another context                                                                                  | Import its `contract/` along a declared edge                                                                            |
+| Add code to the root of a group, such as `libs/modules/src/index.ts`, or import that root by a relative path                    | Put the code in a folder, so that it has an owner                                                                       |
+| Write a table of another owner                                                                                                  | Send a command, or publish an event that the owner handles                                                              |
+| Pass a query argument that lint cannot read, such as a filter parameter                                                         | Write the object in the query, a constant or a function that returns it. Or type the parameter with only its own fields |
+| Import NestJS, Prisma or an outer layer in `domain/`                                                                            | Define a port in the domain                                                                                             |
+| Import `infrastructure/`, `presentation/` or a `prisma-*` file in an operation                                                  | Inject the port                                                                                                         |
+| Call an external service outside `infrastructure/`                                                                              | Write an adapter behind a port                                                                                          |
+| Import `pg` or `@prisma/*` in a context or a composition lib, except `all`, `and`, `or`, `not` and `param` in an adapter        | Use `PrismaService` in a repository. A separate connection bypasses row-level security and the transaction              |
+| Import `ioredis` outside an adapter                                                                                             | Write an adapter behind a port                                                                                          |
+| Use a dynamic `import()` outside `apps/api`                                                                                     | Use a static import. The import rules do not read a dynamic one                                                         |
+| Inject a handler                                                                                                                | Dispatch through `CommandBus` or `QueryBus`                                                                             |
+| Export a handler, a repository or a repository token                                                                            | Export the command, the query and the result type                                                                       |
+| Use `export *` in a barrel, or a variable for the `exports` of a module                                                         | Name each export                                                                                                        |
+| Add `domain/` or `application/` to a composition lib, or use the database, a queue, the `EventBus` or an external service there | Move the logic to the owner                                                                                             |
+| Use `@nestjs/swagger` or `class-validator` outside the presentation layer                                                       | Use pure TypeScript types                                                                                               |
+| Put a port with a business noun in `libs/core` (review)                                                                         | Put it in the `contract/` of the owner                                                                                  |
+| Put a rule or a constant of one context in `libs/shared` (workspace)                                                            | Put it in the context. Export it from the barrel if an app needs it                                                     |
+| Use a queue or the storage in `apps/scheduler`, or a data client in a scheduled task                                            | Dispatch a command of the owner                                                                                         |
+| Put `@Cron()` outside `apps/scheduler/src/app/tasks/<name>.task.ts`                                                             | Add a task file. It runs through `LeaderJobRunner`                                                                      |
+| Put a business rule in a controller, a guard, a cron task or a module file (review)                                             | Put it in the entity or in the operation                                                                                |
 
 ### Data and events
 
-| Do not                                                                                     | Because                                                                               | Do this                                                                                                                                                   | Check                                        |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Call `queue.add()`, `eventEmitter.emit()` or `EventBus` in an operation                    | The message is lost on rollback, or it is sent for a change that failed               | Publish through `EVENT_PUBLISHER_PORT`, or inject a dispatcher                                                                                            | `boundaries/dependencies`                    |
-| Publish an event outside the callback of `transaction()`                                   | The change commits, then the publisher throws, and the event is lost                  | Publish inside the callback                                                                                                                               | `libs-groups/outbox-publish-in-transaction`  |
-| Query through `prisma.db` or `prisma.dbRead`                                               | The query ignores the active transaction                                              | Use `writeTarget()`, `readTarget()` or `runTenantScoped()`                                                                                                | `libs-groups/prisma-client-access`           |
-| Query a table with row-level security outside `runTenantScoped()`, also through a relation | The query returns no row and no error                                                 | Use the client that `runTenantScoped()` passes to its callback                                                                                            | `libs-groups/prisma-client-access`           |
-| Add a table with an `organizationId` column without row-level security                     | One query without a tenant filter shows the rows of every organization                | Enable row-level security with a policy in the migration. If a guard reads the table before the tenant is known, state the reason in `TABLES_WITHOUT_RLS` | `libs-groups/prisma-client-access`           |
-| Build a raw SQL statement from parts, or take the SQL tag off the client in a variable     | Lint reads the tables of one full template on the client                              | Write the full statement in one template. For a list, use `= ANY(${ids})`                                                                                 | `libs-groups/prisma-table-ownership`         |
-| Call HTTP, storage, mail or a queue inside a database transaction                          | The transaction holds a connection and row locks while it waits                       | Call before or after the transaction. Use the outbox                                                                                                      | Review                                       |
-| Read a row, then write it without a check                                                  | Two requests overwrite each other                                                     | Use a `version` column, a conditional `UPDATE` or a lock                                                                                                  | Review                                       |
-| Use the outbox as a queue                                                                  | It has one relay with 8 slots for all contexts                                        | Read [What the outbox is for](#what-the-outbox-is-for)                                                                                                    | `OutboxPublisher`, `boundaries/dependencies` |
-| Write a listener that fails or repeats its effect on a second delivery                     | The outbox delivers at least once                                                     | Use a unique key, an upsert or a fixed `jobId`                                                                                                            | Integration spec                             |
-| Add a second migration folder                                                              | The boilerplate has no database with data to keep, and one file shows the full schema | Run `pnpm db:fold-init`. Read [Database Migrations](deployment.md#database-migrations)                                                                    | `pnpm check:workspace`                       |
+| Do not                                                                                     | Do this                                                                                                                                   |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Call `queue.add()`, `eventEmitter.emit()` or `EventBus` in an operation                    | Publish through `EVENT_PUBLISHER_PORT`, or inject a dispatcher. A direct call is lost on rollback or reports a failed change              |
+| Publish an event outside the callback of `transaction()`                                   | Publish inside it. Outside, the change commits, the publisher throws and the event is lost                                                |
+| Query through `prisma.db` or `prisma.dbRead`                                               | Use `writeTarget()`, `readTarget()` or `runTenantScoped()`                                                                                |
+| Query a table with row-level security outside `runTenantScoped()`, also through a relation | Use the client that `runTenantScoped()` passes. Outside it, the query returns no row and no error                                         |
+| Add a table with an `organizationId` column without row-level security                     | Enable it with a policy in the migration. If a guard reads the table before the tenant is known, state the reason in `TABLES_WITHOUT_RLS` |
+| Build a raw SQL statement from parts, or take the SQL tag off the client in a variable     | Write the full statement in one template. For a list, use `= ANY(${ids})`                                                                 |
+| Call HTTP, storage, mail or a queue inside a database transaction (review)                 | Call before or after it, or use the outbox                                                                                                |
+| Read a row, then write it without a check (review)                                         | Use a `version` column, a conditional `UPDATE` or a lock                                                                                  |
+| Use the outbox as a queue                                                                  | Read [What the outbox is for](#what-the-outbox-is-for)                                                                                    |
+| Write a listener that fails or repeats its effect on a second delivery (review)            | Use a unique key, an upsert or a fixed `jobId`                                                                                            |
+| Add a second migration folder (workspace)                                                  | Run `pnpm db:fold-init`. Read [Database Migrations](deployment.md#database-migrations)                                                    |
 
 ### HTTP
 
-| Do not                                                         | Because                                                                  | Do this                                                                   | Check                                                 |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Throw an `HttpException` outside the presentation layer        | The same operation runs under GraphQL and the scheduler                  | Throw `DomainException` with a `kind`                                     | `boundaries/dependencies`                             |
-| Build an error body or a `{ data, meta }` envelope             | The global filter owns the shape                                         | Throw, or return the resource                                             | Review                                                |
-| Use `ParseUUIDPipe` without a version, or an id without a pipe | It accepts an id that this system never creates                          | `new ParseUUIDPipe({ version: '7' })`                                     | `no-restricted-syntax`                                |
-| Read the user from `@Req()`                                    | The type is not checked                                                  | `@CurrentUser() user: AuthenticatedSession`                               | `libs-groups/no-request-user`, `no-restricted-syntax` |
-| Hide a field with `@Exclude` or `ClassSerializerInterceptor`   | A new sensitive field is public until a person excludes it               | Map to a DTO that does not declare the field                              | `no-restricted-syntax`                                |
-| Add a route without a declaration of its callers               | A reviewer cannot see if the open route is deliberate                    | `@RequirePermission()`, `@Roles()`, `@Public()` or `@AnySignedInCaller()` | `no-restricted-syntax`                                |
-| Put `@Roles()` on a tenant endpoint                            | It refuses the owner and admits the staff of the provider                | `@RequirePermission()`                                                    | Review                                                |
-| Page with `.cursor()` alone                                    | Without an upper bound, PostgreSQL reads all the pages before the cursor | Add a `lte` or `gte` bound on the sort column to the same query           | `no-restricted-syntax`                                |
-| Use a bare id as a cursor                                      | Rows with an equal timestamp repeat or disappear                         | `encodeCursor(sortField, id)`                                             | Review                                                |
-| Return `totalCount: -1`                                        | A client reads it as a number                                            | Omit the field                                                            | `no-restricted-syntax`                                |
+| Do not                                                         | Do this                                                                                                     |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Throw an `HttpException` outside the presentation layer        | Throw `DomainException` with a `kind`                                                                       |
+| Build an error body or a `{ data, meta }` envelope (review)    | Throw, or return the resource                                                                               |
+| Use `ParseUUIDPipe` without a version, or an id without a pipe | `new ParseUUIDPipe({ version: '7' })`                                                                       |
+| Read the user from `@Req()`                                    | `@CurrentUser() user: AuthenticatedSession`                                                                 |
+| Hide a field with `@Exclude` or `ClassSerializerInterceptor`   | Map to a DTO that does not declare the field                                                                |
+| Add a route without a declaration of its callers               | `@RequirePermission()`, `@Roles()`, `@Public()` or `@AnySignedInCaller()`                                   |
+| Put `@Roles()` on a tenant endpoint (review)                   | `@RequirePermission()`. `@Roles()` refuses the owner and admits the staff of the provider                   |
+| Page with `.cursor()` alone                                    | Add a `lte` or `gte` bound on the sort column. Without it, PostgreSQL reads all the pages before the cursor |
+| Use a bare id as a cursor (review)                             | `encodeCursor(sortField, id)`. With a bare id, rows with an equal timestamp repeat or disappear             |
+| Return `totalCount: -1`                                        | Omit the field                                                                                              |
 
 ### Runtime and names
 
-| Do not                                                                                 | Because                                                                    | Do this                                                                | Check                  |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------- |
-| Throw `Error`, `TypeError` or `RangeError` in a context, outside an adapter            | The client receives a generic 500                                          | Throw `DomainException` with a `kind`                                  | `no-restricted-syntax` |
-| Query the database in a handler, a listener or an application service                  | The rule and the query then change together                                | Call a repository port. Read [Lock, decide, write](#lock-decide-write) | `no-restricted-syntax` |
-| Use `process`, `setInterval`, `fetch` or `globalThis` in a context, outside an adapter | The code then depends on the process and not on a port                     | Use an env reader, a scheduled task or an adapter                      | `no-undef`             |
-| Write the name of a queue or an event as a string                                      | A wrong name fails without an error: no worker and no listener receives it | Use `QUEUE_NAMES` and `DOMAIN_EVENTS`                                  | `no-restricted-syntax` |
-| Add a module, a listener or a queue that no app runs                                   | The code passes each test and never runs                                   | Import the module in the app. Add a processor for the queue            | `pnpm check:workspace` |
+| Do not                                                                                 | Do this                                                                    |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Throw `Error`, `TypeError` or `RangeError` in a context, outside an adapter            | Throw `DomainException` with a `kind`. The others give a generic 500       |
+| Query the database in a handler, a listener or an application service                  | Call a repository port. Read [Lock, decide, write](#lock-decide-write)     |
+| Use `process`, `setInterval`, `fetch` or `globalThis` in a context, outside an adapter | Use an env reader, a scheduled task or an adapter                          |
+| Write the name of a queue or an event as a string                                      | Use `QUEUE_NAMES` and `DOMAIN_EVENTS`. A wrong name fails without an error |
+| Add a module, a listener or a queue that no app runs (workspace)                       | Import the module in the app. Add a processor for the queue                |
 
 ### Functions and types
 
-| Do not                                                                                                                                      | Do this                                                                                                                                                                   | Check                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Write a function longer than 50 lines or deeper than 3 blocks                                                                               | Extract a function with a name. Use guard clauses                                                                                                                         | `max-lines-per-function`, `max-depth`                                                |
-| Write a function or a constructor with more than 4 parameters                                                                               | Pass one object, or split the class                                                                                                                                       | `max-params`                                                                         |
-| Add a boolean flag parameter                                                                                                                | Write two functions, or name the states                                                                                                                                   | `no-restricted-syntax`                                                               |
-| Nest a ternary, or assign to a parameter                                                                                                    | Use guard clauses and a new constant                                                                                                                                      | `no-nested-ternary`, `no-param-reassign`                                             |
-| Use `any` or a non-null assertion                                                                                                           | Use `unknown` and narrow it                                                                                                                                               | `@typescript-eslint/no-explicit-any`, `no-non-null-assertion`                        |
-| Leave a promise without `await` or a `catch`                                                                                                | Await it. For fire-and-forget, use `void` and a `catch` that logs                                                                                                         | `@typescript-eslint/no-floating-promises`                                            |
-| Leave a case out of a `switch`                                                                                                              | Handle each state                                                                                                                                                         | `@typescript-eslint/switch-exhaustiveness-check`                                     |
-| Import a type as a value                                                                                                                    | `import type`                                                                                                                                                             | `@typescript-eslint/consistent-type-imports`                                         |
-| Use a deprecated API                                                                                                                        | Use its replacement                                                                                                                                                       | `@typescript-eslint/no-deprecated`                                                   |
-| Write a regular expression for a format that a library validates, such as a UUID, an integer, an ISO date, an email address or a CIDR range | Use the `class-validator` decorator or the Nest pipe in a DTO or a controller. In other code, use `isPostgresUuid()`, `z.regexes.integer`, `z.iso.date()` or `z.cidrv4()` | `no-restricted-syntax` for a UUID, an integer and an ISO date. Review for the others |
-| Suppress a rule or a type error, or add a `TODO`                                                                                            | Correct the code                                                                                                                                                          | `noInlineConfig`, `@typescript-eslint/ban-ts-comment`, `no-warning-comments`         |
+| Do not                                                                                                                                          | Do this                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Write a function longer than 50 lines or deeper than 3 blocks                                                                                   | Extract a named function. Use guard clauses                                                                                                |
+| Write a function or a constructor with more than 4 parameters                                                                                   | Pass one object, or split the class                                                                                                        |
+| Add a boolean flag parameter                                                                                                                    | Write two functions, or name the states                                                                                                    |
+| Nest a ternary, or assign to a parameter                                                                                                        | Use guard clauses and a new constant                                                                                                       |
+| Use `any` or a non-null assertion                                                                                                               | Use `unknown` and narrow it                                                                                                                |
+| Leave a promise without `await` or a `catch`                                                                                                    | Await it. For fire-and-forget, use `void` and a `catch` that logs                                                                          |
+| Leave a case out of a `switch`                                                                                                                  | Handle each state                                                                                                                          |
+| Import a type as a value                                                                                                                        | `import type`                                                                                                                              |
+| Use a deprecated API                                                                                                                            | Use its replacement                                                                                                                        |
+| Write a regular expression for a UUID, an integer, an ISO date, an email address or a CIDR range (review for an email address and a CIDR range) | Use the `class-validator` decorator or the Nest pipe. In other code: `isPostgresUuid()`, `z.regexes.integer`, `z.iso.date()`, `z.cidrv4()` |
+| Suppress a rule or a type error, or add a `TODO`                                                                                                | Correct the code                                                                                                                           |
 
 ### Logs and tests
 
-| Do not                                                   | Because                                                        | Do this                                                                                                              | Check                                                                                            |
-| -------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Call `console`                                           | The line has no request id and no redaction                    | Use the Nest `Logger`. The migration CLI has no Nest application: it writes to `process.stdout` and `process.stderr` | `no-console`                                                                                     |
-| Log the message before the fields                        | Pino drops each argument after the message                     | `logger.error({ err }, 'Purge failed')`                                                                              | `no-restricted-syntax`                                                                           |
-| Put the text of an error in a log message                | The redaction reads fields, not the message                    | Log `{ err }`, or use `safeErrorSummary(err)`                                                                        | `no-restricted-syntax`                                                                           |
-| Log a token, a key, a password or personal data          | Logs have more readers than the database                       | Log the id                                                                                                           | Review                                                                                           |
-| Wrap an error only to add context                        | In production, the logger keeps the `type` and the `code` only | Log the context as fields, then throw the original error                                                             | `no-restricted-syntax`                                                                           |
-| Mock Prisma or a repository in a spec of a context       | A mock accepts SQL that PostgreSQL refuses                     | Use `createModuleHarness()`                                                                                          | `no-restricted-syntax`                                                                           |
-| Test that a class forwards to another class              | The types already prove it                                     | Test the behaviour. Read [Testing](#testing)                                                                         | Review                                                                                           |
-| Write a test for each change                             | A test that finds no real fault still costs time in each run   | Test only the rules in [When to write a test](#when-to-write-a-test)                                                 | Review                                                                                           |
-| Read an environment variable that no env schema declares | A wrong value silently becomes the default                     | Declare it in `env.validation.ts` of each app that reads it, or in `env-schema.ts`                                   | `pnpm check:workspace`. Read [What the environment check sees](#what-the-environment-check-sees) |
-| Let a spec read a value from the local `.env`            | The result changes from one machine to the next                | Set the value with `vi.stubEnv()`                                                                                    | Review                                                                                           |
+| Do not                                                               | Do this                                                                                                                                                      |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Call `console`                                                       | Use the Nest `Logger`. The migration CLI writes to `process.stdout` and `process.stderr`                                                                     |
+| Log the message before the fields                                    | `logger.error({ err }, 'Purge failed')`. Pino drops each argument after the message                                                                          |
+| Put the text of an error in a log message                            | Log `{ err }`, or use `safeErrorSummary(err)`. The redaction reads only fields                                                                               |
+| Log a token, a key, a password or personal data (review)             | Log the id                                                                                                                                                   |
+| Wrap an error only to add context                                    | Log the context as fields, then throw the original. In production, the logger keeps only the `type` and `code`                                               |
+| Mock Prisma or a repository in a spec of a context                   | Use `createModuleHarness()`                                                                                                                                  |
+| Test that a class forwards, or write a test for each change (review) | Read [When to write a test](#when-to-write-a-test)                                                                                                           |
+| Read an environment variable that no env schema declares (workspace) | Declare it in `env.validation.ts` of each app that reads it, or in `env-schema.ts`. Read [What the environment check sees](#what-the-environment-check-sees) |
+| Let a spec read a value from the local `.env` (review)               | Set it with `vi.stubEnv()`                                                                                                                                   |
 
 ### What the environment check sees
 
-`pnpm check:workspace` reads each literal name in `process.env`, in `config.get()` and `config.getOrThrow()`, and in `intEnv()`, `positiveIntEnv()`, `boolEnv()` and `stringEnv()`.
+`pnpm check:workspace` reads each literal name in `process.env`, `config.get()`, `config.getOrThrow()`, `intEnv()`, `positiveIntEnv()`, `boolEnv()` and `stringEnv()`. It does not see a name that the code builds at run time: write the full name.
 
-- **A file of an app** can read the names in the `env.validation.ts` of that app, in `env-schema.ts` and in each `<name>-env-schema.ts` of `libs/shared`.
-- **A file of a lib** can read the names in any schema. The check does not know which apps run the lib, so the reviewer makes sure that each of those apps declares the name.
-- **Code that runs without an env schema** can read `process.env` directly: the migration CLI, `prisma/seed.mjs`, the tools, a configuration file outside `src/` of a lib, `libs/testing` and `libs/api-client`. No server app runs this code after the validation at boot.
-- **A name that the code builds at run time** is not visible to the check. Write the full name.
+- **A file of an app** can read the names in its `env.validation.ts`, in `env-schema.ts` and in each `<name>-env-schema.ts` of `libs/shared`.
+- **A file of a lib** can read the names in any schema. The reviewer makes sure that each app that runs the lib declares the name.
+- **Code without an env schema** can read `process.env` directly: the migration CLI, `prisma/seed.mjs`, the tools, a configuration file outside `src/` of a lib, `libs/testing` and `libs/api-client`.
 
 ## Common pitfalls
 
-| Symptom                                                | Cause                                                                                                          | Correction                                                                                                                                   |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webpack warns `export 'X' was not found`               | A type is imported as a value, and swc puts it in `design:paramtypes`                                          | `import type`                                                                                                                                |
-| A query on a tenant table returns no rows and no error | Row-level security has no organization in scope                                                                | `runTenantScoped()`. In a job, declare `runInOrganization()` or `runAsSystem()`                                                              |
-| A tenant list is slow for one organization only        | It sorts by a column of another table, so PostgreSQL reads that table until it finds enough rows of the tenant | Sort by a column of the table that holds `organizationId`, with an index on `(organizationId, createdAt DESC, id DESC)`                      |
-| A row is missing immediately after its write           | The read went to the replica                                                                                   | `writeTarget()`                                                                                                                              |
-| A cron job logs `permission denied for table`          | `scheduler_user` has privileges only on the tables of its jobs                                                 | Add the `GRANT` in `docker/postgres/provision-runtime-roles.sh`. Seed a row for the job in `app.module.integration.spec.ts` of the scheduler |
-| A cron job runs two times at the same time             | `@nestjs/schedule` does not serialize runs                                                                     | Run the job through `LeaderJobRunner`                                                                                                        |
-| `CommandHandlerNotFoundException` in one app only      | The module with the handler is not in the `AppModule` of that app                                              | Import the module of the context, or its maintenance module                                                                                  |
-| An outbox row stops after one attempt                  | `DomainException` is permanent by default                                                                      | Set `permanent: false` only if a later attempt can succeed                                                                                   |
-| An environment variable keeps its default              | A module-level constant reads it before `ConfigModule` loads `.env`                                            | Read it in a constructor or in a function                                                                                                    |
-| A second email does not arrive                         | Its `jobId` is equal to the `jobId` of an email from the last 30 days                                          | Read [Email Job Idempotency](#email-job-idempotency)                                                                                         |
+| Symptom                                                | Cause and correction                                                                                                                                           |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webpack warns `export 'X' was not found`               | A type is imported as a value, and swc puts it in `design:paramtypes`. Use `import type`                                                                       |
+| A query on a tenant table returns no rows and no error | No organization is in scope. Use `runTenantScoped()`. In a job, declare `runInOrganization()` or `runAsSystem()`                                               |
+| A tenant list is slow for one organization only        | It sorts by a column of another table. Sort by a column of the table that holds `organizationId`, with an index on `(organizationId, createdAt DESC, id DESC)` |
+| A row is missing immediately after its write           | The read went to the replica. Use `writeTarget()`                                                                                                              |
+| A cron job logs `permission denied for table`          | `scheduler_user` has no grant on it. Read [Runtime credentials](./contributor-gotchas.md#runtime-credentials)                                                  |
+| A cron job runs two times at the same time             | `@nestjs/schedule` does not serialize runs. Use `LeaderJobRunner`                                                                                              |
+| `CommandHandlerNotFoundException` in one app only      | The `AppModule` of that app does not import the module of the context, or its maintenance module                                                               |
+| An outbox row stops after one attempt                  | `DomainException` is permanent by default. Set `permanent: false` only if a later attempt can succeed                                                          |
+| An environment variable keeps its default              | A module-level constant reads it before `ConfigModule` loads `.env`. Read it in a constructor or a function                                                    |
+| A second email does not arrive                         | An email of the last 30 days has the same `jobId`. Read [Email Job Idempotency](#email-job-idempotency)                                                        |
 
-For failures in dependencies, bootstrap, metrics and rate limits, read [contributor-gotchas.md](./contributor-gotchas.md).
+For dependencies, bootstrap, metrics and rate limits, read [contributor-gotchas.md](./contributor-gotchas.md).
 
 ## What only a review can find
 
-Lint reads paths, imports and syntax. It does not read the meaning of the code. In each review, look for these errors:
-
-| Question                                                       | Correct answer                                                                                                                                      |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Does an amount of money use a floating-point number?           | No. Use an integer in the smallest unit, or `Decimal`                                                                                               |
-| Does the code read a row, decide, and then write it?           | It locks the row, or the write has a condition on the version                                                                                       |
-| Does a call to an external service run inside a transaction?   | No. Call it before or after the transaction                                                                                                         |
-| Can a retry send the same message or payment two times?        | No. Save the attempt before the call. If the call times out, save the result as unknown, and do not repeat it until a second query shows the result |
-| Does a list have an upper limit?                               | Yes, in the port and in the query                                                                                                                   |
-| Does the process keep a state in memory between two requests?  | No. Each replica has its own memory. Use Redis or the database                                                                                      |
-| Does a public webhook check its signature before it does work? | Yes, on the raw body                                                                                                                                |
-| Can a fake adapter run in production?                          | No. The module refuses to start                                                                                                                     |
-| Does a rule sit in an adapter, a guard, a processor or an app? | No. It is in the entity or in the operation                                                                                                         |
+- **Money** uses an integer in the smallest unit, or `Decimal`. Never a floating-point number.
+- **A retry cannot send a message or a payment two times.** Save the attempt before the call. If the call times out, save the result as unknown, and do not repeat it until a second query shows the result.
+- **A list has an upper limit**, in the port and in the query.
+- **No state stays in memory between two requests.** Use Redis or the database.
+- **A public webhook** checks its signature on the raw body before it does work.
+- **A fake adapter cannot run in production.** The module refuses to start.
 
 ## Logging
 
-Create a `Logger` from `@nestjs/common` with the name of the class. The apps replace its output with [nestjs-pino](https://github.com/iamolegga/nestjs-pino). Put the fields first and the message second. Pino drops an object that comes after the message.
+Create a `Logger` from `@nestjs/common` with the name of the class. [nestjs-pino](https://github.com/iamolegga/nestjs-pino) writes the output as JSON with the `X-Request-Id`. Put the fields first and the message second:
 
 ```typescript
-// DO
 private readonly logger = new Logger(PurgeDeletedUploadsHandler.name);
 this.logger.error({ err, fileId: id }, 'Stored-file retention purge failed');
-
-// DON'T
-this.logger.error('Stored-file retention purge failed', { err, fileId: id });
-console.error(err);
 ```
-
-Pino logs are structured JSON, correlated with `X-Request-Id`, and automatically included in Sentry events and OpenTelemetry traces.
 
 ## Error Handling
 
-Read [error-handling.md](./error-handling.md) for the full rules: which `kind` to throw, which
-status the client gets, the `ERROR_CODES` catalog, and the masking of every `5xx`.
+[error-handling.md](./error-handling.md) owns the rules: which `kind` to throw, the status, the `ERROR_CODES` catalog and the masking of every `5xx`. In addition:
 
-The short version:
-
-- Throw `DomainException` from `@nestjs-fastify-nx/core` and pick a `kind`, never a status.
-- Do not hand-roll a validation error: `ProblemDetailsValidationPipe` owns `422` for DTO failures.
-- Translate expected database conditions (for example with `isUniqueViolation()`) at the repository or
-  application boundary. The global exception filter is only the last line of defence.
-- Never make a client response more verbose to help debugging. Use structured logs and Sentry
-  with the `requestId`.
-
-### Input Validation
-
-Use `class-validator` decorators on DTOs. The global `ProblemDetailsValidationPipe` automatically
-converts validation failures to RFC 9457 Problem Details with a flat `errors[]` array. It never
-echoes the rejected value; `path`, `rule`, and safe constraint metadata are sufficient for clients.
-
-```typescript
-export class CreateUserDto {
-  @IsEmail()
-  email: string;
-
-  @MinLength(8)
-  password: string;
-}
-```
-
-**Never** hand-roll error responses — the global filter owns the shape.
+- Translate an expected database condition, for example with `isUniqueViolation()`, at the repository or application boundary. The global filter is only the last defence.
+- Never make a client response more verbose to help debugging. Use logs and Sentry with the `requestId`.
+- Validate input with `class-validator` decorators on DTOs. `ProblemDetailsValidationPipe` answers `422` with a flat `errors[]` and never echoes the rejected value.
 
 ## DTOs
 
-**Application and presentation DTOs are separate, deliberately.** An application DTO is the transport
-type a handler returns; a presentation DTO is the HTTP shape. Reusing one for both is what makes the
-application layer import `@nestjs/swagger`, and the layering is gone the moment it does — a handler
-must stay callable from REST, GraphQL, or a queue consumer without dragging HTTP along.
-
-```typescript
-// libs/modules/src/organizations/application/dto/member-list-item.dto.ts
-// Pure TS. No @nestjs/swagger, no class-validator — nothing framework-shaped.
-export interface MemberListItemDto {
-  id: string;
-  email: string;
-  role: string;
-}
-
-// libs/modules/src/organizations/presentation/dto/members.dto.ts
-// Swagger decorators live under presentation/ — this DTO and the controller.
-export class UserListItemResponseDto {
-  @ApiProperty()
-  id!: string;
-
-  @ApiProperty()
-  email!: string;
-
-  @ApiProperty()
-  role!: string;
-}
-```
-
-The duplication is the point: it buys the boundary. **Placement rule:**
-`class-validator` belongs only in DTO files; `@nestjs/swagger` only in
-presentation DTOs and controllers (`<ctx>.dto.ts` / `<ctx>.controller.ts` in a
-leaf, `presentation/**` in an engine). Operation files and ports stay
-framework-agnostic. Sensitive columns are kept out of responses by
-projecting into a purpose-built DTO that simply never declares them — not by `@Exclude`.
-
-**Re-export from module barrel only what is public.** Keep domain entities and repositories private. Command/query **handlers stay private** — they are registered with the global `CommandBus`/`QueryBus` by `CqrsModule.forRoot()`'s explorer and are never injected directly. Export the **command/query classes + their result types** so composition libs and cross-cutting resolvers can dispatch `commandBus.execute(new SomeCommand(...))` / `queryBus.execute(new SomeQuery(...))`. Queries/commands extend `Query<TResult>`/`Command<TResult>` so `execute()` infers the return type.
-
-```typescript
-// libs/modules/src/users/index.ts
-export { UsersModule } from './users.module';
-export { UserProfileResponseDto } from './presentation/dto/auth-response.dto';
-// Query class + result type — consumers dispatch via QueryBus, no handler injection.
-export {
-  GetUserProfileQuery,
-  type UserProfileResult,
-} from './application/queries/get-user-profile';
-
-// Don't export: User (entity), UserRepository, GetUserProfileHandler (handlers are
-// found by the CqrsModule explorer, so they never need to leave the module).
-```
+- **Application and presentation DTOs are separate, also when their fields are equal.** A handler returns a pure TypeScript type. A presentation DTO is the HTTP shape.
+- `class-validator` belongs only in DTO files. `@nestjs/swagger` belongs only in presentation DTOs and controllers: `<ctx>.dto.ts` and `<ctx>.controller.ts` in a leaf, `presentation/**` in an engine.
+- Keep a sensitive column out of a response with a DTO that does not declare it.
+- The barrel exports the module, the command and query classes, their result types and the public DTOs. Entities, repositories and handlers stay private.
+- A command extends `Command<TResult>` and a query extends `Query<TResult>`, so that `execute()` infers the return type.
 
 ## Testing
 
 ### When to write a test
 
-Do not write a test for each change. First, name the fault in production that the test can find. If you cannot name one, do not write the test. If a type, a lint rule or an existing test already finds the fault, do not write the test.
+Do not write a test for each change. First, name the fault in production that the test can find. If you cannot name one, or if a type, a lint rule or an existing test already finds it, do not write the test.
 
-Write a test for these changes:
+Write a test for:
 
 - **Money or access**: a rule that moves money or credit, or that grants or revokes access.
 - **A business rule with branches**: an invariant, a change of status, a calculation, a limit or a parser.
@@ -408,7 +301,7 @@ Write a test for these changes:
 - **A bug in behaviour**: one test that fails without the correction.
 - **A read of a table of another owner**: `TABLE_GRANTS` refuses an entry without a spec.
 
-Do not write a test for these changes:
+Do not write a test for:
 
 - A create, read, update or delete that has no rule of its own.
 - A module, a provider, a controller or a resolver that only forwards.
@@ -417,13 +310,11 @@ Do not write a test for these changes:
 - A refactor that keeps the behaviour. The existing tests must pass.
 - The behaviour of a library or of the framework.
 
-No project has a coverage threshold, because a percentage makes people write tests that find nothing. Do not add a threshold, and do not write a test only to increase the percentage.
-
-These rules apply to new tests. Do not delete an existing test as a side effect of a different change.
+No project has a coverage threshold. Do not add one, and do not write a test only to increase the percentage. Do not delete an existing test as a side effect of a different change.
 
 ### How to write a test
 
-Test a behaviour at the lowest level that can show its failure. One behaviour has one test. The approach comes from [Software Engineering at Google](https://abseil.io/resources/swe-book/html/ch12.html): test through the public API, and test the result, not the calls.
+Test a behaviour one time, at the lowest level that can show its failure, [through the public API](https://abseil.io/resources/swe-book/html/ch12.html). Test the result, not the calls.
 
 | Level       | Use it for                                                              | Where                                                     |
 | ----------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -431,160 +322,78 @@ Test a behaviour at the lowest level that can show its failure. One behaviour ha
 | **Context** | Commands, queries and jobs of one context, with real SQL and real rules | `<ctx>.integration.spec.ts`, with `createModuleHarness()` |
 | **E2E**     | The main flows across contexts, through HTTP                            | `apps/api/e2e/`, with `createTestApp()`                   |
 
-Two suites check a rule for all contexts. Do not repeat these tests in a context:
+Two suites check a rule for all contexts. Do not repeat them:
 
-- `libs/infra/src/database/lib/tenant-policies.integration.spec.ts` reads the catalog of PostgreSQL. It checks the policy of each table that has row-level security. A table has the tenant policy, or it [accepts only inserts](forking.md#protect-a-table-that-accepts-only-inserts).
-- `apps/api/e2e/security/route-contract.e2e-spec.ts` reads the OpenAPI document. It checks that each protected route refuses a request without a session, and that each id parameter refuses a malformed id.
+- `libs/infra/src/database/lib/tenant-policies.integration.spec.ts` checks the policy of each table with row-level security: the tenant policy, or a table that [accepts only inserts](forking.md#protect-a-table-that-accepts-only-inserts).
+- `apps/api/e2e/security/route-contract.e2e-spec.ts` checks that each protected route refuses a request without a session, and that each id parameter refuses a malformed id.
 
-**A context has one behaviour suite.** The suite starts the module of the context with a migrated database. It connects as the role that the application uses. It sends commands and queries through the bus, and reads the result through a query or from the table. Thus you can change a handler, a repository or a port, and the suite does not change. The generator writes the first tests of the suite. Add a test only for a change that [When to write a test](#when-to-write-a-test) names.
+**A context has one behaviour suite.** It starts the module of the context with a migrated database and connects as the role of the application. It sends commands and queries through the bus, and reads the result through a query or from the table.
 
-```typescript
-describe('teams', () => {
-  let harness: ModuleHarness<PrismaService>;
+- **Do not replace the database.** Lint refuses a mock of a project file, a fake repository and a cast to a repository port in `libs/modules`.
+- **Replace only what is outside the process**: give a fake of the storage, the mail server or a queue in `overrides`.
+- **Test a race with `loseRaceTo()`**, not with a delay. It holds the row lock until the operation waits for it.
+- **Run one suite** with `pnpm nx test modules -- <suite>.integration`, and all the specs of a context with `VITEST_LANE=all pnpm nx test modules -- src/<ctx>/`. Docker is necessary.
+- **Split a large suite by feature**, for example `roles.integration.spec.ts` and `teams.integration.spec.ts`.
+- **Prove that a test can fail.** For a rule about money or access, write one test for each row of its decision matrix, then break the rule and make sure that the test fails. `MUTATION_CONTEXT=<ctx> pnpm exec stryker run` in `libs/modules` does this for a context. Do not change `libs/modules` while it runs: it writes in the source files.
 
-  beforeAll(async () => {
-    harness = await createModuleHarness({
-      imports: [AuthorizationModule, UsersModule, OrganizationsModule],
-      prisma: PrismaService,
-    });
-  });
+A pull request runs only the integration specs that import a changed file, or all of them after a change to `prisma/`, `docker/` or `libs/testing/`. The nightly `full-check.yml` runs all the specs. Its `mutation-tests` job fails if the tests find less than 75% of the faults in a listed context: add each context that moves money or grants access.
 
-  afterAll(() => harness?.close());
-
-  beforeEach(() => harness.reset());
-
-  it('refuses a name that the organization uses', async () => {
-    await seedTeam('Platform');
-
-    await expect(harness.execute(new CreateTeamCommand(ORG, 'Platform'))).rejects.toMatchObject({
-      kind: 'conflict',
-      code: 'team_name_taken',
-    });
-  });
-});
-```
-
-- **Do not replace the database.** Lint refuses a mock of a project file, a fake repository and a cast to a repository port in `libs/modules`. A fake accepts a query that PostgreSQL refuses.
-- **Replace only what is outside the process.** Give a fake of the storage, the mail server or a queue in `overrides`.
-- **Test a race with `loseRaceTo()`.** It holds the row lock until the operation waits for it. Do not use a delay.
-- **Run one suite while you write it.** Use `pnpm nx test modules -- <suite>.integration`, for example `roles.integration`. To run all the specs of a context, use `VITEST_LANE=all pnpm nx test modules -- src/<ctx>/`. Docker is necessary.
-- **Split a large suite by feature.** For example, `organizations` has `roles.integration.spec.ts` and `teams.integration.spec.ts`.
-- **Prove that a test can fail.** For a rule about money or access, write one test for each row of its decision matrix. Then break the rule and make sure that the test fails. `MUTATION_CONTEXT=<ctx> pnpm exec stryker run` in `libs/modules` does this for all the code of a context. Do not change `libs/modules` while it runs, because it writes in the source files.
-
-The pipeline runs these tests in two places:
-
-- **A pull request** runs the unit specs of the affected projects, and only the integration specs that import a changed file. A change to `prisma/`, `docker/` or `libs/testing/` runs all of them.
-- **The nightly check** (`full-check.yml`) runs all the specs. Its `mutation-tests` job breaks the code of each context in its list, and fails if the tests find less than 75% of the faults. If a context moves money or grants access, add it to that list.
-
-Read the API of the harness in [`libs/testing/README.md`](../libs/testing/README.md#createmoduleharness). If your project has old specs with fake repositories, read [Replace the fake repositories of your contexts](forking.md#replace-the-fake-repositories-of-your-contexts).
+The API of the harness is in [`libs/testing/README.md`](../libs/testing/README.md#createmoduleharness). For old specs with fake repositories, read [Replace the fake repositories of your contexts](forking.md#replace-the-fake-repositories-of-your-contexts).
 
 ## Conventions
 
-| Convention     | Style       | Example                           |
-| -------------- | ----------- | --------------------------------- |
-| File names     | kebab-case  | `create-user.ts`                  |
-| Class names    | PascalCase  | `CreateUserHandler`               |
-| Function names | camelCase   | `publishUserRegistered()`         |
-| JSON keys      | camelCase   | `{ userId: '...', email: '...' }` |
-| Error `code`   | snake_case  | `duplicate_email`, `not_found`    |
-| HTTP headers   | kebab-case  | `X-Request-Id`, `Content-Type`    |
-| Env vars       | UPPER_SNAKE | `AUTH_RATE_LIMIT_MAX`             |
+- **kebab-case**: file names (`create-user.ts`) and HTTP headers (`X-Request-Id`)
+- **PascalCase**: classes (`CreateUserHandler`)
+- **camelCase**: functions and JSON keys (`userId`)
+- **snake_case**: error `code` values (`duplicate_email`)
+- **UPPER_SNAKE**: environment variables (`AUTH_RATE_LIMIT_MAX`)
 
 ## Comments
 
-**Zero comments in new code.** Not "few" — zero, including JSDoc and `TODO`. Meaning is carried by naming, small functions, explicit types, and tests. A decision that cannot be expressed that way goes in the relevant guide under `docs/`. Pre-existing comments stay; never run a comment-stripping sweep as a side effect.
+**Zero comments in new code**, including JSDoc and `TODO`. Naming, small functions, explicit types and tests carry the meaning. Put a decision that they cannot express in the relevant guide under `docs/`. Pre-existing comments stay: never remove them as a side effect.
 
 ## Email Job Idempotency
 
-`EmailNotificationProcessor` records successful sends in Redis by `job.id` for 30 days and reuses a deterministic SMTP `Message-ID`. Normal BullMQ redelivery after a completed attempt is therefore suppressed. Raw SMTP is still an at-least-once boundary: a worker crash after the SMTP server accepts a message but before Redis records success can redeliver it. The stable `Message-ID` lets providers and mail clients deduplicate that rare case.
+`EmailNotificationProcessor` records each successful send in Redis by `job.id` for 30 days, and reuses a deterministic SMTP `Message-ID`. SMTP stays at-least-once: a crash after the server accepts the message and before Redis records it sends it again. The stable `Message-ID` lets a mail client deduplicate that case.
 
-**Consequence for jobId design:** every email job whose `jobId` is reused within 30 days will be silently deduplicated. This is correct for stalled-recovery (same logical send), but wrong if the intent is a genuine re-send triggered by the user.
+**An email job that reuses a `jobId` within 30 days is dropped without an error.** Select the `jobId` accordingly:
 
-Rules for producers that call `queue.add('email-notification', payload, { jobId: '...' })`:
-
-- **Single-fire flows** (welcome email): use `${purpose}__${event.eventId}` — the outbox eventId is unique per event, so no dedup window applies across separate sends.
-- **Auth emails** (password reset, verification, invitation): `createAuthMailDispatcher()` builds `auth-email__${templateId}__${fingerprint}` from the content. A new token gives a new body, so each new request sends. A retried callback with the same body does not.
-- **Other resendable flows** (ops retrigger): include a timestamp or nonce in the jobId, so each resend is a distinct job.
-- **Anti-pattern** (will silently drop resends within 30 days): `${userId}__${type}` with no timestamp. If a user requests two verification emails within that window only the first will be delivered.
+- **Single-fire flows** (welcome email): `${purpose}__${event.eventId}`.
+- **Auth emails** (password reset, verification, invitation): `createAuthMailDispatcher()` builds `auth-email__${templateId}__${fingerprint}` from the content. A new token sends again. A retried callback with the same body does not.
+- **Other resendable flows** (ops retrigger): include a timestamp or a nonce.
+- **Never** `${userId}__${type}` without a timestamp: the second email is dropped.
 
 ## HTTP Idempotency & Request Timeout
 
-Two cross-cutting resilience layers wrap every HTTP request.
+**Idempotency-Key.** `register-idempotency.ts` covers authenticated mutating `/api/v1/*` requests. The authentication and authorization guards run first, also on a retry. An `onSend` hook captures the response: keep it before `@fastify/compress`.
 
-**Idempotency-Key (Stripe pattern)** — `register-idempotency.ts` returns a global Nest
-interceptor for authenticated mutating `/api/v1/*` requests. Acquisition and replay run
-after authentication and authorization guards on every request, including retries.
-A Fastify `onSend` hook, registered before `@fastify/compress`, captures the final status
-and uncompressed serialized body for exact replay.
+- The first request takes an atomic `SET NX` lock (Redis cache DB 5). Its 2xx response is replayed byte-for-byte with `Idempotent-Replayed: true`.
+- A concurrent duplicate gets `409 idempotency_key_conflict`. A key with a different `method + url + body` gets `422 idempotency_key_mismatch`. A malformed key gets `400 idempotency_key_invalid`.
+- `@IdempotentReplay()` from `@nestjs-fastify-nx/contracts` changes the policy of a route:
+  - `IDEMPOTENT_REPLAY.WITHHELD`: the response holds a one-time secret and is not stored. A retry after a success gets `409 idempotency_key_consumed` until the record expires. `POST /api/v1/api-keys` uses it.
+  - `IDEMPOTENT_REPLAY.DISABLED`: the route ignores the key. `POST /api/v1/upload/presign` and `POST /api/v1/upload/confirm` use it, because their URL expires before the record does. A repeated `confirm` finds the same file through the unique `sourceKey`.
+- The scope is the session ID, user ID and active organization, or the API-key ID and organization. A response of one organization is never replayed into another. An anonymous write bypasses the layer.
+- It **fails open** on a Redis error.
+- A **4xx** releases the lock. A **5xx** (also a `504`) keeps it until its TTL, so a retry gets `409`: the write can be committed already.
+- An upload holds a longer lock while it runs. Its 5xx shortens the lock to `IDEMPOTENCY_LOCK_TTL_SECONDS`.
+- `IDEMPOTENCY_LOCK_TTL_SECONDS * 1000 > HTTP_REQUEST_TIMEOUT_MS` is validated on boot, so a request that finishes still owns its lock.
 
-- First request wins an atomic `SET NX` lock (Redis cache DB 5), runs, and its 2xx
-  response is stored and replayed byte-for-byte on retries (`Idempotent-Replayed: true`).
-- Concurrent duplicate → `409 idempotency_key_conflict`; key reused with a different
-  body (fingerprint = `method + url + body`) → `422 idempotency_key_mismatch`; malformed
-  key → `400 idempotency_key_invalid`.
-- The route declares a different replay policy with `@IdempotentReplay()` from
-  `@nestjs-fastify-nx/contracts`:
-  - `IDEMPOTENT_REPLAY.WITHHELD`: the response holds a one-time secret, and the API does not store
-    it. A retry after a success gets `409 idempotency_key_consumed` until the record expires.
-    `POST /api/v1/api-keys` uses it.
-  - `IDEMPOTENT_REPLAY.DISABLED`: the route ignores the key. `POST /api/v1/upload/presign` and
-    `POST /api/v1/upload/confirm` use it, because their responses hold a URL that expires before the
-    record does. A repeated `confirm` finds the same file through the unique `sourceKey`.
-- Scope: the store key hashes verified session ID + user ID + active organization, or
-  verified API-key ID + organization, together with the client key. Raw credentials and
-  IP addresses never select the cache scope. Anonymous writes bypass idempotency.
-- **Fail-open** on a Redis error (mirrors the throttler). A **4xx** releases the lock so the
-  client may retry — it was rejected before the handler could commit anything. A **5xx keeps
-  the record pending until its TTL**, so a retry gets `409` instead: a 500 says nothing about
-  whether the mutation committed (a post-commit step, an in-process listener, or the response
-  mapping can throw after the write landed), and releasing the lock would invite the retry that
-  duplicates it. An upload holds a longer lock while it runs; its 5xx shortens the lock to
-  `IDEMPOTENCY_LOCK_TTL_SECONDS`. A `504` is the most visible case of the same uncertainty, not a special one.
-- **Invariant:** `IDEMPOTENCY_LOCK_TTL_SECONDS * 1000 > HTTP_REQUEST_TIMEOUT_MS` (validated
-  on boot) so a finishing request always still owns its lock — preventing a lock-steal.
-- Switching active organizations selects a separate verified cache scope; responses from
-  the previous organization are never replayed into the new one.
+> **Do not use `Idempotency-Key` to deduplicate payments or webhooks.** `redis-cache` has no persistent volume, the layer fails open, and an anonymous webhook bypasses it.
+> Store the event id of the provider in a PostgreSQL column with a `UNIQUE` constraint, in the transaction of the business write.
 
-> **Do not use `Idempotency-Key` to deduplicate payments or webhooks.** The keys are in
-> `redis-cache`, which has no persistent volume, and the layer fails open. A Redis restart or
-> outage lets the same request run twice. An anonymous webhook bypasses the layer fully.
-> Store the event id of the provider in a PostgreSQL column with a `UNIQUE` constraint. Insert
-> that row in the same transaction as the business write.
-
-**Request timeout** — a global `TimeoutInterceptor` (`HTTP_REQUEST_TIMEOUT_MS`, default
-30s) aborts a handler that runs too long with `504 request_timeout`. It does not apply to
-WebSocket handlers. Node cannot cancel the orphaned promise, so background work still completes;
-the client just stops waiting and the socket is freed. Auth routes (`reply.hijack()`)
-bypass the Nest pipeline and are unaffected.
+**Request timeout.** The global `TimeoutInterceptor` (`HTTP_REQUEST_TIMEOUT_MS`, default 30 s) answers `504 request_timeout`. The handler is not cancelled: its work still completes. WebSocket handlers and auth routes (`reply.hijack()`) are not covered.
 
 ## Read Replica Routing
 
-Repositories resolve their client through the transaction-aware accessors on
-`PrismaService`: `writeTarget()` (primary, or the ambient transaction when one is
-open) and `readTarget()` (replica when configured, otherwise the primary). Lint
-refuses `prisma.db` / `prisma.dbRead` outside `libs/infra/src/database`:
-a direct client bypasses the AsyncLocalStorage transaction and silently loses outbox
-atomicity. Only `createBetterAuth()` receives `prisma.db`, because Better Auth opens its own
-transactions.
+`PrismaService` has two accessors. `writeTarget()` is the primary, or the ambient transaction. `readTarget()` is the replica when configured, otherwise the primary. Lint refuses `prisma.db` and `prisma.dbRead` outside `libs/infra/src/database`, because a direct client leaves the transaction and loses outbox atomicity. Only `createBetterAuth()` receives `prisma.db`.
 
-**Rules:**
-
-- List/aggregate reads **SHOULD** use `readTarget()`; they tolerate the typical
-  10–50 ms replication lag.
-- A list or a count that a caller reads to check a revocation, a cancellation or a read mark
-  **MUST** use `writeTarget()` — replica lag would show the revoked item as live.
-- Single-row PK/UK lookups that a request may read immediately after its own
-  write **MUST** use `writeTarget()` — replica lag would surface as 404.
-- `exists`-style pre-checks before a write may use `readTarget()`: a
-  false-negative on lag is safe because the unique constraint enforces
-  correctness at write time.
-- Better Auth, the outbox relay, and interactive transactions are permanently
-  bound to the primary.
+- A list or an aggregate **SHOULD** use `readTarget()`. The typical lag is 10–50 ms.
+- A list or a count that shows a revocation, a cancellation or a read mark **MUST** use `writeTarget()`.
+- A single-row lookup that a request may do after its own write **MUST** use `writeTarget()`, or it answers 404.
+- An `exists` check before a write may use `readTarget()`: the unique constraint enforces correctness.
+- Better Auth, the outbox relay and interactive transactions always use the primary.
 
 ## Production Quality
 
-- No half-finished code on main
-- No `TODO` comments (new code has zero comments, see [Comments](#comments))
-- No temporary solutions or hacks
-- A test for each rule that [When to write a test](#when-to-write-a-test) names, and no test for the other code
-- All breaking changes documented in `CHANGELOG.md`
+- No half-finished code, temporary solution or hack on main.
+- Document each breaking change in `CHANGELOG.md`.

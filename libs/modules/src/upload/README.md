@@ -1,14 +1,12 @@
 # upload
 
-Tenant-owned file uploads: presign → browser/backend POST → confirm → verify →
-serve. State machine is `FINALIZING → VERIFYING → READY/REJECTED` with
-compare-and-set transitions and soft-delete retention.
+Files of an organization: presign, upload to storage, confirm, verify, serve. The states are
+`FINALIZING → VERIFYING → READY/REJECTED`, with compare-and-set transitions and a soft delete.
 
-- Presigned keys are server-generated: `uploads/<userId>/<organizationId>/<uuid>.<ext>`.
-- Confirm binds the copy to the validated ETag (`CopySourceIfMatch`).
-- `MALWARE_SCANNER_ENABLED=false` (default) verifies magic bytes inline and
-  returns `READY`; `true` enqueues worker verification.
-- Reads/deletes re-check organization and resource-level `file:read`/`file:delete`
-  and answer 404 for other tenants.
-- Scheduler tasks purge stale `FINALIZING`/`REJECTED` rows, stale `VERIFYING` rows
-  whose object is missing, orphaned objects, and soft-deleted files after their retention window.
+- The server makes each presigned key: `uploads/<userId>/<organizationId>/<uuid>.<ext>`.
+- Confirm copies the object only if its ETag did not change (`CopySourceIfMatch`).
+- `MALWARE_SCANNER_ENABLED=false` (default) checks the magic bytes in the request and returns `READY`. With
+  `true`, the worker verifies the file.
+- Reads and deletes check the organization and `file:read` or `file:delete`. For another tenant, they answer 404.
+- Scheduled commands remove stale `FINALIZING` and `REJECTED` rows, `VERIFYING` rows without an object, orphaned
+  objects, and deleted files after their retention time.

@@ -1,12 +1,8 @@
 # composition-admin
 
-Cross-context orchestrator for staff-facing administration surfaces. Wires routes
-to CQRS handlers owned by feature modules; it owns no entities, repositories, or
-business rules.
+Admin routes that dispatch to the handlers of several contexts. It owns no data and no business rule: such a
+rule belongs in the owning context.
 
-- `AdminUsersController` lists organization members through `member:read` (the
-  organization axis), never `@Roles('ADMIN')`.
-- Bull Board is currently mounted from `apps/api/src/common/bull-board/` because
-  it needs raw Fastify plugin access; the lib does not host it.
-- Business logic that seems to belong here belongs in the owning module, usually
-  as a missing domain event.
+- `AdminUsersController` lists the members of the active organization. It uses the `member:read` permission,
+  never `@Roles('ADMIN')`.
+- Bull Board is not here. It needs raw Fastify plugins, so it is in `apps/api/src/common/bull-board/`.
