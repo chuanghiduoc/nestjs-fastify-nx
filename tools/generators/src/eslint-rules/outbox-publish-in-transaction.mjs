@@ -1,6 +1,7 @@
 import { memberName, typesOf } from './prisma-access.mjs';
 
 const PUBLISH_METHODS = new Set(['publish', 'publishAll']);
+const TRANSACTION_OWNERS = new Set(['TransactionPort', 'PrismaService']);
 const PUBLISHERS = new Set(['EventPublisherPort', 'OutboxPublisher']);
 
 function isMethodCall(node) {
@@ -13,7 +14,7 @@ export default {
     schema: [],
     messages: {
       outsideTransaction:
-        'The event must commit with the state change. Publish inside the callback of prisma.transaction().',
+        'The event must commit with the state change. Publish inside the callback of transaction().',
     },
   },
   create(context) {
@@ -23,7 +24,7 @@ export default {
       return (
         isMethodCall(call) &&
         memberName(call.callee) === 'transaction' &&
-        typeNameOf(call.callee.object) === 'PrismaService'
+        TRANSACTION_OWNERS.has(typeNameOf(call.callee.object))
       );
     }
 

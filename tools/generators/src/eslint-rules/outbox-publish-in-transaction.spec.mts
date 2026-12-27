@@ -4,15 +4,18 @@ import { fixtureFile, typedRuleTester } from './__fixtures__/typed-rule-tester.m
 const FILE = fixtureFile('libs/modules/src/feature-flags/sample.ts');
 
 function handler(body: string): string {
-  return `import type { EventPublisherPort, PrismaService } from '../../../../ports';
+  return `import type { EventPublisherPort, PrismaService, TransactionPort } from '../../../../ports';
 export class Handler {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly database: TransactionPort,
     private readonly outbox: EventPublisherPort,
     private readonly terms: { publish(id: string): Promise<void> },
     private readonly queue: { transaction<R>(fn: () => Promise<R>): Promise<R> },
   ) {}
   async run(): Promise<void> {
+    void this.prisma;
+    void this.database;
     void this.terms;
     void this.queue;
     ${body}
@@ -29,6 +32,13 @@ typedRuleTester().run('libs-groups/outbox-publish-in-transaction', rule, {
       name: 'one event in the transaction of the change',
       code: handler(
         'await this.prisma.transaction(async () => { await this.outbox.publish({}); });',
+      ),
+      filename: FILE,
+    },
+    {
+      name: 'one event in a transaction through the port',
+      code: handler(
+        'await this.database.transaction(async () => { await this.outbox.publish({}); });',
       ),
       filename: FILE,
     },

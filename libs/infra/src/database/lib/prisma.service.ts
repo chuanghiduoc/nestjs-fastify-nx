@@ -13,6 +13,7 @@ import {
   DomainException,
   REQUEST_CONTEXT_KEYS,
   type RequestContextStore,
+  type TransactionPort,
 } from '@nestjs-fastify-nx/core';
 import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { createDatabase, type Database } from './database-client';
@@ -45,7 +46,7 @@ function tenantContextRequired(): DomainException {
 
 // Better Auth and outbox relay must use `db` (primary) — replica lag surfaces as 401 immediately after sign-in.
 @Injectable()
-export class PrismaService implements OnModuleInit, OnApplicationShutdown {
+export class PrismaService implements OnModuleInit, OnApplicationShutdown, TransactionPort {
   private readonly logger = new Logger(PrismaService.name);
   private readonly primary: Database;
   private readonly replica: Database | undefined;

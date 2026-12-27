@@ -17,3 +17,7 @@ export interface EventPublisherPort {
   publish(event: unknown): Promise<void>;
   publishAll(events: readonly unknown[]): Promise<void>;
 }
+
+export interface TransactionPort {
+  transaction<R>(work: () => Promise<R>): Promise<R>;
+}

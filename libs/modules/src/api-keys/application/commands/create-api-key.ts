@@ -5,8 +5,9 @@ import {
   EVENT_PUBLISHER_PORT,
   type AuthorizationPort,
   type EventPublisherPort,
+  TRANSACTION_PORT,
+  type TransactionPort,
 } from '@nestjs-fastify-nx/core';
-import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import {
   API_KEY_REPOSITORY,
@@ -46,7 +47,7 @@ export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand,
   constructor(
     @Inject(API_KEY_REPOSITORY) private readonly apiKeys: ApiKeyRepositoryPort,
     @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
-    private readonly prisma: PrismaService,
+    @Inject(TRANSACTION_PORT) private readonly database: TransactionPort,
     @Inject(EVENT_PUBLISHER_PORT) private readonly events: EventPublisherPort,
   ) {}
 
@@ -73,7 +74,7 @@ export class CreateApiKeyHandler implements ICommandHandler<CreateApiKeyCommand,
       expiresAt: entity.expiresAt?.toISOString() ?? null,
     };
 
-    await this.prisma.transaction(async () => {
+    await this.database.transaction(async () => {
       await this.apiKeys.create(entity);
       await this.events.publish({
         eventId: generateId(),
