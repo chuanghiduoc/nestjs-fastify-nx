@@ -34,6 +34,7 @@ export const TABLES_WITHOUT_RLS = {
 };
 
 const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.integration.spec.ts';
+const SESSION_LOOKUP_SPEC = 'libs/infra/src/auth/lib/session-lookup-adapter.integration.spec.ts';
 const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
 const FILE_MAINTENANCE_SPEC = 'libs/modules/src/upload/upload-maintenance.integration.spec.ts';
 
@@ -62,6 +63,12 @@ export const TABLE_GRANTS = [
     model: 'User',
     reason: 'The Better Auth hooks refuse an account that is not active.',
     test: 'apps/api/e2e/security/auth-surface.e2e-spec.ts',
+  },
+  {
+    accessor: 'infra/auth',
+    model: 'Session',
+    reason: 'Each authenticated request reads the session and its user in one SQL statement.',
+    test: SESSION_LOOKUP_SPEC,
   },
   {
     accessor: 'infra/auth',
