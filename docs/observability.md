@@ -120,6 +120,8 @@ only for worker/scheduler, which have no `/metrics` endpoint. Key series:
   status_code — the route is `routeOptions.url` (`/api/v1/users/:id`), never the raw path, so
   label cardinality stays bounded)
 - `bullmq_jobs_total`, `bullmq_job_duration_seconds`, `bullmq_queue_depth`
+- `bullmq_oldest_waiting_job_age_seconds` — age of the oldest job that no worker has taken.
+  `QueueNotConsumed` fires when it stays above 5 minutes for 5 minutes, also at low volume
 - `bullmq_dlq_depth` — waiting plus failed jobs in each dead-letter queue; `DeadLetterQueueNotEmpty`
   fires when it stays above zero for 5 minutes. The api records it, so the alert still fires while the
   scheduler (and its `DlqMonitorTask` log line) is down

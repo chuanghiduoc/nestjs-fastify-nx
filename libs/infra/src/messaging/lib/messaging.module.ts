@@ -15,19 +15,7 @@ import { OutboxPublisher } from './outbox-publisher.service';
   providers: [
     EventBusService,
     OutboxPublisher,
-    {
-      // outbox (default): persists to Postgres for at-least-once delivery; inprocess: synchronous EventEmitter2.
-      provide: EVENT_PUBLISHER_PORT,
-      // Both come from the container. Constructing OutboxPublisher here instead would make the
-      // instance production actually publishes through (outbox is mandatory there) a different one
-      // from the DI-managed singleton — so a lifecycle hook or a new dependency added to it later
-      // would silently never apply.
-      useFactory: (inProcess: EventBusService, outbox: OutboxPublisher) => {
-        const driver = process.env['EVENT_PUBLISHER_DRIVER']?.trim().toLowerCase();
-        return driver === 'inprocess' ? inProcess : outbox;
-      },
-      inject: [EventBusService, OutboxPublisher],
-    },
+    { provide: EVENT_PUBLISHER_PORT, useExisting: OutboxPublisher },
   ],
   exports: [EventBusService, OutboxPublisher, EVENT_PUBLISHER_PORT],
 })

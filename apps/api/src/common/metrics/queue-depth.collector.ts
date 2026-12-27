@@ -21,7 +21,10 @@ export class QueueDepthCollector implements OnModuleInit {
     // Drop every series on losing the lease. A gauge left at its last written value keeps being
     // scraped from this replica while the new leader publishes the real one, so a dashboard summing
     // across replicas would double-count queue depth after every failover.
-    this.leader.onLeadershipLost(() => this.metrics.bullmqQueueDepth.reset());
+    this.leader.onLeadershipLost(() => {
+      this.metrics.bullmqQueueDepth.reset();
+      this.metrics.bullmqOldestWaitingJobAge.reset();
+    });
   }
 
   @Interval(30_000)
@@ -33,7 +36,10 @@ export class QueueDepthCollector implements OnModuleInit {
     for (const q of [this.emailQ, this.uploadQ]) {
       try {
         const counts = await q.getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed');
+        const [oldest] = await q.getWaiting(0, 0);
         if (!this.leader.isLeader()) return;
+        const ageMs = oldest ? Math.max(0, Date.now() - oldest.timestamp) : 0;
+        this.metrics.bullmqOldestWaitingJobAge.labels(q.name).set(ageMs / 1000);
         for (const [state, n] of Object.entries(counts)) {
           this.metrics.bullmqQueueDepth.labels(q.name, state).set(n);
         }

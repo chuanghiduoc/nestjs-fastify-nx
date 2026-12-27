@@ -20,12 +20,9 @@ export { CqrsInstrumentationInitializer } from './lib/cqrs/cqrs-instrumentation.
 export { AUTHORIZATION_PORT } from './lib/authorization/authorization.port';
 export type {
   AccessDecision,
-  AccessFilter,
-  AuthorizationCapabilities,
   AuthorizationPort,
   CheckRequest,
   Principal,
-  RelationInput,
   ResourceRef,
 } from './lib/authorization/authorization.port';
 export { decodeStartingAfter } from './lib/pagination/decode-starting-after';

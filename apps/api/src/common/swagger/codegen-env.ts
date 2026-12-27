@@ -19,6 +19,4 @@ setIfMissing('CORS_ORIGINS', 'http://localhost:3000');
 setIfMissing('STORAGE_ACCESS_KEY', 'codegen');
 setIfMissing('STORAGE_SECRET_KEY', 'codegen');
 setIfMissing('BULL_BOARD_PASSWORD', 'codegen');
-setIfMissing('MAIL_HOST', 'codegen.mail.invalid');
-setIfMissing('MAIL_DEFAULT_EMAIL', 'codegen@codegen.invalid');
 setIfMissing('ENABLE_METRICS', 'false');

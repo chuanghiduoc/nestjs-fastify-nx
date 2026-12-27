@@ -10,16 +10,11 @@ const baseProdEnv = {
   ...baseDevEnv,
   NODE_ENV: 'production',
   CORS_ORIGINS: 'https://example.com',
-  MAIL_HOST: 'smtp.example.com',
-  MAIL_DEFAULT_EMAIL: 'ops@example.com',
   STORAGE_ACCESS_KEY: 'real-key',
   STORAGE_SECRET_KEY: 'real-secret',
   BETTER_AUTH_URL: 'https://api.example.com',
   FRONTEND_BASE_URL: 'https://app.example.com',
   BULL_BOARD_PASSWORD: 'strong-pw',
-  MAIL_IGNORE_TLS: 'false',
-  MAIL_REQUIRE_TLS: 'true',
-  EVENT_PUBLISHER_DRIVER: 'outbox',
   REDIS_CACHE_PASSWORD: 'cache-pw',
   REDIS_QUEUE_PASSWORD: 'queue-pw',
 };
@@ -133,49 +128,8 @@ describe('validateConfig', () => {
     expect(() => validateConfig(rest)).toThrow(/REDIS_QUEUE_PASSWORD/);
   });
 
-  it('rejects default mail noreply address in production', () => {
-    expect(() =>
-      validateConfig({ ...baseProdEnv, MAIL_DEFAULT_EMAIL: 'noreply@example.com' }),
-    ).toThrow(/MAIL_DEFAULT_EMAIL/);
-  });
-
   it('rejects empty CORS_ORIGINS in production', () => {
     expect(() => validateConfig({ ...baseProdEnv, CORS_ORIGINS: '' })).toThrow(/CORS_ORIGINS/);
-  });
-
-  it('rejects localhost mail host in production', () => {
-    expect(() => validateConfig({ ...baseProdEnv, MAIL_HOST: 'localhost' })).toThrow(/MAIL_HOST/);
-  });
-
-  it('rejects MAIL_IGNORE_TLS=true in production when MAIL_USER is set', () => {
-    expect(() =>
-      validateConfig({ ...baseProdEnv, MAIL_USER: 'smtp-user', MAIL_IGNORE_TLS: 'true' }),
-    ).toThrow(/MAIL_IGNORE_TLS/);
-  });
-
-  it('requires MAIL_SECURE or MAIL_REQUIRE_TLS in production when MAIL_USER is set', () => {
-    expect(() =>
-      validateConfig({
-        ...baseProdEnv,
-        MAIL_USER: 'smtp-user',
-        MAIL_SECURE: 'false',
-        MAIL_REQUIRE_TLS: 'false',
-      }),
-    ).toThrow(/MAIL_REQUIRE_TLS/);
-  });
-
-  it('allows plaintext SMTP in production when MAIL_USER is unset (no credentials to leak)', () => {
-    // A no-auth relay (e.g. a local Mailpit in the prod-parity smoke) sends nothing
-    // secret in plaintext, so the TLS requirement does not apply.
-    expect(() =>
-      validateConfig({
-        ...baseProdEnv,
-        MAIL_USER: '',
-        MAIL_IGNORE_TLS: 'true',
-        MAIL_SECURE: 'false',
-        MAIL_REQUIRE_TLS: 'false',
-      }),
-    ).not.toThrow();
   });
 
   it('rejects default bull board password in production', () => {
@@ -214,21 +168,10 @@ describe('validateConfig', () => {
     expect(() => validateConfig({ ...baseDevEnv, BETTER_AUTH_URL: '' })).not.toThrow();
   });
 
-  it('requires EVENT_PUBLISHER_DRIVER=outbox in production', () => {
-    expect(() => validateConfig({ ...baseProdEnv, EVENT_PUBLISHER_DRIVER: 'inprocess' })).toThrow(
-      /EVENT_PUBLISHER_DRIVER/,
-    );
-  });
-
   it('rejects the cache password that .env.example publishes', () => {
     expect(() =>
       validateConfig({ ...baseProdEnv, REDIS_CACHE_PASSWORD: 'cache_dev_password' }),
     ).toThrow(/REDIS_CACHE_PASSWORD/);
-  });
-
-  it('defaults EVENT_PUBLISHER_DRIVER to outbox', () => {
-    const { EVENT_PUBLISHER_DRIVER: _omit, ...withoutDriver } = baseProdEnv;
-    expect(validateConfig(withoutDriver).EVENT_PUBLISHER_DRIVER).toBe('outbox');
   });
 
   it('accepts a valid production environment', () => {

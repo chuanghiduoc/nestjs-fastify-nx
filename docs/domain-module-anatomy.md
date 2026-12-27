@@ -108,8 +108,7 @@ Postgres AFTER INSERT trigger (same tx as source row)
   ▼
 outbox_events table
   ▼
-EventBusService.publish() (in-process, default) — OR OutboxRelayService
-polls + republishes durably when EVENT_PUBLISHER_DRIVER=outbox
+OutboxRelayService (scheduler) polls the table and calls EventBusService.publish()
   ▼
 UserRegisteredListener.handle()  (@OnEvent('users.registered'))
   │ enqueues a BullMQ job (jobId uses '__' separator, never ':')

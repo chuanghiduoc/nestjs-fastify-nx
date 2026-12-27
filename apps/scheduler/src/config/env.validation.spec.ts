@@ -78,7 +78,6 @@ describe('validateSchedulerConfig', () => {
         STORAGE_ACCESS_KEY: 'real-key',
         STORAGE_SECRET_KEY: 'real-secret',
         REDIS_QUEUE_PASSWORD: 'queue-pw',
-        EVENT_PUBLISHER_DRIVER: 'outbox',
       }),
     ).toThrow(/DATABASE_URL/);
   });

@@ -2,18 +2,11 @@ import {
   MEMBERSHIP_INDEPENDENT_PERMISSIONS,
   OWNER_SCOPED_PERMISSIONS,
   RESOURCE_SCOPES,
-  RESOURCE_TYPES,
   resourceTypeOf,
   type Permission,
   type ResourceScope,
-  type ResourceType,
 } from '@nestjs-fastify-nx/shared';
-import type {
-  AccessDecision,
-  AccessFilter,
-  CheckRequest,
-  Principal,
-} from '@nestjs-fastify-nx/core';
+import type { AccessDecision, CheckRequest, Principal } from '@nestjs-fastify-nx/core';
 
 export const DENIAL_REASONS = {
   crossOrganization: 'resource belongs to another organization',
@@ -86,54 +79,4 @@ export function decideAccess(
     }
     return { allowed: false, reason: DENIAL_REASONS.permissionNotGranted };
   });
-}
-
-export function decideFilter(
-  context: PolicyContext,
-  permission: Permission,
-  resourceType: ResourceType,
-): AccessFilter {
-  const { principal, isMember } = context;
-
-  // A permission only ever authorizes its own resource type. Without this the membership-independent
-  // grant would answer for a type it says nothing about, and a caller with no organization would get
-  // an unscoped predicate back.
-  if (resourceTypeOf(permission) !== resourceType) return { kind: 'none' };
-
-  if (principal.type === 'system') return { kind: 'all' };
-  if (principal.type === 'user' && !isMember && requiresMembership(permission)) {
-    return { kind: 'none' };
-  }
-
-  if (holds(context, permission)) {
-    if (resourceType === RESOURCE_TYPES.ORGANIZATION) {
-      return { kind: 'predicate', where: { id: principal.organizationId } };
-    }
-    switch (RESOURCE_SCOPES[resourceType]) {
-      case 'organization':
-        return { kind: 'predicate', where: { organizationId: principal.organizationId } };
-      case 'organization_self':
-        return principal.type === 'user'
-          ? {
-              kind: 'predicate',
-              where: { organizationId: principal.organizationId, userId: principal.userId },
-            }
-          : { kind: 'predicate', where: { organizationId: principal.organizationId } };
-      case 'self':
-        return principal.type === 'user'
-          ? { kind: 'predicate', where: { userId: principal.userId } }
-          : { kind: 'none' };
-      case 'global':
-        return { kind: 'all' };
-    }
-  }
-
-  if (principal.type === 'user' && isMember && OWNER_SCOPED_PERMISSIONS.includes(permission)) {
-    return {
-      kind: 'predicate',
-      where: { organizationId: principal.organizationId, userId: principal.userId },
-    };
-  }
-
-  return { kind: 'none' };
 }

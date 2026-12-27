@@ -24,8 +24,7 @@ import {
 
 Starts the NestJS module of one context with its own migrated database. Use it for each behaviour
 suite in `libs/modules`. The context connects as `api_user`. Its reads use a connection that refuses
-writes, as a replica does. Its events go to the outbox, also if `.env` selects the in-process
-publisher.
+writes, as a replica does. Its events go to the outbox.
 
 ```ts
 let harness: ModuleHarness<PrismaService>;

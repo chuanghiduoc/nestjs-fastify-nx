@@ -11,7 +11,6 @@ import type { Principal } from '@nestjs-fastify-nx/core';
 import {
   DENIAL_REASONS,
   decideAccess,
-  decideFilter,
   decideWithoutOrganization,
   requiresMembership,
   scopeOf,
@@ -104,38 +103,6 @@ describe('decideAccess for an api key', () => {
       { permission: PERMISSIONS.SESSION_READ },
     ]);
     expect(decision.allowed).toBe(false);
-  });
-});
-
-describe('decideFilter for a caller who is no longer a member', () => {
-  it('scopes a self resource to the caller', () => {
-    expect(decideFilter(removedMember(), PERMISSIONS.SESSION_READ, RESOURCE_TYPES.SESSION)).toEqual(
-      { kind: 'predicate', where: { userId } },
-    );
-  });
-
-  it('opens a global resource', () => {
-    expect(decideFilter(removedMember(), PERMISSIONS.TERM_READ, RESOURCE_TYPES.TERM)).toEqual({
-      kind: 'all',
-    });
-  });
-
-  it('blocks tenant-bound resources entirely', () => {
-    expect(decideFilter(removedMember(), PERMISSIONS.FILE_READ, RESOURCE_TYPES.FILE)).toEqual({
-      kind: 'none',
-    });
-    expect(
-      decideFilter(removedMember(), PERMISSIONS.NOTIFICATION_READ, RESOURCE_TYPES.NOTIFICATION),
-    ).toEqual({ kind: 'none' });
-  });
-
-  it('refuses a resource type the permission does not govern', () => {
-    expect(
-      decideFilter(removedMember(), PERMISSIONS.SESSION_READ, RESOURCE_TYPES.ORGANIZATION),
-    ).toEqual({ kind: 'none' });
-    expect(decideFilter(removedMember(), PERMISSIONS.TERM_READ, RESOURCE_TYPES.FILE)).toEqual({
-      kind: 'none',
-    });
   });
 });
 

@@ -10,7 +10,6 @@ import {
 } from '@nestjs-fastify-nx/shared';
 import {
   REQUEST_CONTEXT_KEYS,
-  type AuthorizationCapabilities,
   type Principal,
   type RequestContextStore,
 } from '@nestjs-fastify-nx/core';
@@ -34,12 +33,6 @@ export class PostgresPbacAdapter extends BaseAuthorizationAdapter {
     RequestContextStore,
     Map<string, Promise<ResolvedMembership>>
   >();
-
-  readonly capabilities: AuthorizationCapabilities = {
-    predicateFilter: true,
-    hierarchy: false,
-    consistency: 'strong',
-  };
 
   constructor(
     private readonly prisma: PrismaService,

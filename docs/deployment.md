@@ -139,7 +139,7 @@ reaches all three app env files.
 ./scripts/gen-env.sh --prod --force   # rebuild the per-app files, for example after a new key
 
 # Then replace the placeholders it cannot know: BETTER_AUTH_URL, FRONTEND_BASE_URL,
-# CORS_ORIGINS and MAIL_* must point at your real hosts before this is exposed.
+# CORS_ORIGINS and MAIL_* (worker only) must point at your real hosts before this is exposed.
 
 # Start infrastructure + apps. Use the same three commands to upgrade to a new release: the first
 # two run while the previous release serves requests. Stop when one of them fails.
