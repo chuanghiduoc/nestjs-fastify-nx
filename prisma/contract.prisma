@@ -37,8 +37,9 @@ model User {
   // would just duplicate writes for zero query benefit, so it is intentionally
   // omitted here.
   @@index([status, statusChangedAt], map: "users_status_statusChangedAt_idx")
-  @@index([email], map: "users_email_trgm_idx", type: "gin")
-  @@index([name], map: "users_name_trgm_idx", type: "gin")
+  @@index(expression: sql`"email" gin_trgm_ops`, type: "gin", name: "users_email_trgm_idx")
+  @@index(expression: sql`"name" gin_trgm_ops`, type: "gin", name: "users_name_trgm_idx")
+  @@check(expression: sql`(email = lower(email))`, name: "users_email_lowercase_rule")
   @@check(expression: sql`(role = ANY (ARRAY['ADMIN'::text, 'USER'::text]))`, name: "users_role_rule")
   @@check(expression: sql`(status = ANY (ARRAY['ACTIVE'::text, 'INACTIVE'::text, 'BANNED'::text]))`, name: "users_status_rule")
   @@map("users")
@@ -410,7 +411,7 @@ model TermAcceptance {
   acceptedAt DateTime @default(now())
   ipAddress  String?
 
-  term Term  @relation(fields: [termId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "term_acceptances_termId_fkey", index: "term_acceptances_termId_userId_key")
+  term Term  @relation(fields: [termId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "term_acceptances_termId_fkey", index: "term_acceptances_termId_userId_key")
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "term_acceptances_userId_fkey", index: "term_acceptances_userId_acceptedAt_idx")
 
   @@unique([termId, userId], map: "term_acceptances_termId_userId_key")

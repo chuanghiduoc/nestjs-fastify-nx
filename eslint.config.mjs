@@ -46,6 +46,7 @@ export default defineConfig(
       // choices (e.g. orval 8.15's escaped `\/` in string literals), which we
       // cannot fix without forking the tool.
       '**/generated/**',
+      'prisma/migrations/**',
       '**/*.js',
       '**/*.mjs',
       '**/*.cjs',

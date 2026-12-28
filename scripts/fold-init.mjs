@@ -18,8 +18,6 @@ const INIT_NAME = '20260501T0000_init';
 const INIT = join(APP_MIGRATIONS, INIT_NAME);
 const PRISMA_CLI = join(ROOT, 'node_modules/prisma', 'package.json');
 
-const TRIGRAM_INDEX =
-  /^ {6}this\.createIndex\(\{\n(?: {8}.*\n)*? {8}index: '\w+_trgm_idx',\n(?: {8}.*\n)*? {6}\}\),\n/gm;
 const SQL_IMPORT = "import { readFileSync } from 'node:fs';\n";
 const FIRST_OPERATION = '    return [\n';
 const LAST_OPERATION = '    ];\n  }\n}\n';
@@ -64,12 +62,11 @@ function assertOnlyInit() {
 }
 
 function withSqlFiles(source) {
-  const trigramFree = source.replace(TRIGRAM_INDEX, '');
-  if (!trigramFree.includes(FIRST_OPERATION) || !trigramFree.includes(LAST_OPERATION)) {
+  if (!source.includes(FIRST_OPERATION) || !source.includes(LAST_OPERATION)) {
     throw new Error('The planned migration has an unknown shape');
   }
   const [rolesSql, initSql] = SQL_FILES.map(sqlOperation);
-  return trigramFree
+  return source
     .replace(/^(#!.*\n)/, `$1${SQL_IMPORT}`)
     .replace(
       "} from '@prisma/orm-postgres/migration';",

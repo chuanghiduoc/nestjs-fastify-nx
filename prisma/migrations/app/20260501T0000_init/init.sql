@@ -1,6 +1,3 @@
-CREATE INDEX "users_email_trgm_idx" ON "users" USING gin ("email" gin_trgm_ops);
-CREATE INDEX "users_name_trgm_idx" ON "users" USING gin ("name" gin_trgm_ops);
-
 -- Range-partitioned monthly by `createdAt` so retention can drop old months
 -- in O(1) instead of streaming DELETEs. Partition key must participate in
 -- the PK, hence the composite `(id, createdAt)`.
