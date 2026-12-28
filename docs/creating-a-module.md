@@ -42,12 +42,13 @@ The module does not typecheck until the `Products` model exists.
 ## After Generating
 
 1. **Add the model** to `prisma/contract.prisma`.
-   - If the table has an `organizationId` column, add `@@rls` and copy the policy block
-     `stored_files_tenant_isolation`. Lint fails if such a table has no row-level security.
+   - If the table has an `organizationId` column, add `@@rls` and copy the policy blocks
+     `stored_files_tenant_isolation` and `stored_files_system_access`. Lint fails if such a table has no
+     row-level security.
    - If a command updates a row after it reads the row, add a `version` column. Read
      [Concurrent writes](./domain-module-anatomy.md#concurrent-writes).
 2. **Update the migration**: `pnpm db:fold-init`. If your project froze `init`, run
-   `pnpm db:plan --name add-products`. Read [Database Migrations](deployment.md#database-migrations).
+   `pnpm db:plan --name add-products --from <last migration>`. Read [Database Migrations](deployment.md#database-migrations).
 3. **Declare the table owner** in `tableOwners` of `tools/generators/src/eslint-rules/project.map.mjs`. In
    the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`. Lint fails without an owner.
 4. **Import `ProductsModule`** in `apps/api/src/app/app.module.ts` and in

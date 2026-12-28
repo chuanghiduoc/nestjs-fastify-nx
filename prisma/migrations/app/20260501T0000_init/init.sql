@@ -29,6 +29,7 @@ CREATE POLICY "audit_logs_tenant_read" ON "audit_logs" FOR SELECT
   USING ("organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 CREATE POLICY "audit_logs_tenant_write" ON "audit_logs" FOR INSERT
   WITH CHECK ("organizationId" IS NULL OR "organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
+CREATE POLICY "audit_logs_system_access" ON "audit_logs" TO system_access USING (true) WITH CHECK (true);
 
 -- Idempotent partition factory called from the scheduler's daily cron and below to seed the
 -- initial window. `IF NOT EXISTS` covers a repeated tick. Two concurrent calls for a new month can

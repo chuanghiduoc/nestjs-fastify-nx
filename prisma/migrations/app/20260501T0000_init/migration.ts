@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node
 import { readFileSync } from 'node:fs';
-import type { Contract as End } from '../../snapshots/e183c7971c27e06c93453de2f83ecc6ffe47b4bd35276aa8df7d4b608d923967/contract';
-import endContract from '../../snapshots/e183c7971c27e06c93453de2f83ecc6ffe47b4bd35276aa8df7d4b608d923967/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/616ae4f20335e41b4aafd8ee671402facec485e363be682316782188a1e5e602/contract';
+import endContract from '../../snapshots/616ae4f20335e41b4aafd8ee671402facec485e363be682316782188a1e5e602/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -19,6 +19,20 @@ export default class M extends Migration<never, End> {
 
   override get operations() {
     return [
+      rawSql({
+        id: 'roles.sql',
+        label: 'Run roles.sql',
+        operationClass: 'additive',
+        target: { id: 'postgres' },
+        precheck: [],
+        execute: [
+          {
+            description: 'run roles.sql',
+            sql: readFileSync(new URL('roles.sql', import.meta.url), 'utf8').replaceAll('\r\n', '\n'),
+          },
+        ],
+        postcheck: [],
+      }),
       this.createSchema({ schema: 'public' }),
       this.createExtension({ schema: 'public', extension: 'pg_trgm' }),
       this.createTable({
@@ -1189,6 +1203,20 @@ export default class M extends Migration<never, End> {
         schema: 'public',
         table: 'feature_flags',
         policy: {
+          naming: { kind: 'wire', prefix: 'feature_flags_system_access', hash: '06c17170' },
+          tableName: 'feature_flags',
+          namespaceId: 'public',
+          operation: 'all',
+          roles: ['system_access'],
+          using: sql`true`,
+          withCheck: sql`true`,
+          permissive: true,
+        },
+      }),
+      this.createRlsPolicy({
+        schema: 'public',
+        table: 'feature_flags',
+        policy: {
           naming: { kind: 'wire', prefix: 'feature_flags_tenant_isolation', hash: 'fcadf2c1' },
           tableName: 'feature_flags',
           namespaceId: 'public',
@@ -1203,6 +1231,20 @@ export default class M extends Migration<never, End> {
         schema: 'public',
         table: 'notifications',
         policy: {
+          naming: { kind: 'wire', prefix: 'notifications_system_access', hash: '06c17170' },
+          tableName: 'notifications',
+          namespaceId: 'public',
+          operation: 'all',
+          roles: ['system_access'],
+          using: sql`true`,
+          withCheck: sql`true`,
+          permissive: true,
+        },
+      }),
+      this.createRlsPolicy({
+        schema: 'public',
+        table: 'notifications',
+        policy: {
           naming: { kind: 'wire', prefix: 'notifications_tenant_isolation', hash: 'fcadf2c1' },
           tableName: 'notifications',
           namespaceId: 'public',
@@ -1210,6 +1252,20 @@ export default class M extends Migration<never, End> {
           roles: ['public'],
           using: sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`,
           withCheck: sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`,
+          permissive: true,
+        },
+      }),
+      this.createRlsPolicy({
+        schema: 'public',
+        table: 'stored_files',
+        policy: {
+          naming: { kind: 'wire', prefix: 'stored_files_system_access', hash: '06c17170' },
+          tableName: 'stored_files',
+          namespaceId: 'public',
+          operation: 'all',
+          roles: ['system_access'],
+          using: sql`true`,
+          withCheck: sql`true`,
           permissive: true,
         },
       }),

@@ -7,6 +7,7 @@ import {
   deployTestMigrations,
   provisionRuntimeRoles,
   schedulerRoleUrl,
+  verifyTestDatabase,
   withRuntimeRoleScript,
   workerRoleUrl,
 } from '@nestjs-fastify-nx/testing';
@@ -90,6 +91,14 @@ describe('PostgreSQL whose administrator is not a superuser (integration)', () =
 
     expect(visible.flat()).toEqual([{ files: 0 }, { files: 0 }, { files: 2 }]);
   }, 120_000);
+
+  it('still matches the contract after the roles are provisioned', async () => {
+    const url = await createManagedDatabase('verified');
+    deployTestMigrations(url);
+    await provisionRuntimeRoles(server, 'verified', ADMINISTRATOR);
+
+    expect(() => verifyTestDatabase(url)).not.toThrow();
+  });
 
   it('takes away what an older version of the script gave', async () => {
     const url = await createManagedDatabase('upgraded');

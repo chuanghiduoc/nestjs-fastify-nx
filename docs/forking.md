@@ -67,13 +67,14 @@ Do not test row-level security policies, requests without a session or malformed
 
 ## Protect a table that accepts only inserts
 
-`tenant-policies.integration.spec.ts` accepts a table with the tenant policy, or a table that accepts only inserts. Use the second type for a log that the apps write and never read, such as raw webhook deliveries. All its policies are `FOR INSERT`.
+`tenant-policies.integration.spec.ts` accepts a table with the tenant policy, or a table that accepts only inserts. Use the second type for a log that the apps write and never read, such as raw webhook deliveries. All its tenant policies are `FOR INSERT`, and the `_system_access` policy admits the scheduler.
 
 Without an `organizationId` column, admit each row:
 
 ```sql
 ALTER TABLE "webhook_deliveries" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "webhook_deliveries_insert" ON "webhook_deliveries" FOR INSERT WITH CHECK (true);
+CREATE POLICY "webhook_deliveries_system_access" ON "webhook_deliveries" TO system_access USING (true) WITH CHECK (true);
 ```
 
 With an `organizationId` column, the policy must check it, or one organization can write rows for another:
@@ -82,6 +83,7 @@ With an `organizationId` column, the policy must check it, or one organization c
 ALTER TABLE "outgoing_calls" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "outgoing_calls_insert" ON "outgoing_calls" FOR INSERT
   WITH CHECK ("organizationId" IS NULL OR "organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
+CREATE POLICY "outgoing_calls_system_access" ON "outgoing_calls" TO system_access USING (true) WITH CHECK (true);
 ```
 
 Write the rows with `createAndCount()`. PostgreSQL refuses an `INSERT` that returns the row, because no policy admits a read.

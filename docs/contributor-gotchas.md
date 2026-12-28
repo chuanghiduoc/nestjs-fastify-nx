@@ -133,7 +133,8 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
 `docker/postgres/provision-runtime-roles.sh` creates `api_user`, `worker_user` and `scheduler_user`, all `NOBYPASSRLS`. The script is the inventory of what each process can reach. The full split, with Redis and Garage, is in [security.md](./security.md).
 
 - **A scheduler task that touches a new table needs a `GRANT` in the script.** New tables give the scheduler only `MAINTAIN`. The failure is `permission denied for table …`. `apps/scheduler/src/app/app.module.integration.spec.ts` runs each `@Cron()` method as `scheduler_user`: seed a row that your job must process, or the spec does not find the error.
-- **A new table with row-level security needs a run of the script after its migration.** The script creates the policy `system_access`. Without it, the scheduler reads zero rows and gets no error.
+- **A new table with row-level security needs two policies in `contract.prisma`**: the tenant policy, and `<table>_system_access` for the role `system_access`. The script puts the scheduler in that role. Without the second policy, the scheduler reads zero rows and gets no error; `tenant-policies.integration.spec.ts` finds it.
+- **The script never creates a table, a policy or another object of the schema.** `prisma db migrate` compares the database with the contract and refuses each later migration if it finds an undeclared policy.
 - **An idle transaction ends after 40 s.** The limit must stay above `DATABASE_TX_TIMEOUT_MS` and `OUTBOX_TX_TIMEOUT_MS` (30 s).
 - **`ALTER DEFAULT PRIVILEGES` is additive.** To tighten a grant, also emit the `REVOKE`. If you do not, an existing deployment keeps the old privilege.
 - **A cascading delete needs no privilege on the child table.** Do not widen a grant for it. An `INSERT` into partitioned `audit_logs` is checked on the parent only.

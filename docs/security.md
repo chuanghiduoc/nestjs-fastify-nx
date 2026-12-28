@@ -115,7 +115,7 @@ No process holds a credential that it does not use.
   reads a setting that the connection can change. A person with SQL access as `api_user` can read each
   organization and session, and can make a platform administrator. Keep all SQL parameterized, and keep this
   password in the env file of the api only.
-- **The scheduler** reaches all organizations through the policy `system_access`, not through `BYPASSRLS`: a managed
+- **The scheduler** reaches all organizations through the role `system_access`, not through `BYPASSRLS`: a managed
   PostgreSQL does not let its administrator grant that attribute.
 - **The dev stack uses the same roles.** A superuser would bypass row-level security and hide a fault until the
   deploy.
