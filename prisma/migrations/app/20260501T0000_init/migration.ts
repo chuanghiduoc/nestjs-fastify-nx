@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node
 import { readFileSync } from 'node:fs';
-import type { Contract as End } from '../../snapshots/616ae4f20335e41b4aafd8ee671402facec485e363be682316782188a1e5e602/contract';
-import endContract from '../../snapshots/616ae4f20335e41b4aafd8ee671402facec485e363be682316782188a1e5e602/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/7c180acd3c732387a347ea3a8ff8dbdde4a8f931ae8f3f534b6273aaf3309f58/contract';
+import endContract from '../../snapshots/7c180acd3c732387a347ea3a8ff8dbdde4a8f931ae8f3f534b6273aaf3309f58/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -604,6 +604,7 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [
           primaryKey(['id']),
+          checkExpression('users_email_lowercase_rule_7802209b', sql`(email = lower(email))`),
           checkExpression(
             'users_role_rule_7dd997ad',
             sql`(role = ANY (ARRAY['ADMIN'::text, 'USER'::text]))`,
@@ -943,6 +944,20 @@ export default class M extends Migration<never, End> {
       this.createIndex({
         schema: 'public',
         table: 'users',
+        index: 'users_email_trgm_idx_556e2581',
+        expression: sql`"email" gin_trgm_ops`,
+        extras: { type: 'gin' },
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'users',
+        index: 'users_name_trgm_idx_a9e31182',
+        expression: sql`"name" gin_trgm_ops`,
+        extras: { type: 'gin' },
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'users',
         index: 'users_status_statusChangedAt_idx',
         columns: ['status', 'statusChangedAt'],
       }),
@@ -1170,7 +1185,7 @@ export default class M extends Migration<never, End> {
           name: 'term_acceptances_termId_fkey',
           columns: ['termId'],
           references: { schema: 'public', table: 'terms', columns: ['id'] },
-          onDelete: 'cascade',
+          onDelete: 'restrict',
           onUpdate: 'cascade',
         },
       }),

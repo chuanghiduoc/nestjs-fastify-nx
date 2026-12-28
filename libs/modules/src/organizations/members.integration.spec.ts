@@ -111,7 +111,7 @@ describe('organization members', () => {
     { search: 'has_', email: 'has_underscore@test.local' },
     { search: 'full NAME', email: 'named@test.local' },
   ])('are searched for $search as literal text', async ({ search, email }) => {
-    for (const name of ['alpha', '50%off', 'has_underscore', '50-off-hasXunderscore']) {
+    for (const name of ['alpha', '50%off', 'has_underscore', '50-off-hasxunderscore']) {
       await seedMember({ email: `${name}@test.local` });
     }
     await seedMember({ email: 'named@test.local', name: 'Full Name' });
