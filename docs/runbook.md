@@ -248,15 +248,21 @@ The boilerplate changes `20260501T0000_init` in place
 `audit_logs`.
 
 **Diagnostic:** `pnpm prisma db verify --db "$DATABASE_DIRECT_URL"` compares tables, columns, indexes, checks
-and policies. Ignore the three `extra: …/system_access` lines (`feature_flags`, `notifications`,
-`stored_files`): `db-grants` creates this policy, and the contract does not declare it.
+and policies.
 
 **Action:**
 
 1. Restore the edited migration to the content that the database applied.
-2. Write the change as a new migration: `pnpm db:plan --name <slug>`.
+2. Write the change as a new migration: `pnpm db:plan --name <slug> --from <last migration>`.
 3. Publish a migration image with both migrations, and set `MIGRATION_IMAGE` to its digest.
 4. Run `docker compose run --rm migration`.
+
+**`MIGRATION.SCHEMA_VERIFY_FAILED` with `extra: …/system_access`.** An earlier version of `db-grants` created
+this policy, and the contract did not declare it. Now the contract declares `<table>_system_access` for the
+role `system_access`. In the new migration, before the other operations, use `rawSql()` to run the statements of
+`roles.sql`, `DROP POLICY IF EXISTS system_access` on each table with row-level security, and the
+`audit_logs_system_access` statement of `init.sql`. Run `db-grants` immediately after the migration: until then,
+the scheduler sees no rows of these tables.
 
 **Functions and triggers.** `prisma db verify` does not see the objects of `init.sql`. Run this query on the
 live database and on a scratch database of the same PostgreSQL major version with the current migrations.

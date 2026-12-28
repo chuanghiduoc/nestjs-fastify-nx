@@ -19,8 +19,8 @@ export class RowSecurityCheckService implements OnModuleInit {
       SELECT current_user::text AS role,
              bool_and(row_security_active(pg_class.oid)) IS NOT FALSE
              AND NOT EXISTS (
-               SELECT FROM pg_policies
-                WHERE schemaname = 'public' AND current_user = ANY (roles)
+               SELECT FROM pg_roles
+                WHERE rolname = 'system_access' AND pg_has_role(oid, 'USAGE')
              ) AS bound
         FROM pg_class
        WHERE relrowsecurity AND relnamespace = 'public'::regnamespace`

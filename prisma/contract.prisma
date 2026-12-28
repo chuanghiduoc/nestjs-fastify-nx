@@ -7,6 +7,10 @@ capabilities {
 
 extension pg_trgm {}
 
+namespace unbound {
+  role system_access {}
+}
+
 model User {
   id              Uuid           @id @default(sql`uuidv7()`)
   name            String           @default("")
@@ -433,4 +437,25 @@ policy_all feature_flags_tenant_isolation {
   roles     = [public]
   using     = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
   withCheck = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+}
+
+policy_all stored_files_system_access {
+  target    = StoredFile
+  roles     = [system_access]
+  using     = sql`true`
+  withCheck = sql`true`
+}
+
+policy_all notifications_system_access {
+  target    = Notification
+  roles     = [system_access]
+  using     = sql`true`
+  withCheck = sql`true`
+}
+
+policy_all feature_flags_system_access {
+  target    = FeatureFlag
+  roles     = [system_access]
+  using     = sql`true`
+  withCheck = sql`true`
 }

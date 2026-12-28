@@ -33,9 +33,10 @@ SELECT format('CREATE ROLE %I LOGIN', :'scheduler_user')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'scheduler_user') \gexec
 
 -- api_user and worker_user must NOT hold BYPASSRLS: each request and each job carries its organization.
--- scheduler_user is the cross-tenant system path (retention sweeps, outbox relay): the system_access
--- policy at the end of this script lets it reach every organization. PostgreSQL lets only a superuser
--- name SUPERUSER, REPLICATION or BYPASSRLS, so the script names one only to take it away.
+-- scheduler_user is the cross-tenant system path (retention sweeps, outbox relay): the role
+-- system_access, which the migration creates with its policies, lets it reach every organization.
+-- PostgreSQL lets only a superuser name SUPERUSER, REPLICATION or BYPASSRLS, so the script names one
+-- only to take it away.
 ALTER ROLE :"api_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
 ALTER ROLE :"worker_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'worker_password';
 ALTER ROLE :"scheduler_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'scheduler_password';
@@ -77,6 +78,7 @@ REVOKE UPDATE, DELETE ON TABLE "audit_logs" FROM :"api_user";
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"worker_user";
 GRANT SELECT, UPDATE ON TABLE "stored_files" TO :"worker_user";
 
+GRANT system_access TO :"scheduler_user";
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"scheduler_user";
 -- PostgreSQL treats sequences as a separate object class: the REVOKE above does not touch them, so
 -- a deployment provisioned by an earlier revision of this script would keep the blanket sequence
@@ -120,17 +122,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
 -- ensure_audit_log_partition (owned by the admin role); without it VACUUM skips them with a warning.
 ALTER DEFAULT PRIVILEGES FOR ROLE :"admin_user" IN SCHEMA public
   GRANT MAINTAIN ON TABLES TO :"scheduler_user";
-
-SELECT format('DROP POLICY system_access ON %I.%I', schemaname, tablename) FROM pg_policies
-WHERE schemaname = 'public' AND policyname = 'system_access'
-  AND roles <> ARRAY[:'scheduler_user']::name[] \gexec
-SELECT format('CREATE POLICY system_access ON %s TO %I USING (true) WITH CHECK (true)',
-  tenant_table.oid::regclass, :'scheduler_user')
-FROM pg_class AS tenant_table
-WHERE relrowsecurity AND NOT relispartition AND relnamespace = 'public'::regnamespace
-  AND NOT EXISTS (
-    SELECT FROM pg_policy WHERE polrelid = tenant_table.oid AND polname = 'system_access'
-  ) \gexec
 SQL
 do
   if [ "$attempt" -ge 20 ]; then

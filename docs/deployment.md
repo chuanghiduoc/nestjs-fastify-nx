@@ -39,6 +39,7 @@ The boilerplate keeps one migration, `20260501T0000_init`, which creates the ful
 | -------------------------------------------- | ------------------- | --------------------------------------------------------------------- |
 | `prisma/contract.prisma`                     | You                 | Models, checks, partial indexes, row-level security policies          |
 | `app/20260501T0000_init/init.sql`            | You                 | SQL that the contract cannot express: triggers, functions, partitions |
+| `app/20260501T0000_init/roles.sql`           | You                 | The database roles that the policies of the contract name             |
 | `migration.ts`, `migration.json`, `ops.json` | `pnpm db:fold-init` | The operations that Prisma runs                                       |
 | `prisma/migrations/snapshots/`               | `pnpm db:fold-init` | The contract that `migration.ts` imports                              |
 
@@ -63,7 +64,7 @@ To change the schema:
 Stop the fold before the first deploy to a database with data to keep:
 
 1. [Freeze the migrations that a database ran](./forking.md#freeze-the-migrations-that-a-database-ran).
-2. For each later schema change, edit `contract.prisma`, then run `pnpm db:generate` and `pnpm db:plan --name <slug>`. This writes a migration and does not apply it.
+2. For each later schema change, edit `contract.prisma`, then run `pnpm db:generate` and `pnpm db:plan --name <slug> --from <last migration>`, for example `--from 20260501T0000_init`. This writes a migration and does not apply it.
 3. Add custom SQL to the new `migration.ts` with `rawSql()`, and run the file with `node` to write `ops.json` again.
 4. Run `pnpm db:deploy` to apply it.
 
@@ -420,5 +421,5 @@ Use two accounts. The owner of the tables runs the migrations. Each app uses its
 The migration and `provision-runtime-roles.sh` need an account that owns the database and has `CREATEROLE`. It does not need to be a superuser. `managed-postgres.integration.spec.ts` tests this on PostgreSQL 19, not on the providers themselves.
 
 1. Set `POSTGRES_ADMIN_HOST` and `POSTGRES_ADMIN_PORT`.
-2. Run the migration, then `db-grants`, after each release that changes the schema. Until `db-grants` runs, a new table with row-level security shows no rows to the scheduler.
+2. Run the migration, then `db-grants`, after each release that changes the schema. Until `db-grants` runs, the scheduler cannot read a new table.
 3. The notice `pg_stat_statements is not registered` is harmless. To get the statistics, ask the administrator to run `CREATE EXTENSION pg_stat_statements`. For a self-hosted server, use [`examples/postgres-with-stats/`](../examples/postgres-with-stats/).

@@ -4,7 +4,7 @@ export { DatabaseCleaner } from './lib/helpers/database-cleaner';
 export { untilLockWaits } from './lib/helpers/lock-race';
 export { rawSqlStub, type StubbedStatement } from './lib/helpers/raw-sql-stub';
 export { withDatabase, type SqlRunner } from './lib/helpers/sql-runner';
-export { deployTestMigrations } from './lib/helpers/deploy-test-migrations';
+export { deployTestMigrations, verifyTestDatabase } from './lib/helpers/deploy-test-migrations';
 export { createModuleHarness } from './lib/helpers/module-harness';
 export type {
   HarnessPrisma,

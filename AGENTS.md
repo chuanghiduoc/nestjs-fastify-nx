@@ -54,7 +54,7 @@ Read `docs/domain-module-anatomy.md` before you create, promote, or restructure 
 
 After `gen:module`, complete these steps in the same change. Details: `docs/creating-a-module.md`.
 
-1. Add the model to `prisma/contract.prisma`, then run `pnpm db:fold-init`. A model with an `organizationId` column needs `@@rls` and a `policy_all` block in the same file.
+1. Add the model to `prisma/contract.prisma`, then run `pnpm db:fold-init`. A model with an `organizationId` column needs `@@rls` and two `policy_all` blocks in the same file: tenant isolation and system access.
 2. Add the owner of the model to `tableOwners` in `project.map.mjs`. In the boilerplate itself, use `TABLE_OWNERS` in `table-ownership.map.mjs`.
 3. Import the module in `apps/api/src/app/app.module.ts` and in `apps/api/src/common/swagger/codegen-app.module.ts`. Then run `pnpm codegen:full`.
 4. Replace the example fields and operations with the real ones. Give the permissions to the roles that need them.

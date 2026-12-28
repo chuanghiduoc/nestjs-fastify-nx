@@ -15,7 +15,7 @@ const TENANT_OR_NONE_CHECK = `("organizationId" IS NULL OR ${TENANT_CHECK})`;
 const STANDARD_TABLE = 'tenant_policy_standard';
 const INSERT_TABLE = 'tenant_policy_insert';
 const PROBE_TABLE = 'tenant_policy_probe';
-const SCHEDULER_ROLE = 'scheduler_user';
+const SYSTEM_ROLE = 'system_access';
 const REFUSED = /row-level security/i;
 
 const ORG = generateId();
@@ -64,7 +64,7 @@ async function readProtectedTables(client: Client): Promise<ProtectedTable[]> {
       LEFT JOIN pg_policies policy
         ON policy.schemaname = 'public'
        AND policy.tablename = pg_class.relname
-       AND policy.roles <> '{${SCHEDULER_ROLE}}'
+       AND policy.roles <> '{${SYSTEM_ROLE}}'
      WHERE pg_class.relrowsecurity
        AND NOT pg_class.relispartition
        AND pg_class.relnamespace = 'public'::regnamespace
@@ -102,6 +102,27 @@ async function tablesWithAnotherPolicy(client: Client): Promise<string[]> {
     .map(({ name }) => name);
 }
 
+async function tablesClosedToTheSystem(client: Client): Promise<string[]> {
+  const { rows } = await client.query<{ name: string }>(`
+    SELECT relname AS name
+      FROM pg_class
+     WHERE relrowsecurity
+       AND NOT relispartition
+       AND relnamespace = 'public'::regnamespace
+       AND NOT EXISTS (
+         SELECT FROM pg_policies
+          WHERE schemaname = 'public'
+            AND tablename = relname
+            AND roles = '{${SYSTEM_ROLE}}'
+            AND permissive = 'PERMISSIVE'
+            AND cmd = 'ALL'
+            AND qual = 'true'
+            AND with_check = 'true'
+       )
+     ORDER BY relname`);
+  return rows.map(({ name }) => name);
+}
+
 describe('tenant policies', () => {
   let database: TestDatabase;
   let owner: Client;
@@ -133,6 +154,12 @@ describe('tenant policies', () => {
 
     it('are the standard policy', async () => {
       expect(await tablesWithAnotherPolicy(owner)).toEqual([]);
+    });
+
+    it('admit the system role to every row', async () => {
+      const probes = [STANDARD_TABLE, INSERT_TABLE];
+
+      expect(await tablesClosedToTheSystem(owner)).toEqual(probes.sort());
     });
 
     it.each([

@@ -33,7 +33,7 @@ else
   sec::log "Folder module scaffolded into libs/modules/src/${NAME}/"
   sec::warn "The module does not typecheck until you complete these steps:"
   sec::log "1. Add the Prisma model to prisma/contract.prisma"
-  sec::log "2. Add the tenant policy in the same file. Copy stored_files_tenant_isolation. Then run: pnpm db:fold-init"
+  sec::log "2. Add the policies in the same file. Copy stored_files_tenant_isolation and stored_files_system_access. Then run: pnpm db:fold-init"
   sec::log "3. Add the model to tableOwners in tools/generators/src/eslint-rules/project.map.mjs"
   sec::log "4. Import the module in apps/api/src/app/app.module.ts"
   sec::log "5. Import the module in apps/api/src/common/swagger/codegen-app.module.ts, then run: pnpm codegen:full"

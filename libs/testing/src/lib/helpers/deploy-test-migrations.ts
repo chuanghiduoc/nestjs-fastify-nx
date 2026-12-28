@@ -41,10 +41,18 @@ export function buildMigrationEnv(
   return env;
 }
 
-export function deployTestMigrations(databaseUrl: string): void {
-  execFileSync(process.execPath, [resolvePrismaCli(), 'db', 'migrate', '--no-advance-ref'], {
+function runPrisma(databaseUrl: string, args: readonly string[]): void {
+  execFileSync(process.execPath, [resolvePrismaCli(), ...args], {
     cwd: resolveWorkspaceRoot(),
     env: buildMigrationEnv(process.env, databaseUrl),
     stdio: 'inherit',
   });
+}
+
+export function deployTestMigrations(databaseUrl: string): void {
+  runPrisma(databaseUrl, ['db', 'migrate', '--no-advance-ref']);
+}
+
+export function verifyTestDatabase(databaseUrl: string): void {
+  runPrisma(databaseUrl, ['db', 'verify']);
 }
