@@ -1,10 +1,10 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Processor } from '@nestjs/bullmq';
 import { CommandBus } from '@nestjs/cqrs';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError, type Job } from 'bullmq';
 import { ClsService } from 'nestjs-cls';
 import { REQUEST_CONTEXT_KEYS, type RequestContextStore } from '@nestjs-fastify-nx/core';
+import { QueueProcessor } from '@nestjs-fastify-nx/infra/redis';
 import { QUEUE_NAMES, positiveIntEnv } from '@nestjs-fastify-nx/shared';
 import {
   VerifyUploadCommand,
@@ -12,17 +12,14 @@ import {
   type UploadVerificationRequest,
 } from '@nestjs-fastify-nx/modules/upload';
 import type { WorkerEnvConfig } from '../../config/env.validation';
-import { applyWorkerConcurrency } from './apply-worker-concurrency';
 
-// Seed only — decorator options evaluate before ConfigModule parses .env; see applyWorkerConcurrency.
+// Seed only — decorator options evaluate before ConfigModule parses .env; see EmailNotificationProcessor.
 const UPLOAD_CONCURRENCY = positiveIntEnv('WORKER_UPLOAD_CONCURRENCY', 5);
 
 // Transport adapter only: the stored-file state machine, the signature check and the scan sequence
 // live in VerifyUploadCommand, which the api's confirm flow shares.
 @Processor(QUEUE_NAMES.UPLOAD_VERIFICATION, { concurrency: UPLOAD_CONCURRENCY })
-export class UploadVerificationProcessor extends WorkerHost implements OnApplicationBootstrap {
-  private readonly logger = new Logger(UploadVerificationProcessor.name);
-
+export class UploadVerificationProcessor extends QueueProcessor {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly config: ConfigService<WorkerEnvConfig, true>,
@@ -31,12 +28,8 @@ export class UploadVerificationProcessor extends WorkerHost implements OnApplica
     super();
   }
 
-  onApplicationBootstrap(): void {
-    applyWorkerConcurrency(
-      this,
-      this.config.get('WORKER_UPLOAD_CONCURRENCY', { infer: true }),
-      this.logger,
-    );
+  get concurrency(): number {
+    return this.config.get('WORKER_UPLOAD_CONCURRENCY', { infer: true });
   }
 
   async process(job: Job<UploadVerificationRequest>): Promise<void> {

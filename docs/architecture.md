@@ -144,8 +144,9 @@ The link in the email is `${FRONTEND_BASE_URL}<page>?token=<t>`.
 
 ### Auth rate limit
 
-`@fastify/rate-limit` limits each `/api/auth/*` route by client network. The routes that name an
-address also have a bucket for each account. For the routes and the variables, read
+`@fastify/rate-limit` limits the credential routes, and the routes that send mail or need no session, by client
+network. It limits the other `/api/auth/*` routes by session. The routes that name an address also have a bucket
+for each account. For the routes and the variables, read
 [Rate Limiting](./environment.md#rate-limiting--request-body-limits).
 
 - Register the limiter before the Better Auth handler. That handler calls `reply.hijack()`, which skips

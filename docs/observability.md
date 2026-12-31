@@ -109,10 +109,23 @@ about 3 on the readiness probe.
 ## Sentry and OpenTelemetry
 
 Set `SENTRY_TRACES_SAMPLE_RATE=0` when `OTEL_ENABLED=true`. If both trace, they make unrelated trace ids, and the
-app shows a warning at startup. Find a Sentry error through its `requestId` tag.
+app shows a warning at startup. Find the Sentry error of an api request through its `requestId` tag.
 
 - **Better Auth** answers its own failures without a throw. `logBetterAuth` sends a report to Sentry only at error
   level, with an `Error` object, and when the client did not cause it. All other reports stay in the log.
+- **A job that failed for good** makes one event, with the tags `queue`, `jobName` and `jobId`. "For good" means:
+  no attempt is left, `UnrecoverableError`, or stalled past the limit. A failure that BullMQ will retry makes no
+  event. The replica that ran the last attempt sends it, so more replicas do not add events.
+- **A cron run that throws** makes one event with the tag `cron`, the label of the job. The next tick runs as usual.
+- **The worker and the scheduler set `reportsRepeatedErrors`.** By default, Sentry drops an error that equals the one
+  before it, whatever its tags. A cron job that fails each night in the same way would then make one event, and only
+  the first job of a mail outage would be visible. In an outage, expect one event for each failed job.
+- **Job data is never in an event**, because an email job holds an address and a secret link. The error text is
+  sent, and `beforeSend` in `start-sentry.ts` removes addresses and values such as `token=…` from it. It does not
+  recognize a secret in the path of a link, so never put job data in an error message.
+- **Do not load Sentry before the other imports to get these reports.** The SDK would then wrap each `@Processor`
+  and report every retry, and the result would depend on the module order in the webpack bundle. `startSentry()`
+  stays after the imports, and `QueueConsumers` and `LeaderJobRunner` send the reports.
 - **A request that the watchdog answered with `503`** makes one event. If its handler finishes later, it makes only
   a warning. If the handler fails later, Sentry gets that error too.
 
@@ -201,7 +214,11 @@ docker run --rm --entrypoint promtool \
 curl -X POST http://localhost:9090/-/reload
 ```
 
-No Alertmanager is configured. Add one under `alerting:` in `docker/prometheus/prometheus.yml` to send the alerts.
+No Alertmanager is configured, so an alert reaches nobody. Before production:
+
+1. Add an Alertmanager under `alerting:` in `docker/prometheus/prometheus.yml`, with a route to your team.
+2. Set `SENTRY_DSN` on the worker and the scheduler, not only on the api, and add an alert rule in Sentry. Without
+   it, a failed job or cron run is only in the log, and a failed job also in its dead-letter queue.
 
 ### Add / edit a Grafana dashboard
 

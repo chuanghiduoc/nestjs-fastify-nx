@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
@@ -6,9 +6,9 @@ import { GqlThrottlerGuard } from '../common/throttler/gql-throttler.guard';
 import { SentryModule } from '@sentry/nestjs/setup';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
 import { DatabaseModule, RowSecurityCheckService } from '@nestjs-fastify-nx/infra/database';
-import { RedisQueueModule } from '@nestjs-fastify-nx/infra/redis';
+import { QueueConsumers, RedisQueueModule } from '@nestjs-fastify-nx/infra/redis';
 import { MessagingModule } from '@nestjs-fastify-nx/infra/messaging';
-import { TracingShutdown } from '@nestjs-fastify-nx/infra/observability';
+import { reportFailure, TracingShutdown } from '@nestjs-fastify-nx/infra/observability';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
 import { BetterAuthGuard, ApiKeyGuard, RolesGuard } from '@nestjs-fastify-nx/infra/auth';
 import { AuthorizationModule, PermissionGuard } from '@nestjs-fastify-nx/infra/authorization';
@@ -104,4 +104,10 @@ import { AppController } from './app.controller';
     IdleConnectionSweeper,
   ],
 })
-export class AppModule {}
+export class AppModule implements OnApplicationBootstrap {
+  constructor(private readonly queues: QueueConsumers) {}
+
+  onApplicationBootstrap(): void {
+    this.queues.start(reportFailure);
+  }
+}

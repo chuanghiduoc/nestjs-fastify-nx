@@ -1,17 +1,19 @@
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { LeaderJobRunner } from './leader-job.runner';
+import { LeaderJobRunner, REPORT_CRON_FAILURE } from './leader-job.runner';
 import { SchedulerLeaderService } from './scheduler-leader.service';
 
 function setup() {
   const isLeader = vi.fn().mockReturnValue(true);
   const runAsSystem = vi.fn((work: () => Promise<unknown>) => work());
+  const reportFailure = vi.fn();
   const runner = new LeaderJobRunner(
     { isLeader } as unknown as SchedulerLeaderService,
     { runAsSystem } as unknown as PrismaService,
+    reportFailure,
   );
-  return { runner, isLeader, runAsSystem };
+  return { runner, isLeader, runAsSystem, reportFailure };
 }
 
 function deferred() {
@@ -35,6 +37,7 @@ async function startScheduler(order: string[]) {
     providers: [
       { provide: SchedulerLeaderService, useClass: Leadership },
       { provide: PrismaService, useClass: Database },
+      { provide: REPORT_CRON_FAILURE, useValue: vi.fn() },
       LeaderJobRunner,
     ],
   }).compile();
@@ -85,8 +88,8 @@ describe('LeaderJobRunner', () => {
     expect(job).toHaveBeenCalledTimes(2);
   });
 
-  it('logs a failure and lets the next tick run', async () => {
-    const { runner } = setup();
+  it('logs and reports a failure one time, and lets the next tick run', async () => {
+    const { runner, reportFailure } = setup();
     const failure = new Error('blip');
     const error = vi.spyOn(runner['logger'], 'error').mockImplementation(() => undefined);
     const job = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(undefined);
@@ -95,6 +98,7 @@ describe('LeaderJobRunner', () => {
     await runner.run('Test job', job);
 
     expect(error).toHaveBeenCalledExactlyOnceWith({ err: failure }, 'Test job failed');
+    expect(reportFailure).toHaveBeenCalledExactlyOnceWith(failure, { cron: 'Test job' });
     expect(job).toHaveBeenCalledTimes(2);
   });
 

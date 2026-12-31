@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
 import type { Logger } from 'nestjs-pino';
-import fastifyRateLimit, { type RateLimitPluginOptions } from '@fastify/rate-limit';
+import fastifyRateLimit, {
+  type RateLimitOptions,
+  type RateLimitPluginOptions,
+} from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteShorthandOptions } from 'fastify';
 import type { IncomingMessage } from 'node:http';
 import type Redis from 'ioredis';
@@ -39,8 +42,16 @@ export const STRICT_RATE_LIMITED_AUTH_PATHS = new Set([
   '/api/auth/two-factor/verify-backup-code',
 ]);
 
-export const INVITATION_PATH = '/api/auth/organization/invite-member';
+const INVITATION_PATH = '/api/auth/organization/invite-member';
 export const CHANGE_EMAIL_PATH = '/api/auth/change-email';
+
+export const NETWORK_LIMITED_LOOSE_AUTH_PATHS: ReadonlySet<string> = new Set([
+  INVITATION_PATH,
+  '/api/auth/sign-in/social',
+  '/api/auth/callback/:id',
+  '/api/auth/reset-password/:token',
+  '/api/auth/verify-email',
+]);
 
 const MAILBOX_LIMITED_PATHS: ReadonlySet<string> = new Set([
   ...STRICT_AUTH_PATHS,
@@ -52,8 +63,16 @@ export const RETRY_AFTER_AUTH_UNAVAILABLE_SECONDS = 5;
 
 const AUTH_PREFIX = '/api/auth/';
 const SIGN_IN_PATH = '/api/auth/sign-in/email';
+const SESSION_READ = 'get-session';
+const SESSION_KEY_PREFIX = 'session:';
 
 const keyByClientNetwork = (req: FastifyRequest): string => clientNetworkKey(req.ip);
+
+const sha256Hex = (value: string): string => createHash('sha256').update(value).digest('hex');
+
+function isSessionRead(req: FastifyRequest): boolean {
+  return (req.params as Record<string, string | undefined>)['*'] === SESSION_READ;
+}
 
 function isCanonicalPath(url: string): boolean {
   const path = url.split('?', 1)[0];
@@ -85,8 +104,7 @@ function describesItsOriginPlainly(req: FastifyRequest): boolean {
 }
 
 function accountBucketKey(route: string, email: string): string {
-  const account = createHash('sha256').update(email).digest('hex');
-  return `auth:account:${route.slice(AUTH_PREFIX.length)}:${account}`;
+  return `auth:account:${route.slice(AUTH_PREFIX.length)}:${sha256Hex(email)}`;
 }
 
 function attemptBucketKey(
@@ -108,13 +126,16 @@ export interface AuthRateLimitConfig {
   readonly authRateLimitWindowMs: number;
   readonly authRateLimitFailOpen: boolean;
   readonly authSessionRateLimitMax: number;
+  readonly authSessionNetworkRateLimitMax: number;
   readonly authSessionRateLimitWindowMs: number;
+  readonly readSessionToken: (req: FastifyRequest) => Promise<string | undefined>;
   readonly knownDevices: KnownDevices;
 }
 
 export interface AuthRouteConfigs {
   readonly strictAuthRouteConfig: RouteShorthandOptions;
   readonly looseAuthRouteConfig: RouteShorthandOptions;
+  readonly networkLimitedAuthRouteConfig: RouteShorthandOptions;
   readonly settleAuthAttempt: AuthAttemptSettler;
 }
 
@@ -133,7 +154,7 @@ export async function registerAuthRateLimits(
   await fastify.register(fastifyRateLimit, networkLimiterOptions(redis, config));
   fastify.addHook('onRequest', refuseUnroutableRequest);
 
-  // The network limit counts each client network per route. This account bucket counts one
+  // The network limit of a credential route counts each client network. This account bucket counts one
   // normalized address per route: the resolved route must be in MAILBOX_LIMITED_PATHS and carry
   // the address in `newEmail` for CHANGE_EMAIL_PATH or `email` elsewhere. A request without a
   // nonempty address is not charged; a normal reset-password request has only a token and a new
@@ -143,16 +164,63 @@ export async function registerAuthRateLimits(
 
   return {
     strictAuthRouteConfig: routeLimit(config.authIpRateLimitMax, config.authRateLimitWindowMs),
-    looseAuthRouteConfig: routeLimit(
-      config.authSessionRateLimitMax,
-      config.authSessionRateLimitWindowMs,
-    ),
+    ...createLooseRouteConfigs(fastify, config),
     settleAuthAttempt: accountLimiter.settle,
   };
 }
 
 function routeLimit(max: number, timeWindow: number): RouteShorthandOptions {
   return { config: { rateLimit: { max, timeWindow, keyGenerator: keyByClientNetwork } } };
+}
+
+function createLooseRouteConfigs(
+  fastify: FastifyInstance,
+  config: AuthRateLimitConfig,
+): Pick<AuthRouteConfigs, 'looseAuthRouteConfig' | 'networkLimitedAuthRouteConfig'> {
+  const timeWindow = config.authSessionRateLimitWindowMs;
+  const countAgainstCeiling = fastify.createRateLimit({
+    max: config.authSessionNetworkRateLimitMax,
+    timeWindow,
+    keyGenerator: (req) => `auth-loose-network:${keyByClientNetwork(req)}`,
+  });
+
+  const enforceCeiling = async (req: FastifyRequest, reply: FastifyReply) => {
+    const ceiling = await countAgainstCeiling(req);
+    if (ceiling.isAllowed) return;
+    if (ceiling.isExceeded) return sendProblem(req, reply, limitExceeded(ceiling.max, ceiling.ttl));
+    reply.headers({
+      'x-ratelimit-limit': ceiling.max,
+      'x-ratelimit-remaining': ceiling.remaining,
+      'x-ratelimit-reset': ceiling.ttlInSeconds,
+    });
+  };
+
+  const looseLimit: RateLimitOptions = {
+    max: config.authSessionRateLimitMax,
+    timeWindow,
+    keyGenerator: keyByClientNetwork,
+    onExceeded: (req) => void countAgainstCeiling(req, { refund: true }),
+  };
+
+  return {
+    networkLimitedAuthRouteConfig: {
+      onRequest: enforceCeiling,
+      config: { rateLimit: looseLimit },
+    },
+    looseAuthRouteConfig: {
+      onRequest: enforceCeiling,
+      config: {
+        rateLimit: {
+          ...looseLimit,
+          keyGenerator: async (req) => {
+            const token = await config.readSessionToken(req);
+            return token ? `${SESSION_KEY_PREFIX}${sha256Hex(token)}` : keyByClientNetwork(req);
+          },
+          allowList: (req, key) => isSessionRead(req) && !key.startsWith(SESSION_KEY_PREFIX),
+        },
+      },
+    },
+  };
 }
 
 function networkLimiterOptions(
@@ -248,7 +316,7 @@ function createAccountLimiter(
       try {
         const { count, ttlMs } = await redisFixedWindowIncr(redis, key, authRateLimitWindowMs);
         if (count > authRateLimitMax) {
-          return sendProblem(req, reply, accountLimitExceeded(authRateLimitMax, ttlMs));
+          return sendProblem(req, reply, limitExceeded(authRateLimitMax, ttlMs));
         }
         if (matchedRoute === SIGN_IN_PATH) signInAttempts.set(req.raw, key);
         return;
@@ -269,7 +337,7 @@ function createAccountLimiter(
   };
 }
 
-function accountLimitExceeded(limit: number, ttlMs: number): SendProblemArgs {
+function limitExceeded(limit: number, ttlMs: number): SendProblemArgs {
   const retryAfter = Math.max(1, Math.ceil(ttlMs / 1000));
   return {
     status: HttpStatus.TOO_MANY_REQUESTS,

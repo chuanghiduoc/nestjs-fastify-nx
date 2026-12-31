@@ -8,7 +8,7 @@ import {
   resetRateLimitBudget,
   type TestAppContext,
 } from '../test-app';
-import { mailedToken, signUp } from './security-helpers';
+import { mailedToken, signedSessionToken, signUp } from './security-helpers';
 
 const PASSWORD = 'password1234';
 const WRONG_PASSWORD = 'wrong-password-000';
@@ -322,6 +322,22 @@ describe('Auth rate-limit parity', () => {
     const res = await request(ctx.app.getHttpServer()).post(path).send({});
 
     expect(res.headers['x-ratelimit-limit']).toBe(process.env['AUTH_IP_RATE_LIMIT_MAX']);
+  });
+
+  it('limits the session reads of one user and not of another user on the same address', async () => {
+    const heavy = await signUp(ctx, 'heavy-reader');
+    const other = await signUp(ctx, 'other-reader');
+    const read = (header: string, value: string) =>
+      request(ctx.app.getHttpServer()).get('/api/auth/get-session').set(header, value);
+    const sessionLimit = Number(process.env['AUTH_SESSION_RATE_LIMIT_MAX']);
+    for (let attempt = 0; attempt < sessionLimit; attempt += 1) {
+      await read('Cookie', heavy.cookie).expect(200);
+    }
+
+    await read('Cookie', heavy.cookie).expect(429);
+    await read('Authorization', `Bearer ${signedSessionToken(heavy.cookie)}`).expect(429);
+    const res = await read('Cookie', other.cookie).expect(200);
+    expect(res.body.user.id).toBe(other.userId);
   });
 
   it('still serves a canonical path that carries a query string', async () => {

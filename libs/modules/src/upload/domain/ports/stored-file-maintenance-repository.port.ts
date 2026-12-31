@@ -51,7 +51,6 @@ export interface UnverifiedFile {
 
 export interface StoredFileMaintenanceRepositoryPort {
   findStale(scan: StaleFileScan): Promise<ReclaimableFile[]>;
-  findWithoutUser(scan: FileScan): Promise<ReclaimableFile[]>;
   findWithoutOrganization(scan: FileScan): Promise<ReclaimableFile[]>;
   findDeleted(scan: FileScan): Promise<DeletedFile[]>;
   findAwaitingVerification(scan: FileScan): Promise<UnverifiedFile[]>;

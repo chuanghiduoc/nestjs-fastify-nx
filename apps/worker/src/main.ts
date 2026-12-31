@@ -4,7 +4,11 @@ import { Logger } from 'nestjs-pino';
 import { reportFatalError, startSentry } from '@nestjs-fastify-nx/infra/observability';
 import { AppModule } from './app/app.module';
 
-startSentry({ serviceName: 'nestjs-fastify-worker', tracesSampleRateDefault: 0.1 });
+startSentry({
+  serviceName: 'nestjs-fastify-worker',
+  tracesSampleRateDefault: 0.1,
+  reportsRepeatedErrors: true,
+});
 
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(AppModule, {

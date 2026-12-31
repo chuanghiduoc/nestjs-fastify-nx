@@ -21,10 +21,14 @@ import {
 // (and root) in lockstep. Operators can still override APP_VERSION/APP_NAME via env.
 import pkg from '../../package.json';
 import { parseCommaSeparatedList } from '../common/http/comma-separated-list';
-import { isCompilableTrustedProxyList } from '../common/http/trusted-proxies';
+import {
+  isCompilableTrustedProxyList,
+  trustedProxyAddresses,
+} from '../common/http/trusted-proxies';
 
 const STORED_FILE_SIZE_COLUMN_MAX_BYTES = 2_147_483_647;
 const UPLOAD_CONCURRENCY_MAX = 1000;
+const DEFAULT_SESSION_NETWORK_CEILING = 600;
 
 function uploadConcurrencyEnv(fallback: number) {
   return z
@@ -109,14 +113,14 @@ const envShape = z.object({
   ERROR_DOCS_BASE_URL: z.url().optional(),
   HTTP_MAX_EVENT_LOOP_DELAY_MS: z.coerce.number().int().min(10).max(60_000).default(1_000),
   CORS_ORIGINS: z.string().default('').transform(parseCommaSeparatedList),
-  // Wrong value lets attacker spoof req.ip and bypass rate limits. Empty trusts no proxy at all.
+  // Wrong value lets attacker spoof req.ip and bypass rate limits. Empty and `none` trust no proxy at all.
   TRUST_PROXY_CIDRS: z
     .string()
     .default('')
     .transform(parseCommaSeparatedList)
-    .refine(isCompilableTrustedProxyList, {
+    .refine((values) => isCompilableTrustedProxyList(trustedProxyAddresses(values)), {
       error:
-        'TRUST_PROXY_CIDRS must be a comma-separated list of IPs, CIDR ranges, or proxy-addr presets (loopback, linklocal, uniquelocal)',
+        'TRUST_PROXY_CIDRS must be a comma-separated list of IPs, CIDR ranges, or proxy-addr presets (loopback, linklocal, uniquelocal), or only the word none',
     }),
   // Per-IP WebSocket cap — prevents a single client from OOMing the gateway.
   WS_CONNECTION_LIMIT_PER_IP: z.coerce.number().int().min(1).default(50),
@@ -144,6 +148,7 @@ const envShape = z.object({
   AUTH_IP_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(50),
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(900_000),
   AUTH_SESSION_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(60),
+  AUTH_SESSION_NETWORK_RATE_LIMIT_MAX: z.coerce.number().int().min(1).optional(),
   AUTH_SESSION_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
   AUTH_RATE_LIMIT_FAIL_OPEN: envFlag('false'),
 
@@ -217,6 +222,12 @@ const PRODUCTION_REQUIREMENTS: readonly ProductionRequirement[] = [
     message: 'CORS_ORIGINS must list at least one allowed origin in production',
     isMet: (env) => env.CORS_ORIGINS.length > 0,
   },
+  {
+    path: 'TRUST_PROXY_CIDRS',
+    message:
+      'TRUST_PROXY_CIDRS must list the proxies in front of the api in production, or be none if clients connect directly — without it every client behind a proxy shares one rate limit',
+    isMet: (env) => env.TRUST_PROXY_CIDRS.length > 0,
+  },
 ];
 
 function refineIdempotencyLock(data: EnvValues, ctx: z.RefinementCtx): void {
@@ -236,9 +247,21 @@ function refineIdempotencyLock(data: EnvValues, ctx: z.RefinementCtx): void {
   }
 }
 
-const envSchema = envShape.superRefine((data, ctx) => {
+function refineSessionNetworkCeiling(data: EnvValues, ctx: z.RefinementCtx): void {
+  const { AUTH_SESSION_NETWORK_RATE_LIMIT_MAX: ceiling, AUTH_SESSION_RATE_LIMIT_MAX: limit } = data;
+  if (ceiling === undefined || ceiling >= limit) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['AUTH_SESSION_NETWORK_RATE_LIMIT_MAX'],
+    message:
+      'AUTH_SESSION_NETWORK_RATE_LIMIT_MAX must not be lower than AUTH_SESSION_RATE_LIMIT_MAX, because one session counts against both',
+  });
+}
+
+function refineEnvironment(data: EnvValues, ctx: z.RefinementCtx): void {
   refineDatabasePoolBounds(data, ctx);
   refineIdempotencyLock(data, ctx);
+  refineSessionNetworkCeiling(data, ctx);
 
   if (data.NODE_ENV !== 'production') return;
 
@@ -249,7 +272,15 @@ const envSchema = envShape.superRefine((data, ctx) => {
   for (const { path, message, isMet } of PRODUCTION_REQUIREMENTS) {
     if (!isMet(data)) ctx.addIssue({ code: 'custom', path: [path], message });
   }
-});
+}
+
+const envSchema = envShape.superRefine(refineEnvironment).transform((env) => ({
+  ...env,
+  AUTH_SESSION_NETWORK_RATE_LIMIT_MAX:
+    env.AUTH_SESSION_NETWORK_RATE_LIMIT_MAX ??
+    Math.max(DEFAULT_SESSION_NETWORK_CEILING, env.AUTH_SESSION_RATE_LIMIT_MAX),
+  TRUST_PROXY_CIDRS: trustedProxyAddresses(env.TRUST_PROXY_CIDRS),
+}));
 
 export type EnvConfig = z.infer<typeof envSchema>;
 

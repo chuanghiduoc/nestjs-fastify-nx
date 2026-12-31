@@ -126,25 +126,35 @@ A provider is active only when both of its variables are set. Register the callb
 
 ## Application
 
-| Variable                   | Default                               | Notes                                                                                                                       |
-| -------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                 | `development`                         | `development`, `production` or `test`                                                                                       |
-| `APP_NAME` / `APP_VERSION` | `nestjs-fastify-nx` / package version | Shown at `GET /`                                                                                                            |
-| `HOST` / `PORT`            | `0.0.0.0` / `3000`                    | Listen address of the api. A container needs `0.0.0.0`                                                                      |
-| `API_BASE_URL`             | `http://localhost:3000`               | Target of the generated client in SSR/Node. Origin only: a path is sent twice                                               |
-| `TRUST_PROXY_CIDRS`        | —                                     | IPs, CIDRs or presets whose `X-Forwarded-For` is trusted. List only addresses that a client cannot connect from             |
-| `TZ`                       | `UTC`                                 | IANA timezone of the containers. The runtime database roles stay on UTC                                                     |
-| `THROTTLER_ENABLED`        | `true`                                | Global rate limiter                                                                                                         |
-| `THROTTLER_LIMIT`          | `100`                                 | Requests per window. WebSocket handshakes have their own counter with this limit, or `WS_CONNECTION_LIMIT_PER_IP` if larger |
-| `THROTTLER_TTL`            | `60`                                  | Window in seconds                                                                                                           |
-| `THROTTLER_FAIL_OPEN`      | `true`                                | Allow traffic when the throttler Redis is down                                                                              |
+| Variable                   | Default                               | Notes                                                                                                                                                                   |
+| -------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                 | `development`                         | `development`, `production` or `test`                                                                                                                                   |
+| `APP_NAME` / `APP_VERSION` | `nestjs-fastify-nx` / package version | Shown at `GET /`                                                                                                                                                        |
+| `HOST` / `PORT`            | `0.0.0.0` / `3000`                    | Listen address of the api. A container needs `0.0.0.0`                                                                                                                  |
+| `API_BASE_URL`             | `http://localhost:3000`               | Target of the generated client in SSR/Node. Origin only: a path is sent twice                                                                                           |
+| `TRUST_PROXY_CIDRS`        | —                                     | **Prod.** IPs, CIDRs or presets whose `X-Forwarded-For` is trusted, or `none` if no proxy is in front of the api. List only addresses that a client cannot connect from |
+| `TZ`                       | `UTC`                                 | IANA timezone of the containers. The runtime database roles stay on UTC                                                                                                 |
+| `THROTTLER_ENABLED`        | `true`                                | Global rate limiter                                                                                                                                                     |
+| `THROTTLER_LIMIT`          | `100`                                 | Requests per window. WebSocket handshakes have their own counter with this limit, or `WS_CONNECTION_LIMIT_PER_IP` if larger                                             |
+| `THROTTLER_TTL`            | `60`                                  | Window in seconds                                                                                                                                                       |
+| `THROTTLER_FAIL_OPEN`      | `true`                                | Allow traffic when the throttler Redis is down                                                                                                                          |
 
 ## Rate Limiting & Request Body Limits
 
-Each `/api/auth/*` route has a network limit. The client network is the IPv4 address or the IPv6 /64.
+Each `/api/auth/*` route has a limit. The client network is the IPv4 address or the IPv6 /64.
 
-- **STRICT** (`AUTH_IP_RATE_LIMIT_MAX`): `sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`, `change-password`, `change-email`, `verify-password`, `delete-user` and `two-factor/*`.
-- **LOOSE** (`AUTH_SESSION_RATE_LIMIT_MAX`): all other routes.
+- **STRICT** (`AUTH_IP_RATE_LIMIT_MAX`), per network: `sign-in/email`, `sign-up/email`, `request-password-reset`, `reset-password`, `send-verification-email`, `change-password`, `change-email`, `verify-password`, `delete-user` and `two-factor/*`.
+- **LOOSE** (`AUTH_SESSION_RATE_LIMIT_MAX`): all other routes. Users behind one address do not share this limit:
+  - A request with a signed session token (`Authorization: Bearer`, or else the session cookie) counts for that session, on every address.
+  - A request without a token counts for its network. `get-session` without a token has only the ceiling below.
+  - `organization/invite-member`, `sign-in/social`, `callback/:id`, `reset-password/:token` and `verify-email` always count for the network, one counter for each route. They send mail, or start or finish a flow without a session, so a client with many sessions must not get more of them.
+- **Ceiling** (`AUTH_SESSION_NETWORK_RATE_LIMIT_MAX`): the total of all LOOSE routes for one network. A request that the session or network limit refuses does not count, so one looping client cannot use it up.
+
+The limiter checks the signature of the token, as Better Auth does, but not the database. A token that Better Auth did not sign is ignored: an unknown bearer token leaves the decision to the cookie, and a request without a valid cookie has no token. The signature stays valid after sign-out, so a client that signs in many times holds many tokens. The ceiling limits it.
+
+The default ceiling holds ten sessions at their full limit; raise it if a large office shares one address.
+
+The `x-ratelimit-*` headers describe the session or network limit. They describe the ceiling when the ceiling refuses the request, or when it is the only limit, and the account bucket when that bucket refuses the request.
 
 Routes that name an address also have an **account bucket** (`AUTH_RATE_LIMIT_MAX`) per route and normalized address: `sign-in/email`, `sign-up/email`, `request-password-reset`, `send-verification-email`, `organization/invite-member` and `change-email` (`newEmail`). It counts every request, whatever the answer; only a successful sign-in clears its own bucket. An exhausted bucket answers `429`.
 
@@ -152,25 +162,26 @@ A stranger can exhaust the sign-in bucket of any address. A browser that signed 
 
 A change of `BETTER_AUTH_SECRET` makes every device unknown and makes the two-factor secrets unreadable. Read [Two-factor sign-in](./authentication-flow.md#two-factor-sign-in) first.
 
-| Variable                                  | Default       | Notes                                                                                  |
-| ----------------------------------------- | ------------- | -------------------------------------------------------------------------------------- |
-| `AUTH_RATE_LIMIT_MAX`                     | `5`           | Account bucket, per route and address                                                  |
-| `AUTH_IP_RATE_LIMIT_MAX`                  | `50`          | STRICT limit, per route and network                                                    |
-| `AUTH_RATE_LIMIT_WINDOW_MS`               | `900000`      | Window of both limits above                                                            |
-| `AUTH_SESSION_RATE_LIMIT_MAX`             | `60`          | LOOSE limit, per network                                                               |
-| `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`       | `60000`       | LOOSE window                                                                           |
-| `AUTH_RATE_LIMIT_FAIL_OPEN`               | `false`       | Allow requests when the Redis of the account bucket is down. The default answers `503` |
-| `HTTP_BODY_LIMIT_BYTES`                   | `1048576`     | JSON body size                                                                         |
-| `UPLOAD_MAX_FILE_BYTES`                   | `10485760`    | File size, for multipart and presigned uploads                                         |
-| `UPLOAD_MAX_FILES`                        | `10`          | Files per multipart request                                                            |
-| `UPLOAD_MAX_TOTAL_BYTES`                  | `1073741824`  | Total size of one multipart request                                                    |
-| `UPLOAD_MAX_ORGANIZATION_BYTES`           | `10737418240` | Total size per organization. A deleted file counts until the purge                     |
-| `UPLOAD_MAX_CONCURRENT_REQUESTS`          | `4`           | Parallel multipart requests per api process                                            |
-| `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER` | `2`           | The same, for one user                                                                 |
-| `UPLOAD_REQUEST_TIMEOUT_MS`               | `900000`      | Duration of one multipart request                                                      |
-| `UPLOAD_SPOOL_DIR`                        | —             | Absolute path for multipart spool files. Unset uses the OS temp directory              |
-| `UPLOAD_STALL_WINDOW_MS`                  | `30000`       | Aborts an upload that sends less than 64 KiB in one window (1000–900000)               |
-| `HTTP_MAX_EVENT_LOOP_DELAY_MS`            | `1000`        | Event-loop delay above which the api answers `503`                                     |
+| Variable                                  | Default       | Notes                                                                                                                                     |
+| ----------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_RATE_LIMIT_MAX`                     | `5`           | Account bucket, per route and address                                                                                                     |
+| `AUTH_IP_RATE_LIMIT_MAX`                  | `50`          | STRICT limit, per route and network                                                                                                       |
+| `AUTH_RATE_LIMIT_WINDOW_MS`               | `900000`      | Window of both limits above                                                                                                               |
+| `AUTH_SESSION_RATE_LIMIT_MAX`             | `60`          | LOOSE limit, per session, or per network without a session                                                                                |
+| `AUTH_SESSION_NETWORK_RATE_LIMIT_MAX`     | `600`         | Ceiling of all LOOSE routes, per network. Unset: 600, or the LOOSE limit if that is higher. A value below the LOOSE limit stops the start |
+| `AUTH_SESSION_RATE_LIMIT_WINDOW_MS`       | `60000`       | Window of the LOOSE limit and the ceiling                                                                                                 |
+| `AUTH_RATE_LIMIT_FAIL_OPEN`               | `false`       | Allow requests when the Redis of the account bucket is down. The default answers `503`                                                    |
+| `HTTP_BODY_LIMIT_BYTES`                   | `1048576`     | JSON body size                                                                                                                            |
+| `UPLOAD_MAX_FILE_BYTES`                   | `10485760`    | File size, for multipart and presigned uploads                                                                                            |
+| `UPLOAD_MAX_FILES`                        | `10`          | Files per multipart request                                                                                                               |
+| `UPLOAD_MAX_TOTAL_BYTES`                  | `1073741824`  | Total size of one multipart request                                                                                                       |
+| `UPLOAD_MAX_ORGANIZATION_BYTES`           | `10737418240` | Total size per organization. A deleted file counts until the purge                                                                        |
+| `UPLOAD_MAX_CONCURRENT_REQUESTS`          | `4`           | Parallel multipart requests per api process                                                                                               |
+| `UPLOAD_MAX_CONCURRENT_REQUESTS_PER_USER` | `2`           | The same, for one user                                                                                                                    |
+| `UPLOAD_REQUEST_TIMEOUT_MS`               | `900000`      | Duration of one multipart request                                                                                                         |
+| `UPLOAD_SPOOL_DIR`                        | —             | Absolute path for multipart spool files. Unset uses the OS temp directory                                                                 |
+| `UPLOAD_STALL_WINDOW_MS`                  | `30000`       | Aborts an upload that sends less than 64 KiB in one window (1000–900000)                                                                  |
+| `HTTP_MAX_EVENT_LOOP_DELAY_MS`            | `1000`        | Event-loop delay above which the api answers `503`                                                                                        |
 
 A JSON or form body holds at most 1,000 fields, nested ones included; more answers `413`. The `content` of a legal document holds at most 1,000,000 UTF-8 bytes after JSON escaping.
 
@@ -279,9 +290,9 @@ A run deletes at most `*_BATCH_SIZE` × `*_MAX_BATCHES` rows.
 | `STORED_FILE_FINALIZING_STALE_MINUTES` | `90`    | Age of an abandoned `FINALIZING` row. Minimum `90`                             |
 | `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | `VERIFYING` age that logs an error. The row goes only if its object is missing |
 | `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | How long a `REJECTED` row stays                                                |
-| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before a file without an owner is deleted                                |
+| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before a file of a deleted organization is removed                       |
 | `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window of a soft-deleted file                                         |
-| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Pages per run of the purge and of each orphan sweep                            |
+| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Pages per run of the purge and of the orphan sweep                             |
 | `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Days after `expiresAt`                                                         |
 | `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  |                                                                                |
 | `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   |                                                                                |

@@ -7,11 +7,13 @@ import { ConfigService } from '@nestjs/config';
 import { Logger } from 'nestjs-pino';
 import { fastifyHelmet } from '@fastify/helmet';
 import fastifyCookie from '@fastify/cookie';
+import { fromNodeHeaders } from 'better-auth/node';
 import fastifyMultipart from '@fastify/multipart';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import fastifyCompress from '@fastify/compress';
 import {
   BETTER_AUTH_INSTANCE,
+  readSessionToken,
   usesSecureCookies,
   type BetterAuthInstance,
 } from '@nestjs-fastify-nx/infra/auth';
@@ -32,7 +34,7 @@ import {
   applyFastifyProblemDetailsHook,
 } from '../common/filters/fastify-error-handler';
 import {
-  INVITATION_PATH,
+  NETWORK_LIMITED_LOOSE_AUTH_PATHS,
   STRICT_RATE_LIMITED_AUTH_PATHS,
   registerAuthRateLimits,
 } from '../common/auth-http/auth-rate-limits';
@@ -198,29 +200,37 @@ async function registerAuthRoutes(
   { app, fastify, config }: ApiRuntime,
   rateLimitRedis: Redis,
 ): Promise<void> {
+  const auth = app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
   const knownDevices = new KnownDevices(
     config.get('BETTER_AUTH_SECRET', { infer: true }) ?? randomBytes(32).toString('hex'),
     usesSecureCookies(config.get('BETTER_AUTH_URL', { infer: true })),
   );
-  const { strictAuthRouteConfig, looseAuthRouteConfig, settleAuthAttempt } =
-    await registerAuthRateLimits(
-      fastify,
-      rateLimitRedis,
-      {
-        authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
-        authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
-        authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
-        authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
-        authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
-        authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
-          infer: true,
-        }),
-        knownDevices,
-      },
-      app.get(Logger),
-    );
+  const {
+    strictAuthRouteConfig,
+    looseAuthRouteConfig,
+    networkLimitedAuthRouteConfig,
+    settleAuthAttempt,
+  } = await registerAuthRateLimits(
+    fastify,
+    rateLimitRedis,
+    {
+      authRateLimitMax: config.get('AUTH_RATE_LIMIT_MAX', { infer: true }),
+      authIpRateLimitMax: config.get('AUTH_IP_RATE_LIMIT_MAX', { infer: true }),
+      authRateLimitWindowMs: config.get('AUTH_RATE_LIMIT_WINDOW_MS', { infer: true }),
+      authRateLimitFailOpen: config.get('AUTH_RATE_LIMIT_FAIL_OPEN', { infer: true }),
+      authSessionRateLimitMax: config.get('AUTH_SESSION_RATE_LIMIT_MAX', { infer: true }),
+      authSessionNetworkRateLimitMax: config.get('AUTH_SESSION_NETWORK_RATE_LIMIT_MAX', {
+        infer: true,
+      }),
+      authSessionRateLimitWindowMs: config.get('AUTH_SESSION_RATE_LIMIT_WINDOW_MS', {
+        infer: true,
+      }),
+      readSessionToken: (req) => readSessionToken(auth, fromNodeHeaders(req.headers)),
+      knownDevices,
+    },
+    app.get(Logger),
+  );
 
-  const auth = app.get<BetterAuthInstance>(BETTER_AUTH_INSTANCE);
   const authRouteHandler = createBetterAuthRouteHandler(auth, {
     timeoutMs: config.get('HTTP_REQUEST_TIMEOUT_MS', { infer: true }),
     logger: app.get(Logger),
@@ -231,7 +241,9 @@ async function registerAuthRoutes(
   for (const path of STRICT_RATE_LIMITED_AUTH_PATHS) {
     fastify.all(path, strictAuthRouteConfig, authRouteHandler);
   }
-  fastify.all(INVITATION_PATH, looseAuthRouteConfig, authRouteHandler);
+  for (const path of NETWORK_LIMITED_LOOSE_AUTH_PATHS) {
+    fastify.all(path, networkLimitedAuthRouteConfig, authRouteHandler);
+  }
   fastify.all('/api/auth/*', looseAuthRouteConfig, authRouteHandler);
 }
 

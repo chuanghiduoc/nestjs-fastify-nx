@@ -10,12 +10,20 @@ directly for rate limits, idempotency, health and the Socket.io adapter.
 | -------------------------- | ------------------------------------------------------------------------ |
 | `RedisQueueModule`         | The BullMQ connection. Declare a queue with `BullModule.registerQueue()` |
 | `RedisQueueCommandsModule` | Adds `REDIS_QUEUE_CLIENT`, an ioredis client. Do not open a second one   |
+| `QueueConsumers`           | Starts the processors and the queue listeners after the bootstrap        |
+| `QueueProcessor`           | Base class of a processor. It declares the validated `concurrency`       |
 | `enqueueUnlessPending`     | Adds a job with a fixed id, or runs it again                             |
 | `DeadLetterModule`         | Copies failed jobs of a queue to its dead-letter queue                   |
 | `DeadLetterMonitorModule`  | Adds failed jobs that no router saw. The scheduler runs it               |
 | `RedisLeaderLease`         | Leader election                                                          |
 
 Queue names come from `QUEUE_NAMES` in `@nestjs-fastify-nx/shared`.
+
+## Start the consumers
+
+No processor and no `@QueueEventsListener` starts by itself. The `AppModule` class of an app that has one calls
+`QueueConsumers.start(reportFailure)` in `onApplicationBootstrap`, when all command handlers exist. `reportFailure`
+receives each job that failed for good one time. [Why](../../../../docs/contributor-gotchas.md#queues-scheduler-and-metrics).
 
 ## Run a job again under the same id
 

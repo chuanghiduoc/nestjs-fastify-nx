@@ -13,7 +13,7 @@ How to split this codebase into services, and why it is not split today.
 | Events                | Rows of `outbox_events`, delivered at least once. Names in `DOMAIN_EVENTS`; payload schemas in the `contract` of the publisher |
 | Foreign keys          | Only to `users` and `organizations`, never between two feature contexts                                                        |
 
-`stored_files.userId` and `audit_logs.userId` have no foreign key, so the scheduler can delete the objects after the user is gone.
+`stored_files` and `audit_logs` have no foreign key. A file and an audit entry stay after their user is gone, and the scheduler can delete the objects of an organization after it is gone.
 
 ## Table ownership
 
@@ -22,7 +22,7 @@ How to split this codebase into services, and why it is not split today.
 | Accessor                | Table                                                   | Reason                                    |
 | ----------------------- | ------------------------------------------------------- | ----------------------------------------- |
 | `modules/organizations` | `users`                                                 | Member list, and the status of an inviter |
-| `modules/upload`        | `users`, `organizations`                                | Finds files without an owner              |
+| `modules/upload`        | `organizations`                                         | Finds files of a deleted organization     |
 | `infra/auth`            | `users`, `sessions`, `members`, `teams`, `team_members` | Resolves the caller of each request       |
 | `infra/authorization`   | `members`, `organization_roles`                         | Resolves permissions                      |
 | `apps/api`              | `outbox_events`                                         | Outbox metrics                            |

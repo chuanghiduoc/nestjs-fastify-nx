@@ -46,6 +46,7 @@ services:
       BETTER_AUTH_SECRET: localtest-better-auth-secret-min-32-chars
       FRONTEND_BASE_URL: http://localhost:3000
       CORS_ORIGINS: http://localhost:3000
+      TRUST_PROXY_CIDRS: none
     depends_on:
       garage-init:
         condition: service_completed_successfully

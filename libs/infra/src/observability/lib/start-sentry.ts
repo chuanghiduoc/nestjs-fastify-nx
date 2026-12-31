@@ -12,6 +12,7 @@ export interface StartSentryOptions {
   readonly serviceName: string;
   readonly profiling?: boolean;
   readonly tracesSampleRateDefault?: number;
+  readonly reportsRepeatedErrors?: boolean;
 }
 
 // Defense-in-depth key-name redaction on every Sentry event (dataCollection already
@@ -44,6 +45,7 @@ function dropRedisArguments(attributes: Record<string, unknown> | undefined): vo
   if (attributes?.['db.system.name'] === 'redis') delete attributes['db.query.text'];
 }
 
+const REPEATED_ERROR_FILTER = 'Dedupe';
 const PRODUCTION_SAMPLE_RATE_CAP = 0.1;
 const DEV_SAMPLE_RATE_CAP = 1;
 const DEFAULT_TRACES_SAMPLE_RATE = 0.01;
@@ -57,6 +59,18 @@ function dropInboundTraceContext(message: unknown): void {
 function ignoreInboundTraceContext(): void {
   if (process.env['OTEL_TRUST_INBOUND_TRACEPARENT'] === 'true') return;
   subscribe('http.server.request.start', dropInboundTraceContext);
+}
+
+type SentryIntegration = ReturnType<typeof nodeProfilingIntegration>;
+
+function selectIntegrations(
+  defaults: SentryIntegration[],
+  { profiling, reportsRepeatedErrors }: StartSentryOptions,
+): SentryIntegration[] {
+  const kept = reportsRepeatedErrors
+    ? defaults.filter(({ name }) => name !== REPEATED_ERROR_FILTER)
+    : defaults;
+  return profiling ? [...kept, nodeProfilingIntegration()] : kept;
 }
 
 export function startSentry(options: StartSentryOptions): boolean {
@@ -88,7 +102,7 @@ export function startSentry(options: StartSentryOptions): boolean {
     tracesSampleRate,
     profileSessionSampleRate: options.profiling ? Math.min(PRODUCTION_SAMPLE_RATE_CAP, cap) : 0,
     profileLifecycle: 'trace',
-    integrations: options.profiling ? [nodeProfilingIntegration()] : undefined,
+    integrations: (defaults) => selectIntegrations(defaults, options),
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -111,6 +125,10 @@ export function startSentry(options: StartSentryOptions): boolean {
     },
   });
   return true;
+}
+
+export function reportFailure(error: unknown, tags: Record<string, string>): void {
+  Sentry.captureException(error, { tags });
 }
 
 export async function reportFatalError(error: unknown, serviceName: string): Promise<void> {

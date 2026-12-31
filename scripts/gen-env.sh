@@ -335,7 +335,7 @@ if [[ $CHECK_ONLY -eq 1 ]]; then
   }
 
   check_app_env .env.api DATABASE_URL BETTER_AUTH_SECRET REDIS_CACHE_PASSWORD REDIS_QUEUE_PASSWORD \
-    STORAGE_ACCESS_KEY STORAGE_SECRET_KEY
+    STORAGE_ACCESS_KEY STORAGE_SECRET_KEY TRUST_PROXY_CIDRS
   check_app_env .env.worker DATABASE_URL REDIS_QUEUE_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY
   check_app_env .env.scheduler DATABASE_URL REDIS_QUEUE_PASSWORD STORAGE_ACCESS_KEY STORAGE_SECRET_KEY
   check_app_env .env.migration DATABASE_URL
@@ -490,6 +490,9 @@ BETTER_AUTH_SECRET=${AUTH_SECRET}
 BETTER_AUTH_URL=http://localhost:3000
 FRONTEND_BASE_URL=http://localhost:4200
 CORS_ORIGINS=http://localhost:4200
+# 'none' means that clients connect directly. Behind a proxy, list the addresses it connects from,
+# for example TRUST_PROXY_CIDRS=10.0.1.5, or all clients share the rate limits of one address.
+TRUST_PROXY_CIDRS=none
 REDIS_CACHE_PASSWORD=${REDIS_CACHE_PW}
 REDIS_QUEUE_PASSWORD=${REDIS_QUEUE_PW}
 ${SHARED_STORAGE}
@@ -535,5 +538,5 @@ if grep -qxF "MAIL_DEFAULT_EMAIL=${PLACEHOLDER_SENDER}" .env.worker; then
 fi
 sec::log "Before exposing this stack, also replace BETTER_AUTH_URL / FRONTEND_BASE_URL /"
 sec::log "CORS_ORIGINS / STORAGE_PUBLIC_ENDPOINT in .env.api and MAIL_HOST in .env.worker with your"
-sec::log "real hosts."
+sec::log "real hosts. Behind a proxy, also set TRUST_PROXY_CIDRS in .env.api."
 sec::log "Next: ./scripts/build-prod.sh"

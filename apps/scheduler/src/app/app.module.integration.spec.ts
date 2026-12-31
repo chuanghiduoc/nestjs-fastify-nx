@@ -2,14 +2,17 @@ import { ConfigService } from '@nestjs/config';
 import { DiscoveryService } from '@nestjs/core';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test, type TestingModule } from '@nestjs/testing';
+import * as Sentry from '@sentry/nestjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { DeadLetterMonitorService } from '@nestjs-fastify-nx/infra/redis';
-import { LivenessProbeService } from '@nestjs-fastify-nx/infra/observability';
+import { LivenessProbeService, startSentry } from '@nestjs-fastify-nx/infra/observability';
 import { DOMAIN_EVENTS, generateId, USER_STATUS } from '@nestjs-fastify-nx/shared';
 import {
   createMigratedTestDatabase,
   schedulerRoleUrl,
+  startRecordingServer,
+  type RecordingServer,
   type TestDatabase,
   withDatabase,
 } from '@nestjs-fastify-nx/testing';
@@ -20,6 +23,8 @@ import { CleanupTask } from './tasks/cleanup.task';
 import type { SchedulerEnvConfig } from '../config/env.validation';
 
 const UNREACHABLE_PORT = '1';
+const NIGHTS = 3;
+const SENTRY_FLUSH_TIMEOUT_MS = 5_000;
 const RELAY_TIMEOUT_MS = 20_000;
 const LONG_AGO = new Date('2000-01-01T00:00:00.000Z');
 const CRON_METADATA = 'SCHEDULE_CRON_OPTIONS';
@@ -46,6 +51,7 @@ describe('scheduler AppModule (integration)', () => {
   let database: TestDatabase;
   let scheduler: TestingModule;
   let prisma: PrismaService;
+  let sentry: RecordingServer;
 
   const auditPartitions = () =>
     withDatabase(database.url, async (db) => {
@@ -65,7 +71,7 @@ describe('scheduler AppModule (integration)', () => {
   }
 
   beforeAll(async () => {
-    database = await createMigratedTestDatabase();
+    [database, sentry] = await Promise.all([createMigratedTestDatabase(), startRecordingServer()]);
     vi.stubEnv('DB_PASSWORD_FILE', '');
     vi.stubEnv('DATABASE_URL', database.url);
     prisma = new PrismaService();
@@ -76,7 +82,10 @@ describe('scheduler AppModule (integration)', () => {
     vi.stubEnv('REDIS_QUEUE_HOST', '127.0.0.1');
     vi.stubEnv('REDIS_QUEUE_PORT', UNREACHABLE_PORT);
     vi.stubEnv('STORED_FILE_FINALIZING_STALE_MINUTES', '90');
+    vi.stubEnv('SENTRY_DSN', `http://public@${sentry.host}/1`);
+    vi.stubEnv('SENTRY_TRACES_SAMPLE_RATE', '0');
     const { AppModule } = await import('./app.module');
+    startSentry({ serviceName: 'scheduler', reportsRepeatedErrors: true });
     scheduler = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(SchedulerLeaderService)
       .useValue({ isLeader: () => true })
@@ -97,6 +106,8 @@ describe('scheduler AppModule (integration)', () => {
       vi.unstubAllEnvs();
       await prisma?.onApplicationShutdown();
       await database?.drop();
+      await Sentry.close(SENTRY_FLUSH_TIMEOUT_MS);
+      await sentry?.close();
     }
   });
 
@@ -219,6 +230,18 @@ describe('scheduler AppModule (integration)', () => {
         .then(({ total }) => total),
     ]);
     expect(remaining).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('reports each cron run that failed to Sentry one time, with its label', async () => {
+    const runner = scheduler.get(LeaderJobRunner, { strict: false });
+
+    const fail = () => Promise.reject(new Error('purge failed'));
+    for (let night = 0; night < NIGHTS; night += 1) await runner.run('Broken job', fail);
+    await Sentry.flush(SENTRY_FLUSH_TIMEOUT_MS);
+
+    const reports = sentry.bodies.filter((body) => body.includes('purge failed'));
+    expect(reports).toHaveLength(NIGHTS);
+    for (const report of reports) expect(report).toContain('"cron":"Broken job"');
   });
 
   it('delivers an outbox event to each listener with the privileges of the scheduler role', async () => {
