@@ -7,6 +7,7 @@ import {
   type RoleUpdateOutcome,
 } from '../../domain/ports/organization-role-repository.port';
 import { toRoleDto, type OrganizationRoleDto } from '../dto/organization-role-application.dto';
+import { MembershipOrganizationPolicy } from '../organization-policy';
 import { roleChangedConcurrently, roleNotFound } from '../organization-errors';
 
 export interface UpdateOrganizationRoleInput {
@@ -54,11 +55,17 @@ export class UpdateOrganizationRoleHandler implements ICommandHandler<
   constructor(
     @Inject(ORGANIZATION_ROLE_REPOSITORY) private readonly roles: OrganizationRoleRepositoryPort,
     @Inject(AUTHORIZATION_PORT) private readonly authorization: AuthorizationPort,
+    private readonly policy: MembershipOrganizationPolicy,
   ) {}
 
   async execute(command: UpdateOrganizationRoleCommand): Promise<OrganizationRoleDto> {
     const existing = await this.roles.findByName(command.organizationId, command.role);
     if (!existing) throw roleNotFound();
+
+    await this.policy.assertHoldsRole(
+      { organizationId: command.organizationId, userId: command.actorUserId },
+      existing.role,
+    );
 
     const grantedToActor = await this.authorization.permissionsFor({
       type: 'user',

@@ -2,11 +2,14 @@ import {
   holdTransactionLock,
   isOwnerRetainedViolation,
   type DatabaseQueries,
+  type PrismaService,
 } from '@nestjs-fastify-nx/infra/database';
 import { param } from '@prisma/orm-postgres/runtime';
 import { USER_STATUS } from '@nestjs-fastify-nx/shared';
 import type {
   InvitationLock,
+  LockedMember,
+  MemberReference,
   Membership,
   MembershipKey,
   MembershipReference,
@@ -17,6 +20,10 @@ import { lockAndCountRoles } from './lock-and-count-roles.query';
 
 export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRepositoryPort {
   constructor(private readonly client: DatabaseQueries) {}
+
+  static onPrimary(prisma: PrismaService): PrismaOrganizationPolicyRepository {
+    return new PrismaOrganizationPolicyRepository(prisma.writeTarget());
+  }
 
   async findMemberRole({ organizationId, userId }: MembershipKey): Promise<string | null> {
     const member = await this.client.orm.public.Member.where({ organizationId, userId })
@@ -76,6 +83,18 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
         .affectedCount()
         .build(),
     );
+  }
+
+  lockMember(organizationId: string, reference: MemberReference): Promise<LockedMember | null> {
+    return this.client.orm.public.Member.where({ organizationId })
+      .with((query) =>
+        'email' in reference
+          ? query.where((row) => row.user.some({ email: reference.email }))
+          : query.where({ id: reference.id }),
+      )
+      .select('userId', 'role')
+      .forUpdate()
+      .first();
   }
 
   async lockRole(organizationId: string, { id, name }: RoleReference): Promise<string | null> {

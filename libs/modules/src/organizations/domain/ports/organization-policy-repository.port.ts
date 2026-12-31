@@ -14,6 +14,13 @@ export interface Membership {
   readonly role: string;
 }
 
+export type MemberReference = { readonly id: string } | { readonly email: string };
+
+export interface LockedMember {
+  readonly userId: string;
+  readonly role: string;
+}
+
 export interface RoleReference {
   readonly id?: string;
   readonly name?: string;
@@ -32,6 +39,7 @@ export interface OrganizationPolicyRepositoryPort {
   findRolePermissions(organizationId: string, roles: readonly string[]): Promise<string[]>;
   countRoles(organizationId: string, roles: readonly string[]): Promise<number>;
   lockInvitation(invitation: InvitationLock): Promise<void>;
+  lockMember(organizationId: string, reference: MemberReference): Promise<LockedMember | null>;
   lockRole(organizationId: string, reference: RoleReference): Promise<string | null>;
   lockAndCountRoles(organizationId: string): Promise<number>;
   lockMemberRemoval(organizationId: string): Promise<void>;

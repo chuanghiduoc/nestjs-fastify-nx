@@ -103,12 +103,9 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
     return current ? 'stale' : 'not_found';
   }
 
-  async deleteUnlessHeld(organizationId: string, role: string): Promise<RoleDeletionOutcome> {
+  async deleteUnlessHeld(role: OrganizationRole): Promise<RoleDeletionOutcome> {
     try {
-      const row = await this.prisma.transaction((client) =>
-        this.deleteWhenUnheld(client, organizationId, role),
-      );
-      return toDeletionOutcome(row);
+      return await this.prisma.transaction((client) => this.deleteWhenUnheld(client, role));
     } catch (err) {
       if (isConstraintViolation(err, HELD_ROLE_CONSTRAINT)) return 'in_use';
       throw err;
@@ -132,13 +129,14 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
 
   private async deleteWhenUnheld(
     client: TransactionClient,
-    organizationId: string,
-    role: string,
-  ): Promise<DeleteUnlessHeldRow | undefined> {
-    await client.orm.public.OrganizationRole.where({ organizationId, role })
-      .select('id')
+    { id, organizationId, role, version }: OrganizationRole,
+  ): Promise<RoleDeletionOutcome> {
+    const locked = await client.orm.public.OrganizationRole.where({ organizationId, role })
+      .select('id', 'version')
       .forUpdate()
-      .all();
+      .first();
+    if (!locked) return 'not_found';
+    if (locked.id !== id || locked.version !== version) return 'stale';
     const [outcome] = await client.query(
       client.raw.sql`
       WITH target AS (
@@ -175,6 +173,6 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
         .returnsRow({ found: 'pg/bool@1', holders: 'pg/int4@1', deleted: 'pg/bool@1' })
         .build(),
     );
-    return outcome;
+    return toDeletionOutcome(outcome);
   }
 }

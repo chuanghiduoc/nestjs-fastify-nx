@@ -3,7 +3,9 @@ import {
   grantsOfCustomRole,
   grantsOfSystemRole,
   type InvitationRequest,
+  type MemberRoleChange,
   type OrganizationActor,
+  type OrganizationMemberReference,
   type OrganizationPolicy,
   type OrganizationReader,
   type OrganizationRoleReference,
@@ -18,6 +20,7 @@ import { MAX_ROLES_PER_ORGANIZATION } from '../domain/entities/organization-role
 import type { OrganizationPolicyRepositoryPort } from '../domain/ports/organization-policy-repository.port';
 import {
   invitationNotGrantable,
+  memberExceedsGrant,
   memberRoleNotDefined,
   ownershipNotTransferred,
   readNotPermitted,
@@ -55,10 +58,23 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     if (!(await this.canGrant(organizationId, actorRoles, roles))) throw roleExceedsGrant();
   }
 
-  async assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void> {
+  async assertCanChangeMemberRole(
+    actor: OrganizationActor,
+    { member, roles }: MemberRoleChange,
+  ): Promise<void> {
+    if ((await this.rolesOf(actor)).length === 0) return;
+    await this.assertWithinGrant(actor, member);
     const actorRoles = await this.rolesOf(actor);
-    if (actorRoles.length === 0) return;
     if (!(await this.canGrant(actor.organizationId, actorRoles, roles))) throw roleExceedsGrant();
+  }
+
+  async assertCanRemoveMember(
+    actor: OrganizationActor,
+    member: OrganizationMemberReference,
+  ): Promise<void> {
+    if ((await this.rolesOf(actor)).length === 0) return;
+    await this.repository.lockMemberRemoval(actor.organizationId);
+    await this.assertWithinGrant(actor, member);
   }
 
   async assertCanCreateRole(actor: OrganizationActor): Promise<void> {
@@ -68,17 +84,27 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     if (defined >= MAX_ROLES_PER_ORGANIZATION) throw roleLimitReached();
   }
 
+  async assertCanUpdateRole(
+    actor: OrganizationActor,
+    reference: OrganizationRoleReference,
+  ): Promise<void> {
+    await this.lockRoleWithinGrant(actor, reference);
+  }
+
   async assertCanRetireRole(
     actor: OrganizationActor,
     reference: OrganizationRoleReference,
   ): Promise<void> {
-    const actorRoles = await this.rolesOf(actor);
-    if (actorRoles.length === 0) return;
-    const role = await this.repository.lockRole(actor.organizationId, reference);
+    const role = await this.lockRoleWithinGrant(actor, reference);
     if (role === null) return;
     if (await this.repository.hasPendingInvitation(actor.organizationId, role)) {
       throw roleNamedByInvitation();
     }
+  }
+
+  async assertHoldsRole(actor: OrganizationActor, role: string): Promise<void> {
+    const actorRoles = await this.rolesOf(actor);
+    if (!(await this.canGrant(actor.organizationId, actorRoles, [role]))) throw roleExceedsGrant();
   }
 
   async assertCanAcceptInvitation(inviter: OrganizationActor, rawRole: string): Promise<void> {
@@ -116,6 +142,34 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
 
   private async rolesOf(actor: OrganizationActor): Promise<string[]> {
     return parseMemberRoles((await this.repository.findMemberRole(actor)) ?? '');
+  }
+
+  private async assertWithinGrant(
+    actor: OrganizationActor,
+    reference: OrganizationMemberReference,
+  ): Promise<void> {
+    const rolesBeforeLock = await this.rolesOf(actor);
+    if (rolesBeforeLock.length === 0 || rolesBeforeLock.includes(SYSTEM_ROLES.OWNER)) return;
+    const { organizationId, userId } = actor;
+    const member = await this.repository.lockMember(organizationId, reference);
+    if (member === null || member.userId === userId) return;
+    const actorRoles = await this.rolesOf(actor);
+    if (!(await this.canGrant(organizationId, actorRoles, parseMemberRoles(member.role)))) {
+      throw memberExceedsGrant();
+    }
+  }
+
+  private async lockRoleWithinGrant(
+    actor: OrganizationActor,
+    reference: OrganizationRoleReference,
+  ): Promise<string | null> {
+    const { organizationId } = actor;
+    const actorRoles = await this.rolesOf(actor);
+    if (actorRoles.length === 0) return null;
+    const role = await this.repository.lockRole(organizationId, reference);
+    if (role === null) return null;
+    await this.assertHoldsRole(actor, role);
+    return role;
   }
 
   private async assertRolesDefined(

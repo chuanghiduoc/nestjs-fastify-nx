@@ -17,6 +17,15 @@ export const roleExceedsGrant = () =>
     message: 'The role includes a permission that you do not hold',
   });
 
+export const memberExceedsGrant = () =>
+  refuse({
+    kind: 'forbidden',
+    code: ERROR_CODES.ORGANIZATION_ROLE_EXCEEDS_GRANT,
+    messageKey: I18N_KEYS.errors.organizations.member_exceeds_grant,
+    path: 'memberId',
+    message: 'The member has a permission that you do not hold',
+  });
+
 export const readNotPermitted = () =>
   refuse({
     kind: 'forbidden',

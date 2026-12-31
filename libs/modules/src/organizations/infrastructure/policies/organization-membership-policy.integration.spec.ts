@@ -3,6 +3,7 @@ import type { I18nService } from 'nestjs-i18n';
 import {
   createMigratedTestDatabase,
   DatabaseCleaner,
+  startBehindLock,
   untilLockWaits,
   withDatabase,
   apiRoleUrl,
@@ -10,7 +11,13 @@ import {
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { SYSTEM_ROLES, groupPermissionsByResource } from '@nestjs-fastify-nx/shared';
+import {
+  PERMISSIONS,
+  SYSTEM_ROLES,
+  generateId,
+  groupPermissionsByResource,
+  type Permission,
+} from '@nestjs-fastify-nx/shared';
 import type { OrganizationPolicy } from '@nestjs-fastify-nx/infra/auth';
 import { createBetterAuth, type BetterAuthInstance } from '@nestjs-fastify-nx/infra/auth/testing';
 import { createOrganizationPolicy } from './organization-policy.factory';
@@ -229,6 +236,244 @@ describe('Better Auth member role guard (integration)', () => {
     expect(await memberRole(organizationId, colleague.userId)).toBe(
       `${SYSTEM_ROLES.MEMBER},${ANALYST_ROLE}`,
     );
+  });
+
+  describe('a member who is not the caller', () => {
+    const MODERATOR_ROLE = 'moderator';
+    const MODERATOR_PERMISSIONS = [
+      PERMISSIONS.MEMBER_READ,
+      PERMISSIONS.MEMBER_REMOVE,
+      PERMISSIONS.MEMBER_UPDATE,
+      PERMISSIONS.AUDIT_LOG_READ,
+    ];
+    const TARGET_EMAIL = 'target@roles.test';
+    const exceedsGrant = {
+      statusCode: 403,
+      body: {
+        code: ERROR_CODES.ORGANIZATION_ROLE_EXCEEDS_GRANT,
+        message: 'The member has a permission that you do not hold',
+      },
+    };
+
+    interface Colleague {
+      readonly userId: string;
+      readonly headers: Headers;
+      readonly memberId: string;
+    }
+
+    let moderator: Colleague;
+
+    async function join(
+      email: string,
+      role: string,
+      organization = organizationId,
+    ): Promise<Colleague> {
+      const account = await signUp(email);
+      const { id } = await admin.db.orm.public.Member.create({
+        organizationId: organization,
+        userId: account.userId,
+        role,
+      });
+      return { ...account, memberId: id };
+    }
+
+    async function defineRole(role: string, permissions: readonly Permission[]): Promise<void> {
+      await admin.db.orm.public.OrganizationRole.create({
+        organizationId,
+        role,
+        permission: JSON.stringify(groupPermissionsByResource(permissions)),
+      });
+    }
+
+    const remove = ({ headers }: { headers: Headers }, memberIdOrEmail: string) =>
+      auth.api.removeMember({ headers, body: { memberIdOrEmail, organizationId } });
+
+    const assign = ({ headers }: { headers: Headers }, memberId: string, role: string) =>
+      auth.api.updateMemberRole({ headers, body: { memberId, role, organizationId } });
+
+    beforeEach(async () => {
+      await defineRole(MODERATOR_ROLE, MODERATOR_PERMISSIONS);
+      moderator = await join('moderator@roles.test', MODERATOR_ROLE);
+    });
+
+    it.each([
+      { path: 'the id', referenceOf: ({ memberId }: Colleague) => memberId },
+      {
+        path: 'the id in capital letters',
+        referenceOf: ({ memberId }: Colleague) => memberId.toUpperCase(),
+      },
+      { path: 'the email', referenceOf: () => TARGET_EMAIL },
+      { path: 'the email in capital letters', referenceOf: () => TARGET_EMAIL.toUpperCase() },
+    ])('cannot be removed by $path when they hold more', async ({ referenceOf }) => {
+      const target = await join(TARGET_EMAIL, SYSTEM_ROLES.ADMIN);
+
+      await expect(remove(moderator, referenceOf(target))).rejects.toMatchObject(exceedsGrant);
+      expect(await memberRole(organizationId, target.userId)).toBe(SYSTEM_ROLES.ADMIN);
+    });
+
+    it('cannot be demoted when they hold more', async () => {
+      const target = await join(TARGET_EMAIL, SYSTEM_ROLES.ADMIN);
+
+      await expect(assign(moderator, target.memberId, ANALYST_ROLE)).rejects.toMatchObject(
+        exceedsGrant,
+      );
+      expect(await memberRole(organizationId, target.userId)).toBe(SYSTEM_ROLES.ADMIN);
+    });
+
+    it('counts with all the roles that they have', async () => {
+      await defineRole('uploader', [PERMISSIONS.FILE_READ]);
+      const role = `${ANALYST_ROLE}, uploader`;
+      const target = await join(TARGET_EMAIL, role);
+
+      await expect(remove(moderator, target.memberId)).rejects.toMatchObject(exceedsGrant);
+      await expect(assign(moderator, target.memberId, ANALYST_ROLE)).rejects.toMatchObject(
+        exceedsGrant,
+      );
+      expect(await memberRole(organizationId, target.userId)).toBe(role);
+    });
+
+    it('can be changed and removed when they hold less', async () => {
+      const target = await join(TARGET_EMAIL, ANALYST_ROLE);
+
+      await assign(moderator, target.memberId, MODERATOR_ROLE);
+      expect(await memberRole(organizationId, target.userId)).toBe(MODERATOR_ROLE);
+      await remove(moderator, TARGET_EMAIL);
+      expect(await memberRole(organizationId, target.userId)).toBeUndefined();
+    });
+
+    it('can be an administrator when the caller is one', async () => {
+      const administrator = await join('administrator@roles.test', SYSTEM_ROLES.ADMIN);
+      const target = await join(TARGET_EMAIL, SYSTEM_ROLES.ADMIN);
+      const other = await join('other@roles.test', SYSTEM_ROLES.ADMIN);
+
+      await remove(administrator, target.memberId);
+      await assign(administrator, other.memberId, SYSTEM_ROLES.MEMBER);
+
+      expect(await memberRole(organizationId, target.userId)).toBeUndefined();
+      expect(await memberRole(organizationId, other.userId)).toBe(SYSTEM_ROLES.MEMBER);
+    });
+
+    it('can have each role when the caller is an owner', async () => {
+      const target = await join(TARGET_EMAIL, SYSTEM_ROLES.OWNER);
+
+      await assign(owner, target.memberId, SYSTEM_ROLES.ADMIN);
+      await remove(owner, target.memberId);
+
+      expect(await memberRole(organizationId, target.userId)).toBeUndefined();
+    });
+
+    it.each([
+      { target: 'nobody', reference: () => Promise.resolve(generateId()) },
+      { target: 'no address of a user', reference: () => Promise.resolve('nobody@roles.test') },
+      {
+        target: 'a member of another organization',
+        reference: async () => {
+          const other = await createPersonalOrganization('other');
+          return (await join(TARGET_EMAIL, SYSTEM_ROLES.OWNER, other)).memberId;
+        },
+      },
+    ])('is not found by a removal that names $target', async ({ reference }) => {
+      const named = await reference();
+      const answer = await remove(owner, named).catch((error: unknown) => error);
+
+      expect(answer).toMatchObject({ statusCode: 400 });
+      await expect(remove(moderator, named)).rejects.toMatchObject({
+        statusCode: 400,
+        body: (answer as { body: object }).body,
+      });
+    });
+
+    it.each<{ change: string; run: (target: Colleague) => Promise<unknown> }>([
+      { change: 'removal', run: (target: Colleague) => remove(moderator, target.memberId) },
+      { change: 'removal by email', run: () => remove(moderator, TARGET_EMAIL) },
+      {
+        change: 'demotion',
+        run: (target: Colleague) => assign(moderator, target.memberId, ANALYST_ROLE),
+      },
+    ])('keeps a promotion that commits during a $change', async ({ run }) => {
+      const target = await join(TARGET_EMAIL, ANALYST_ROLE);
+
+      const { outcome } = await admin.transaction(async (tx) => {
+        await tx.orm.public.Member.where({ id: target.memberId }).updateFirst({
+          role: SYSTEM_ROLES.ADMIN,
+        });
+        return withDatabase(database.url, (db) => startBehindLock(db, () => run(target)));
+      });
+
+      await expect(outcome).rejects.toMatchObject(exceedsGrant);
+      expect(await memberRole(organizationId, target.userId)).toBe(SYSTEM_ROLES.ADMIN);
+    });
+
+    it.each<{ change: string; run: (target: Colleague) => Promise<unknown> }>([
+      { change: 'removal', run: (target: Colleague) => remove(moderator, target.memberId) },
+      {
+        change: 'demotion',
+        run: (target: Colleague) => assign(moderator, target.memberId, 'junior'),
+      },
+    ])('counts with the role of a caller who is demoted during a $change', async ({ run }) => {
+      await defineRole('junior', [PERMISSIONS.MEMBER_REMOVE, PERMISSIONS.MEMBER_UPDATE]);
+      const target = await join(TARGET_EMAIL, ANALYST_ROLE);
+
+      const { outcome } = await admin.transaction(async (tx) => {
+        const members = tx.orm.public.Member;
+        await members.where({ id: moderator.memberId }).updateFirst({ role: 'junior' });
+        await members.where({ id: target.memberId }).updateFirst({ role: MODERATOR_ROLE });
+        return withDatabase(database.url, (db) => startBehindLock(db, () => run(target)));
+      });
+
+      await expect(outcome).rejects.toMatchObject(exceedsGrant);
+      expect(await memberRole(organizationId, target.userId)).toBe(MODERATOR_ROLE);
+    });
+  });
+
+  it('lets a member remove themselves while a promotion of that member commits', async () => {
+    await admin.db.orm.public.OrganizationRole.create({
+      organizationId,
+      role: 'offboarder',
+      permission: JSON.stringify(groupPermissionsByResource([PERMISSIONS.MEMBER_REMOVE])),
+    });
+    const { userId, headers } = await signUp('colleague@roles.test');
+    const { id } = await admin.db.orm.public.Member.create({
+      organizationId,
+      userId,
+      role: 'offboarder',
+    });
+
+    const { outcome } = await admin.transaction(async (tx) => {
+      await tx.orm.public.Member.where({ id }).updateFirst({ role: SYSTEM_ROLES.ADMIN });
+      return withDatabase(database.url, (db) =>
+        startBehindLock(db, () =>
+          auth.api.removeMember({ headers, body: { memberIdOrEmail: id, organizationId } }),
+        ),
+      );
+    });
+
+    await outcome;
+    expect(await memberRole(organizationId, userId)).toBeUndefined();
+  });
+
+  it('lets a member give up permissions and then remove themselves', async () => {
+    const colleague = await signUp('colleague@roles.test');
+    const { id } = await admin.db.orm.public.Member.create({
+      organizationId,
+      userId: colleague.userId,
+      role: SYSTEM_ROLES.ADMIN,
+    });
+    await admin.db.orm.public.OrganizationRole.create({
+      organizationId,
+      role: 'offboarder',
+      permission: JSON.stringify(groupPermissionsByResource([PERMISSIONS.MEMBER_REMOVE])),
+    });
+    const { headers } = colleague;
+
+    await auth.api.updateMemberRole({
+      headers,
+      body: { memberId: id, role: 'offboarder', organizationId },
+    });
+    expect(await memberRole(organizationId, colleague.userId)).toBe('offboarder');
+    await auth.api.removeMember({ headers, body: { memberIdOrEmail: id, organizationId } });
+
+    expect(await memberRole(organizationId, colleague.userId)).toBeUndefined();
   });
 
   describe('two owners without other members', () => {

@@ -7,7 +7,7 @@ import {
   type EmailTemplate,
 } from '@nestjs-fastify-nx/shared';
 import { createTestApp, type TestAppContext } from '../test-app';
-import { mailsTo, signUp, uniqueEmail } from './security-helpers';
+import { mailedToken, mailsTo, signUp, uniqueEmail } from './security-helpers';
 
 describe('An account whose email address is not verified', () => {
   let ctx: TestAppContext;
@@ -36,6 +36,31 @@ describe('An account whose email address is not verified', () => {
     const mails = await Promise.all(templates.map((template) => mailsTo(ctx, to, template)));
     return mails.flat().length;
   }
+
+  it('verifies its address only with its own session, and a refusal keeps the link', async () => {
+    const account = await signUp(ctx, 'link-owner');
+    const other = await signUp(ctx, 'link-stranger');
+    const users = ctx.prisma.db.orm.public.User.where({ id: account.userId });
+    await users.updateFirst({ emailVerified: false });
+    const token = await mailedToken(ctx, account.email, EMAIL_TEMPLATES.EMAIL_VERIFICATION);
+    const open = (cookie = '') =>
+      request(ctx.app.getHttpServer())
+        .get('/api/auth/verify-email')
+        .query({ token })
+        .set('Cookie', cookie);
+
+    const signedOut = await open();
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.body.code).toBe('UNAUTHORIZED');
+    const stranger = await open(other.cookie);
+    expect(stranger.status).toBe(401);
+    expect(stranger.body.code).toBe('INVALID_USER');
+    expect((await users.firstOrThrow()).emailVerified).toBe(false);
+
+    await open(account.cookie).expect(200);
+    expect((await users.firstOrThrow()).emailVerified).toBe(true);
+    await open(account.cookie).expect(200);
+  });
 
   it('cannot send an invitation', async () => {
     const email = uniqueEmail('recipient');
