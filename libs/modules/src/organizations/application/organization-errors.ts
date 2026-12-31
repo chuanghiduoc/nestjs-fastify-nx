@@ -30,6 +30,25 @@ export const organizationNotFound = () =>
     I18N_KEYS.errors.organizations.not_found,
   );
 
+export const deletionAlreadyScheduled = () =>
+  conflict(
+    'organizationId',
+    ERROR_CODES.ORGANIZATION_DELETION_SCHEDULED,
+    'The deletion of this organization is already scheduled',
+    I18N_KEYS.errors.organizations.deletion_scheduled,
+  );
+
+export const deletionTokenInvalid = () =>
+  new DomainException(
+    fieldProblem({
+      kind: 'validation',
+      code: ERROR_CODES.ORGANIZATION_DELETION_TOKEN_INVALID,
+      path: 'token',
+      message: 'The confirmation link is not valid. Ask for a new one.',
+      messageKey: I18N_KEYS.errors.organizations.deletion_token_invalid,
+    }),
+  );
+
 export const roleNotFound = () =>
   notFound(
     'role',

@@ -670,6 +670,19 @@ export interface AuditLogResponseDto {
   createdAt: string;
 }
 
+export interface OrganizationDeletionResponseDto {
+  /**
+   * The organization is deleted by the first daily run after this time. Null when no deletion is scheduled.
+   * @nullable
+   */
+  deleteAfter: string | null;
+}
+
+export interface ConfirmOrganizationDeletionDto {
+  /** The `token` of the link in the confirmation email. */
+  token: string;
+}
+
 /**
  * Type-specific payload.
  */
@@ -2669,27 +2682,6 @@ export type OrganizationUpdate403 = {
 };
 
 export type OrganizationUpdate404 = {
-  message?: string;
-};
-
-export type OrganizationDeleteBody = {
-  /** The organization id to delete */
-  organizationId: string;
-};
-
-export type OrganizationDelete400 = {
-  message: string;
-};
-
-export type OrganizationDelete401 = {
-  message: string;
-};
-
-export type OrganizationDelete403 = {
-  message?: string;
-};
-
-export type OrganizationDelete404 = {
   message?: string;
 };
 

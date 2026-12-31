@@ -12,6 +12,7 @@ export const TABLE_OWNERS = {
   Team: 'modules/organizations',
   TeamMember: 'modules/organizations',
   OrganizationRole: 'modules/organizations',
+  OrganizationDeletion: 'modules/organizations',
   StoredFile: 'modules/upload',
   OutboxEvent: 'infra/messaging',
   AuditLog: 'modules/audit-log',

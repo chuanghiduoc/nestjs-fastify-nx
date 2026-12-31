@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthorizationModule } from '@nestjs-fastify-nx/infra/authorization';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { generateId } from '@nestjs-fastify-nx/shared';
+import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/testing';
 import { UsersModule } from '../users/users.module';
 import { CancelInvitationCommand } from './application/commands/cancel-invitation';
@@ -137,6 +137,17 @@ describe('invitations', () => {
       await expect(cancel(id)).rejects.toMatchObject({
         kind: 'conflict',
         code: 'invitation_not_pending',
+      });
+    });
+
+    it('reports who canceled it', async () => {
+      const id = await seedInvitation();
+
+      await harness.asUser(OWNER, () => cancel(id));
+
+      expect((await harness.reportedEvents('organizations')).at(-1)).toMatchObject({
+        eventType: DOMAIN_EVENTS.ORGANIZATIONS_INVITATION_CANCELED,
+        payload: { invitationId: id, actorId: OWNER },
       });
     });
 

@@ -129,15 +129,20 @@ Five `APP_GUARD` providers run in this order (`apps/api/src/app/app.module.ts`).
 The backend makes the token, queues the email and validates the token. The frontend owns each page.
 The link in the email is `${FRONTEND_BASE_URL}<page>?token=<t>`.
 
-| Flow               | Frontend page     | The page calls                                              |
-| ------------------ | ----------------- | ----------------------------------------------------------- |
-| Password reset     | `/reset`          | `POST /api/auth/reset-password` with `token`, `newPassword` |
-| Email verification | `/verify-email`   | `GET /api/auth/verify-email?token=<t>`                      |
-| Account deletion   | `/delete-account` | `POST /api/auth/delete-user` with `token`                   |
+| Flow                  | Frontend page          | The page calls                                                     |
+| --------------------- | ---------------------- | ------------------------------------------------------------------ |
+| Password reset        | `/reset`               | `POST /api/auth/reset-password` with `token`, `newPassword`        |
+| Email verification    | `/verify-email`        | `GET /api/auth/verify-email?token=<t>`                             |
+| Account deletion      | `/delete-account`      | `POST /api/auth/delete-user` with `token`                          |
+| Organization deletion | `/delete-organization` | `POST /api/v1/organizations/current/deletion/confirm` with `token` |
 
-- `/reset` shows a form. The other two pages need only a confirm button.
+- `/reset` shows a form. The other pages need only a confirm button.
 - On failure, show the error of the API. On success, go to sign-in.
-- Do not store the token. A reset token is valid for 1 hour, a verification token for 24 hours.
+- `/delete-organization` needs the session of the member who asked, with the same active organization. On
+  success, show the `deleteAfter` of the response instead. Read
+  [Delete an organization](./authentication-flow.md#delete-an-organization).
+- Do not store the token. A reset token is valid for 1 hour, a verification token and an
+  organization deletion token for 24 hours.
 - In production, boot fails without `FRONTEND_BASE_URL`. In development, it falls back to
   `BETTER_AUTH_URL`, or to the origin of the API, with a warning. The mail is still sent, but its link
   answers 404.

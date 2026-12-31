@@ -1,11 +1,15 @@
 import { z } from 'zod';
 
-const organizationIdentityPayloadSchema = z.object({
+const actedPayloadSchema = z.object({
+  actorId: z.uuid().optional(),
+});
+
+const organizationIdentityPayloadSchema = actedPayloadSchema.extend({
   name: z.string(),
   slug: z.string(),
 });
 
-const membershipPayloadSchema = z.object({
+const membershipPayloadSchema = actedPayloadSchema.extend({
   userId: z.uuid(),
   role: z.string(),
 });
@@ -31,13 +35,16 @@ export type OrganizationMemberRoleUpdatedPayload = z.infer<
   typeof organizationMemberRoleUpdatedPayloadSchema
 >;
 
-export const organizationRoleChangedPayloadSchema = z.object({
+export const organizationRoleChangedPayloadSchema = actedPayloadSchema.extend({
   role: z.string(),
   action: z.enum(['INSERT', 'UPDATE', 'DELETE']),
+  previousRole: z.string().optional(),
+  permissions: z.string().optional(),
+  previousPermissions: z.string().optional(),
 });
 export type OrganizationRoleChangedPayload = z.infer<typeof organizationRoleChangedPayloadSchema>;
 
-const teamPayloadSchema = z.object({
+const teamPayloadSchema = actedPayloadSchema.extend({
   teamId: z.uuid(),
   name: z.string(),
 });
@@ -53,7 +60,22 @@ export type OrganizationTeamRenamedPayload = z.infer<typeof organizationTeamRena
 export const organizationTeamDeletedPayloadSchema = teamPayloadSchema;
 export type OrganizationTeamDeletedPayload = z.infer<typeof organizationTeamDeletedPayloadSchema>;
 
-export const organizationInvitationCanceledPayloadSchema = z.object({
+export const organizationDeletionScheduledPayloadSchema = actedPayloadSchema.extend({
+  deleteAfter: z.iso.datetime(),
+});
+export type OrganizationDeletionScheduledPayload = z.infer<
+  typeof organizationDeletionScheduledPayloadSchema
+>;
+
+export const organizationDeletionCanceledPayloadSchema = z.object({
+  actorId: z.uuid(),
+  deleteAfter: z.iso.datetime(),
+});
+export type OrganizationDeletionCanceledPayload = z.infer<
+  typeof organizationDeletionCanceledPayloadSchema
+>;
+
+export const organizationInvitationCanceledPayloadSchema = actedPayloadSchema.extend({
   invitationId: z.uuid(),
   email: z.string(),
   role: z.string().nullable(),

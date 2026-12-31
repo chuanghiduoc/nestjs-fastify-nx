@@ -107,7 +107,26 @@ describe('audit log records', () => {
     });
   });
 
-  it('name the affected member of an organization and no actor', async () => {
+  it('name the actor and the affected member of an organization', async () => {
+    const member = generateId();
+    const removed = event({
+      eventType: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_REMOVED,
+      aggregateId: ORG,
+      payload: { userId: member, role: 'member', actorId: ACTOR },
+    });
+
+    await deliver(removed);
+
+    expect(await records()).toMatchObject([{ userId: ACTOR, resource: 'organization' }]);
+    expect((await records())[0].metadata).toEqual({
+      role: 'member',
+      memberUserId: member,
+      eventId: removed.eventId,
+      organizationId: ORG,
+    });
+  });
+
+  it('name the affected member and no actor when the event has none', async () => {
     const added = event({
       eventType: DOMAIN_EVENTS.ORGANIZATIONS_MEMBER_ADDED,
       aggregateId: ORG,

@@ -98,20 +98,22 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
   - The API answers 404 `organization_role_not_found` or 409 `organization_role_in_use`, also when a pending invitation names the role.
   - A test fixture must create the role row first. The system role names in the SQL must match `SYSTEM_ROLES`.
 - **An organization with other members keeps an owner.** The deferred `members_owner_retained` refuses a commit without one, also after the cascade of a deleted user. Account deletion answers `409 organization_owner_required`.
-  - When the last member goes, it cancels the pending invitations and revokes the API keys, without an `api_keys.revoked` event.
+  - When the last member goes, it deletes the pending invitations and revokes the API keys, without an `api_keys.revoked` event.
   - It permits an organization without members, so it cannot stop two owners who leave at the same time. Keep the advisory lock of `serializeMemberRemoval`: the second request then answers 400. A lock on the `organizations` row can deadlock.
 - **`api_keys_issuer_is_member` refuses a key of an issuer who is not a member.** Keep it an `AFTER` trigger whose name sorts after the foreign keys, or it can deadlock with an account deletion. A fixture needs a member as `createdById`.
 
 ## Better Auth
 
 - **`/api/auth/*` bypasses the NestJS pipeline** with `reply.hijack()` in `better-auth-route-handler.ts`, because the global validation pipe consumes the body. Do the same for a new auth endpoint.
-- **An organization mutation with more than one write runs in one transaction.** `prismaAdapter` commits each write alone. When Better Auth or a plugin adds such an endpoint, add it to `ORGANIZATION_MUTATIONS` and to `runMutationsInTransactions`. Do not add `add-team-member`: Better Auth handles a duplicate insert there, and PostgreSQL refuses each statement after a failed one.
+- **An organization mutation that has more than one write, or that reports an event, runs in one transaction.** `prismaAdapter` commits each write alone, and an event without a transaction has [no actor](#outbox). When Better Auth or a plugin adds such an endpoint, add it to `ORGANIZATION_MUTATIONS` and to `runMutationsInTransactions`. Do not add `add-team-member`: Better Auth handles a duplicate insert there, and PostgreSQL refuses each statement after a failed one.
 - **The session lookup is one SQL statement** (`session-lookup-adapter.ts`). If you add a field to the user or the session, add it there too. Its integration spec finds a missing field.
 - **`hooks.before` must resolve the session through `resolveRequestSession`.** `getAuthoritativeSessionFromCtx(ctx)` alone never sees a bearer session.
 - **The front end owns the pages of the email flows, and the API validates.** Links point at `FRONTEND_BASE_URL`, which is required in production. The pages are in [architecture.md](./architecture.md#tokenized-email-flows-password-reset-email-verify-account-delete). An invitation links to `/accept-invitation?id=<invitationId>`, and the page sends `POST /api/auth/organization/accept-invitation { invitationId }`.
+- **`POST /api/auth/organization/delete` answers 404 on purpose.** With it, a stolen cookie deletes an organization in one request. Do not turn it on again: the routes under `/api/v1/organizations/current/deletion` need a mailed link and wait for a grace period. Read [Delete an organization](./authentication-flow.md#delete-an-organization).
 - **An invitation needs a verified mailbox.** The ids come from the database, so Better Auth treats them as guessable. Do not "fix" the 403 with `requireEmailVerificationOnInvitation: false`: verify the mailbox. Sign-in does not wait for the verification.
 - **A failed enqueue of an auth email does not show in the response.** Better Auth swallows the error of most callbacks and answers 200. Only `send-verification-email` answers 500.
-  - Send each auth email through `createAuthMailDispatcher`: it logs `Auth email was not queued` and reports to Sentry. Never call `nodemailer` from the API.
+  - Send each email with a secret link through `TransactionalEmails` from `@nestjs-fastify-nx/infra/auth`. It holds the layout, escapes the greeting name and the link, and uses `createAuthMailDispatcher`. **Escape each value in `args` with `escapeHtml`**, but not `subjectArgs`: a subject is plain text. Add the template to `SECRET_LINK_EMAIL_TEMPLATES`, or the dead-letter queue keeps the link.
+  - `createAuthMailDispatcher` logs `Auth email was not queued` and reports to Sentry. Never call `nodemailer` from the API.
   - Log only the template and the error class: an ioredis reply error holds the full job, link included, in `command.args`.
 
 ## Auth rate limits
@@ -144,7 +146,7 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
 ## Database access
 
 - **Use `writeTarget()` and `readTarget()`**, never `prisma.db` or `prisma.dbRead`: only the accessors join the transaction of `TRANSACTION_PORT`. `prisma.transaction()` throws when you nest it. Which one to use is in [Read Replica Routing](./code-standards.md#read-replica-routing).
-- **A table with row-level security needs `runTenantScoped(fn, { readOnly })`**: `stored_files`, `notifications`, `feature_flags` and `audit_logs`. The plain accessors return zero rows and no error.
+- **A table with row-level security needs `runTenantScoped(fn, { readOnly })`**: `stored_files`, `notifications`, `feature_flags`, `organization_deletions` and `audit_logs`. The plain accessors return zero rows and no error.
   - It throws `organization_context_required` when there is no organization and no system scope.
   - A job or a listener declares its scope with `runInOrganization(organizationId, fn)` or `runAsSystem(fn)`. `EventBusService` does this for each listener. `runAsSystem` does not bypass row-level security.
   - Keep the explicit `organizationId` predicates: the scheduler can reach every organization.
@@ -155,9 +157,12 @@ For its purpose, read [What the outbox is for](./code-standards.md#what-the-outb
 
 **Two write paths. Never `eventEmitter.emit()` or `queue.add()` in a command handler.**
 
-1. **A PostgreSQL trigger** in `prisma/migrations/app/20260501T0000_init/init.sql`, for a table that Better Auth writes: `users.registered`, `users.logged_in`, `users.logged_out` and each `organizations.*` event. Better Auth commits outside the Nest request, so only a trigger sees each change. A table that has two writers (teams, invitations) also needs a trigger.
+1. **A PostgreSQL trigger** in `prisma/migrations/app/20260501T0000_init/init.sql`, for a table that Better Auth writes: `users.registered`, `users.logged_in`, `users.logged_out` and each `organizations.*` event except `organizations.deletion_scheduled` and `organizations.deletion_canceled`. Better Auth commits outside the Nest request, so only a trigger sees each change. A table that has two writers (teams, invitations) also needs a trigger.
    - `organizations.deleted` leaves `outbox_events.organizationId` NULL.
    - `member_removed` and `team_deleted` are skipped when the parent organization is deleted.
+   - **Write these tables in a transaction, or the event does not say who made the change.** The triggers read `actorId` from the setting `app.actor_id`, which ends with the transaction. `PrismaService.transaction()` sets it from the session of the request, and `requestPolicyHook` sets it for Better Auth. Never set it for the connection: the next request on that connection gets the wrong actor.
+   - An event has no `actorId` when an API key or the system made the change. The system is a scheduler purge, a personal organization that a sign-in creates, and direct SQL.
+   - `organizations.role_changed` holds `permissions` and `previousPermissions` as the text of `organization_roles.permission`. Read them with `parsePermissionStatements`.
 2. **`EventPublisherPort`** (`publish`, `publishAll`), inside the callback of `transaction()`. Use it for each event of a command handler.
 
 A new event:

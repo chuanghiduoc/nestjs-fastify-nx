@@ -32,6 +32,7 @@ model User {
   apiKeys         ApiKey[]
   notifications   Notification[]
   termAcceptances TermAcceptance[]
+  organizationDeletions OrganizationDeletion[]
 
   // The @unique on email already creates a B-tree — a separate @@index([email])
   // would just duplicate writes for zero query benefit, so it is intentionally
@@ -140,8 +141,26 @@ model Organization {
   apiKeys           ApiKey[]
   notifications     Notification[]
   featureFlags      FeatureFlag[]
+  deletion          OrganizationDeletion?
 
   @@map("organizations")
+}
+
+model OrganizationDeletion {
+  organizationId Uuid      @id(map: "organization_deletions_pkey")
+  requesterId    Uuid?
+  tokenHash      String?
+  tokenExpiresAt DateTime?
+  deleteAfter    DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "organization_deletions_organizationId_fkey", index: "organization_deletions_pkey")
+  requester    User?        @relation(fields: [requesterId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "organization_deletions_requesterId_fkey")
+
+  @@index([requesterId], map: "organization_deletions_requesterId_idx")
+  @@check(expression: sql`(("tokenHash" IS NULL) = ("deleteAfter" IS NOT NULL))`, name: "organization_deletions_state_rule")
+  @@rls
+  @@map("organization_deletions")
 }
 
 model Member {
@@ -440,6 +459,13 @@ policy_all feature_flags_tenant_isolation {
   withCheck = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
 }
 
+policy_all organization_deletions_tenant_isolation {
+  target    = OrganizationDeletion
+  roles     = [public]
+  using     = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+  withCheck = sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`
+}
+
 policy_all stored_files_system_access {
   target    = StoredFile
   roles     = [system_access]
@@ -456,6 +482,13 @@ policy_all notifications_system_access {
 
 policy_all feature_flags_system_access {
   target    = FeatureFlag
+  roles     = [system_access]
+  using     = sql`true`
+  withCheck = sql`true`
+}
+
+policy_all organization_deletions_system_access {
+  target    = OrganizationDeletion
   roles     = [system_access]
   using     = sql`true`
   withCheck = sql`true`

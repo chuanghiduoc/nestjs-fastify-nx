@@ -1,6 +1,8 @@
 export {
   organizationCreatedPayloadSchema,
   organizationDeletedPayloadSchema,
+  organizationDeletionCanceledPayloadSchema,
+  organizationDeletionScheduledPayloadSchema,
   organizationMemberAddedPayloadSchema,
   organizationMemberRemovedPayloadSchema,
   organizationMemberRoleUpdatedPayloadSchema,
@@ -11,6 +13,8 @@ export {
   organizationTeamRenamedPayloadSchema,
   type OrganizationCreatedPayload,
   type OrganizationDeletedPayload,
+  type OrganizationDeletionCanceledPayload,
+  type OrganizationDeletionScheduledPayload,
   type OrganizationMemberAddedPayload,
   type OrganizationMemberRemovedPayload,
   type OrganizationMemberRoleUpdatedPayload,

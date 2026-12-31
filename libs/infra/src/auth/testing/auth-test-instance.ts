@@ -1,6 +1,6 @@
 import type { I18nService } from 'nestjs-i18n';
 import type { PrismaClient } from '@nestjs-fastify-nx/infra/database';
-import type { AuthMailDispatcher } from '../lib/auth-emails';
+import type { AuthMailDispatcher } from '../lib/transactional-emails';
 import type { OrganizationPolicy } from '../lib/auth-policies';
 import { createBetterAuth, type BetterAuthInstance } from '../lib/better-auth.config';
 

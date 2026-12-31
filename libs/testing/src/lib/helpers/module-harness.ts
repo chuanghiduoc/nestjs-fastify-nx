@@ -46,6 +46,7 @@ export interface ModuleHarness<TPrisma extends HarnessPrisma> {
   execute<R>(command: Command<R>): Promise<R>;
   query<R>(query: Query<R>): Promise<R>;
   inOrganization<R>(organizationId: string, run: () => Promise<R>): Promise<R>;
+  asUser<R>(userId: string, run: () => Promise<R>): Promise<R>;
   asSystem<R>(run: () => Promise<R>): Promise<R>;
   loseRaceTo<R>(winner: () => Promise<unknown>, run: () => Promise<R>): Promise<R>;
   sql<R extends QueryResultRow>(text: string, values?: unknown[]): Promise<R[]>;
@@ -148,6 +149,11 @@ export async function createModuleHarness<TPrisma extends HarnessPrisma>(
       inOrganization: (organizationId, run) =>
         cls.run(() => {
           cls.set(REQUEST_CONTEXT_KEYS.organizationId, organizationId);
+          return run();
+        }),
+      asUser: (userId, run) =>
+        cls.run(() => {
+          cls.set(REQUEST_CONTEXT_KEYS.userId, userId);
           return run();
         }),
       asSystem: (run) => module.get(options.prisma, { strict: false }).runAsSystem(run),

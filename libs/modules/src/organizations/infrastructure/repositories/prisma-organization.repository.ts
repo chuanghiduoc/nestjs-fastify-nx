@@ -31,21 +31,4 @@ export class PrismaOrganizationRepository implements OrganizationRepositoryPort 
       pendingInvitationCount: invitations,
     };
   }
-
-  async deleteMemberless(minAgeDays: number, limit: number): Promise<number> {
-    const client = this.prisma.writeTarget();
-    const { affectedRows } = await client.execute(
-      client.raw.sql`
-        DELETE FROM "organizations"
-         WHERE id IN (
-           SELECT o.id FROM "organizations" o
-            WHERE o."createdAt" < NOW() - make_interval(days => ${minAgeDays})
-              AND NOT EXISTS (SELECT 1 FROM "members" m WHERE m."organizationId" = o.id)
-            LIMIT ${limit}
-         )`
-        .affectedCount()
-        .build(),
-    );
-    return affectedRows;
-  }
 }

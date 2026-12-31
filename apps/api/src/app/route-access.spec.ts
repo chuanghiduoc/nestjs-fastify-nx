@@ -62,6 +62,10 @@ const DECLARED_ACCESS: Readonly<Record<string, readonly string[]>> = {
   'POST /notifications/read-all': ['notification:update'],
 
   'GET /organizations/current': ['organization:read'],
+  'GET /organizations/current/deletion': ['organization:read'],
+  'POST /organizations/current/deletion': ['organization:delete'],
+  'POST /organizations/current/deletion/confirm': ['organization:delete'],
+  'DELETE /organizations/current/deletion': ['organization:delete'],
   'GET /organizations/current/invitations': ['invitation:read'],
   'DELETE /organizations/current/invitations/:id': ['invitation:cancel'],
   'GET /organizations/current/roles': ['role:read'],

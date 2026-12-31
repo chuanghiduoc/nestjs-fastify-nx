@@ -17,11 +17,8 @@ import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
 import { bearer, openAPI, organization, twoFactor } from 'better-auth/plugins';
 import type { DatabaseQueries, PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
-import {
-  AuthEmails,
-  EMAIL_VERIFICATION_EXPIRES_IN_HOURS,
-  type AuthMailDispatcher,
-} from './auth-emails';
+import { AuthEmails, EMAIL_VERIFICATION_EXPIRES_IN_HOURS } from './auth-emails';
+import { TransactionalEmails, type AuthMailDispatcher } from './transactional-emails';
 import { claimEmailChangeLink } from './email-change-link';
 import { recordPasswordReset } from './password-reset-owner';
 import { readSessionInOneQuery } from './session-lookup-adapter';
@@ -102,6 +99,7 @@ const DISABLED_AUTH_PATHS = [
   '/reference',
   '/open-api/generate-schema',
   '/organization/cancel-invitation',
+  '/organization/delete',
   '/two-factor/send-otp',
   '/two-factor/verify-otp',
 ];
@@ -275,7 +273,10 @@ function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
     if (ctx.path === '/get-session' && !ctx.request) return;
     const session = await resolveRequestSession(ctx);
     if (ctx.path === '/sign-out') return;
-    if (session) await assertActiveUser(mutation.client, session.user.id);
+    if (session) {
+      await assertActiveUser(mutation.client, session.user.id);
+      await mutation.recordActor(session.user.id);
+    }
     await claimEmailChangeLink(ctx, session?.user.id);
     if (!session) return;
     await withApiErrors(async () => {
@@ -324,6 +325,7 @@ function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntim
     ac: organizationAccessControl,
     roles: organizationRoles,
     dynamicAccessControl: { enabled: true },
+    disableOrganizationDeletion: true,
     invitationExpiresIn: INVITATION_EXPIRES_IN_SECONDS,
     cancelPendingInvitationsOnReInvite: true,
     organizationHooks: {
@@ -450,15 +452,19 @@ function runMutationsInTransactions(auth: AuthInstance, runtime: AuthRuntime): A
     api: {
       ...auth.api,
       acceptInvitation: wrap(auth.api.acceptInvitation),
+      addMember: wrap(auth.api.addMember),
+      cancelInvitation: wrap(auth.api.cancelInvitation),
       createInvitation: wrap(auth.api.createInvitation),
       createOrganization: wrap(auth.api.createOrganization),
-      deleteOrganization: wrap(auth.api.deleteOrganization),
+      createOrgRole: wrap(auth.api.createOrgRole),
+      createTeam: wrap(auth.api.createTeam),
       deleteOrgRole: wrap(auth.api.deleteOrgRole),
       leaveOrganization: wrap(auth.api.leaveOrganization),
       removeMember: wrap(auth.api.removeMember),
       removeTeam: wrap(auth.api.removeTeam),
       updateMemberRole: wrap(auth.api.updateMemberRole),
       updateOrgRole: wrap(auth.api.updateOrgRole),
+      updateTeam: wrap(auth.api.updateTeam),
       deleteUser: wrap(auth.api.deleteUser, commitDeletionProtocolOutcome, (input) =>
         hasDeletionToken(readObjectProperty(input, 'body')),
       ),
@@ -492,7 +498,9 @@ export function createBetterAuth(
     mutation,
     policies,
     organizationPolicy: policies.organization(mutation.client),
-    emails: new AuthEmails({ mail, i18n, frontendBase: resolveFrontendBase() }),
+    emails: new AuthEmails(
+      new TransactionalEmails({ mail, i18n, frontendBase: resolveFrontendBase() }),
+    ),
   };
   return runMutationsInTransactions(createAuthInstance(runtime, readAuthSettings()), runtime);
 }
@@ -507,7 +515,7 @@ export function resolveFrontendBase(): string {
   if (process.env['NODE_ENV'] === 'production') {
     throw new Error(
       'FRONTEND_BASE_URL must be set in production — it is the SPA host that owns ' +
-        '/reset, /verify-email and /delete-account pages. Email links cannot be ' +
+        '/reset, /verify-email, /delete-account and /delete-organization pages. Email links cannot be ' +
         'built without it.',
     );
   }

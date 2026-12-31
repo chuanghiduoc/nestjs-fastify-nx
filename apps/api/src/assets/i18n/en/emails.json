@@ -37,5 +37,15 @@
     "role": "You will join as: {role}",
     "accept": "Accept the invitation using the link below:",
     "expiry": "This invitation expires on {expiresAt}. If you were not expecting it, you can safely ignore this email."
+  },
+  "organization_deletion": {
+    "subject": "Confirm the deletion of {organization}",
+    "greeting": "Hi,",
+    "greeting_named": "Hi {name},",
+    "warning": "We received a request to delete the organization {organization} with all its members, files and settings.",
+    "grace": "If you confirm, we delete the organization {days} day(s) after the confirmation. Until then it works as before, and a member who can delete the organization can cancel the deletion. After that, nobody can restore it.",
+    "confirm": "To continue, confirm via this link:",
+    "expiry": "The link works one time and expires in {hours} hours.",
+    "not_you": "If this was not you, do not open the link. Change your password immediately."
   }
 }

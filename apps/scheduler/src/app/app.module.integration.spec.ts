@@ -117,10 +117,23 @@ describe('scheduler AppModule (integration)', () => {
       name: 'Scheduler',
       slug: 'scheduler',
     });
-    await prisma.db.orm.public.Organization.create({
+    const { id: abandonedId } = await prisma.db.orm.public.Organization.create({
       name: 'Abandoned',
       slug: 'abandoned',
       createdAt: LONG_AGO,
+    });
+    const { id: scheduledId } = await prisma.db.orm.public.Organization.create({
+      name: 'Closing',
+      slug: 'closing',
+    });
+    await prisma.db.orm.public.Member.create({
+      organizationId: scheduledId,
+      userId,
+      role: 'owner',
+    });
+    await prisma.db.orm.public.OrganizationDeletion.create({
+      organizationId: scheduledId,
+      deleteAfter: LONG_AGO,
     });
     await prisma.db.orm.public.Session.create({ userId, token: 'expired', expiresAt: LONG_AGO });
     await prisma.db.orm.public.Verification.create({
@@ -166,7 +179,7 @@ describe('scheduler AppModule (integration)', () => {
       processedAt: LONG_AGO,
       createdAt: LONG_AGO,
     });
-    return { outboxEventId };
+    return { outboxEventId, abandonedId };
   }
 
   async function runEveryJob(): Promise<string[]> {
@@ -183,7 +196,7 @@ describe('scheduler AppModule (integration)', () => {
   });
 
   it('runs every scheduled job with the privileges of the scheduler role', async () => {
-    const { outboxEventId } = await seedExpiredRows();
+    const { outboxEventId, abandonedId } = await seedExpiredRows();
     const runner = scheduler.get(LeaderJobRunner, { strict: false });
     const error = vi.spyOn(runner['logger'], 'error');
 
@@ -195,8 +208,10 @@ describe('scheduler AppModule (integration)', () => {
     await expect(prisma.db.orm.public.User.select('name').all()).resolves.toEqual([
       { name: 'Active' },
     ]);
-    await expect(prisma.db.orm.public.Organization.select('slug').all()).resolves.toEqual([
-      { slug: 'scheduler' },
+    const organizations = await prisma.db.orm.public.Organization.select('slug').all();
+    expect(organizations.map(({ slug }) => slug).sort()).toEqual(['abandoned', 'scheduler']);
+    await expect(prisma.db.orm.public.OrganizationDeletion.all()).resolves.toMatchObject([
+      { organizationId: abandonedId, deleteAfter: expect.any(Date) },
     ]);
     const remaining = await Promise.all([
       prisma.db.orm.public.Session.aggregate((rows) => ({ total: rows.count() })).then(

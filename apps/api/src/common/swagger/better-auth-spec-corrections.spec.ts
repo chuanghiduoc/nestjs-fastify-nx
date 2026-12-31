@@ -35,7 +35,6 @@ function buildPaths() {
     '/sign-up/email': { post: { requestBody: {} } },
     '/sign-out': { post: { requestBody: { required: false } } },
     '/organization/set-active-team': { post: { responses: ok(TEAM) } },
-    '/organization/delete': { post: { responses: ok({ type: 'string' }) } },
     '/organization/leave': { post: { responses: { '400': { description: 'Bad Request' } } } },
   };
 }
@@ -73,9 +72,6 @@ describe('correctAuthSpec', () => {
 
     expect(paths['/organization/set-active-team'].post.responses).toEqual(
       ok({ nullable: true, allOf: [{ $ref: TEAM.$ref }] }),
-    );
-    expect(paths['/organization/delete'].post.responses).toEqual(
-      ok({ $ref: '#/components/schemas/Organization' }),
     );
   });
 

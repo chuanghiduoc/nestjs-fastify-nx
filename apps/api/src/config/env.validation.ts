@@ -5,6 +5,7 @@ import {
   envFlag,
   isPublishedExampleCredential,
   nodeEnvShape,
+  organizationDeletionEnvShape,
   otelEnvShape,
   outboxRelayEnvShape,
   parseEnvOrThrow,
@@ -57,8 +58,9 @@ const envShape = z.object({
   // Without a stable secret, sessions reset on every restart.
   BETTER_AUTH_SECRET: z.string().trim().min(32).optional(),
   BETTER_AUTH_URL: z.url().optional(),
-  // SPA host that owns /reset, /verify-email, /delete-account pages. Required in production.
+  // SPA host that owns /reset, /verify-email, /delete-account, /delete-organization pages. Required in production.
   FRONTEND_BASE_URL: z.url().optional(),
+  ...organizationDeletionEnvShape(),
   // Social login — each provider activates only when BOTH id and secret are set.
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),

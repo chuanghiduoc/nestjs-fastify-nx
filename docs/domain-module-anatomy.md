@@ -120,6 +120,8 @@ export class BanUserHandler implements ICommandHandler<BanUserCommand, void> {
 - A handler opens a transaction through `TRANSACTION_PORT`, never `PrismaService`. It is necessary when
   the command publishes an event or has more than one write. Read
   [Lock, decide, write](./code-standards.md#lock-decide-write).
+- A repository that writes a table with an `organizations.*` trigger opens `PrismaService.transaction()`, also
+  for one write. Read [Outbox](./contributor-gotchas.md#outbox).
 - List the handler in `providers`. Never export it, and never inject it: `CqrsModule.forRoot()` finds it.
 - `Command<TResult>` gives `commandBus.execute()` its return type.
 

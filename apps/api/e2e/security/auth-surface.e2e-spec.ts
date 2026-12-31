@@ -102,6 +102,7 @@ describe('Auth surface hardening', () => {
     { method: 'get', path: 'reference' },
     { method: 'get', path: 'open-api/generate-schema' },
     { method: 'post', path: 'organization/cancel-invitation' },
+    { method: 'post', path: 'organization/delete' },
   ] as const)('does not serve $path', async ({ method, path }) => {
     const user = await signUp(ctx, 'closed-route');
     const server = request(ctx.app.getHttpServer());

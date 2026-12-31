@@ -120,7 +120,7 @@ Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, us
 
 ### What lint cannot see
 
-- **Triggers.** `members_owner_retained` cancels the pending invitations and revokes the API keys when the last member leaves. With an event, a key stays valid until the relay delivers it (rule 8).
+- **Triggers.** `members_owner_retained` deletes the pending invitations and revokes the API keys when the last member leaves. With an event, a key stays valid until the relay delivers it (rule 8).
 - **The issuer of an API key.** `api_keys_issuer_is_member` reads `members` on insert and locks the row until the commit. An application check cannot stop a member who leaves at the same time (rule 8).
 - **Better Auth.** It writes `users`, `sessions`, `accounts`, `verifications` and the organization tables through its own adapter. Do not write these tables from `infra/auth` with our own code.
 

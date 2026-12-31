@@ -55,10 +55,11 @@ export class PrismaInvitationRepository implements InvitationRepositoryPort {
   // Compare-and-set on the live row: a second concurrent cancel matches zero rows and is reported
   // as "not pending" rather than silently succeeding twice.
   async cancelPending(organizationId: string, id: string): Promise<boolean> {
-    const count = await this.prisma
-      .writeTarget()
-      .orm.public.Invitation.where({ id, organizationId, status: 'pending' })
-      .updateAndCount({ status: 'canceled' });
+    const count = await this.prisma.transaction((client) =>
+      client.orm.public.Invitation.where({ id, organizationId, status: 'pending' }).updateAndCount({
+        status: 'canceled',
+      }),
+    );
     return count > 0;
   }
 

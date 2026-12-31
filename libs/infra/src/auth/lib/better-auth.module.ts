@@ -6,11 +6,12 @@ import { I18nService } from 'nestjs-i18n';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { QUEUE_NAMES, type EmailNotificationPayload } from '@nestjs-fastify-nx/shared';
 import { createAuthMailDispatcher } from './auth-mail-dispatcher';
-import { createBetterAuth } from './better-auth.config';
+import { createBetterAuth, resolveFrontendBase } from './better-auth.config';
 import { BETTER_AUTH_INSTANCE } from './better-auth-instance.token';
 import { BetterAuthGuard } from './better-auth.guard';
 import { ApiKeyGuard } from './api-key.guard';
 import { RolesGuard } from './roles.guard';
+import { TransactionalEmails } from './transactional-emails';
 import { AUTH_POLICIES } from './auth-policies';
 import type { AuthPolicies } from './auth-policies';
 
@@ -33,11 +34,21 @@ import type { AuthPolicies } from './auth-policies';
         AUTH_POLICIES,
       ],
     },
+    {
+      provide: TransactionalEmails,
+      useFactory: (emailQueue: Queue<EmailNotificationPayload>, i18n: I18nService) =>
+        new TransactionalEmails({
+          mail: createAuthMailDispatcher(emailQueue),
+          i18n,
+          frontendBase: resolveFrontendBase(),
+        }),
+      inject: [getQueueToken(QUEUE_NAMES.EMAIL_NOTIFICATION), I18nService],
+    },
     BetterAuthGuard,
     ApiKeyGuard,
     RolesGuard,
   ],
-  exports: [BETTER_AUTH_INSTANCE, BetterAuthGuard, ApiKeyGuard, RolesGuard],
+  exports: [BETTER_AUTH_INSTANCE, TransactionalEmails, BetterAuthGuard, ApiKeyGuard, RolesGuard],
 })
 export class BetterAuthModule {
   static forRoot(

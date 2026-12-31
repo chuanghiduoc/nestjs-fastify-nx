@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Logger } from '@nestjs/common';
 import { isAPIError } from 'better-auth/api';
-import type {
-  DatabaseQueries,
-  PrismaClient,
-  TransactionClient,
+import {
+  bindTransactionActor,
+  type DatabaseQueries,
+  type PrismaClient,
+  type TransactionClient,
 } from '@nestjs-fastify-nx/infra/database';
 
 class RejectedAuthResponse extends Error {
@@ -25,7 +26,7 @@ const ORGANIZATION_MUTATIONS = [
   '/organization/accept-invitation',
   '/organization/create',
   '/organization/create-role',
-  '/organization/delete',
+  '/organization/create-team',
   '/organization/delete-role',
   '/organization/invite-member',
   '/organization/leave',
@@ -33,6 +34,7 @@ const ORGANIZATION_MUTATIONS = [
   '/organization/remove-team',
   '/organization/update-member-role',
   '/organization/update-role',
+  '/organization/update-team',
 ] as const;
 
 const logger = new Logger('AuthMutation');
@@ -156,6 +158,11 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
     active.deferred.push(work);
   }
 
+  async function recordActor(userId: string): Promise<void> {
+    const active = scope.getStore();
+    if (active) await bindTransactionActor(active.client, userId);
+  }
+
   async function run<T>(work: () => Promise<T>, commitFailure?: CommitFailure): Promise<T> {
     if (scope.getStore()) return work();
 
@@ -173,5 +180,5 @@ export function createAuthMutationTransactions(prisma: PrismaClient) {
     }
   }
 
-  return { client: scopedClient(prisma, scope), run, afterCommit };
+  return { client: scopedClient(prisma, scope), run, afterCommit, recordActor };
 }

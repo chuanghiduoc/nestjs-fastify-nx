@@ -58,6 +58,8 @@
     "role_exceeds_grant": "The role includes a permission that you do not hold",
     "member_role_not_defined": "A role in this membership is no longer defined in the organization",
     "owner_required": "Transfer ownership of every organization that still has other members before deleting this account",
+    "deletion_scheduled": "The deletion of this organization is already scheduled",
+    "deletion_token_invalid": "The confirmation link is not valid. Ask for a new one.",
     "invalid_team_name": "Team name must be between 1 and 100 characters",
     "invitation_single_team_only": "An invitation accepts one team",
     "invitation_not_grantable": "The person who invited you can no longer give this role. Ask for a new invitation."

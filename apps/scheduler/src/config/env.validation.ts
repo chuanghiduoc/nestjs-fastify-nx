@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   databaseEnvShape,
   nodeEnvShape,
+  organizationDeletionEnvShape,
   otelEnvShape,
   outboxPurgeEnvShape,
   outboxRelayEnvShape,
@@ -65,6 +66,10 @@ const schedulerEnvSchema = z
     INVITATION_PURGE_RETENTION_DAYS: z.coerce.number().int().min(1).max(3_650).default(30),
     INVITATION_PURGE_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).default(500),
     INVITATION_PURGE_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(100),
+
+    ...organizationDeletionEnvShape(),
+    ORGANIZATION_PURGE_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).default(100),
+    ORGANIZATION_PURGE_MAX_BATCHES: z.coerce.number().int().min(1).max(10_000).default(100),
 
     STORAGE_ORPHAN_EXPIRY_DAYS: z.coerce.number().int().min(1).max(365).default(1),
 

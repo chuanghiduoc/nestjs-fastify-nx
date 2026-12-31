@@ -59,7 +59,6 @@ import type {
   OrganizationCreateRoleBody,
   OrganizationCreateTeam200,
   OrganizationCreateTeamBody,
-  OrganizationDeleteBody,
   OrganizationDeleteRole200,
   OrganizationDeleteRoleBody,
   OrganizationGetActiveMember200,
@@ -554,17 +553,6 @@ export const getAuth = () => {
     });
   };
   /**
-   * Delete an organization
-   */
-  const organizationDelete = (organizationDeleteBody: OrganizationDeleteBody) => {
-    return customAxiosInstance<Organization>({
-      url: `/api/auth/organization/delete`,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      data: organizationDeleteBody,
-    });
-  };
-  /**
    * Set the active organization
    */
   const setActiveOrganization = (setActiveOrganizationBody: SetActiveOrganizationBody) => {
@@ -925,7 +913,6 @@ export const getAuth = () => {
     twoFactorDisable,
     organizationCreate,
     organizationUpdate,
-    organizationDelete,
     setActiveOrganization,
     getOrganization,
     getFullOrganization,
@@ -1067,9 +1054,6 @@ export type OrganizationCreateResult = NonNullable<
 >;
 export type OrganizationUpdateResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['organizationUpdate']>>
->;
-export type OrganizationDeleteResult = NonNullable<
-  Awaited<ReturnType<ReturnType<typeof getAuth>['organizationDelete']>>
 >;
 export type SetActiveOrganizationResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getAuth>['setActiveOrganization']>>

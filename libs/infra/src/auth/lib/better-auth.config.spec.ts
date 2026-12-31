@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { assertHttpLink } from './auth-emails';
+import { assertHttpLink } from './transactional-emails';
 import { buildSocialProviders, resolveFrontendBase } from './better-auth.config';
 
 const OAUTH_KEYS = [

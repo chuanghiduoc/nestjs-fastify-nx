@@ -13,6 +13,9 @@ import {
   organizationTeamRenamedPayloadSchema,
 } from './index';
 
+const USER = generateId();
+const TEAM = generateId();
+
 describe('organization event payload schemas', () => {
   it.each([
     ['organizations.created', organizationCreatedPayloadSchema],
@@ -21,6 +24,35 @@ describe('organization event payload schemas', () => {
     expect(schema.safeParse({ name: 'Acme', slug: 'acme' }).success).toBe(true);
     expect(schema.safeParse({ name: 'Acme' }).success).toBe(false);
     expect(schema.safeParse({ slug: 'acme' }).success).toBe(false);
+  });
+
+  it.each([
+    ['created', organizationCreatedPayloadSchema, { name: 'Acme', slug: 'acme' }],
+    ['deleted', organizationDeletedPayloadSchema, { name: 'Acme', slug: 'acme' }],
+    ['member_added', organizationMemberAddedPayloadSchema, { userId: USER, role: 'member' }],
+    ['member_removed', organizationMemberRemovedPayloadSchema, { userId: USER, role: 'member' }],
+    [
+      'member_role_updated',
+      organizationMemberRoleUpdatedPayloadSchema,
+      { userId: USER, role: 'admin', oldRole: 'member' },
+    ],
+    ['role_changed', organizationRoleChangedPayloadSchema, { role: 'auditor', action: 'INSERT' }],
+    ['team_created', organizationTeamCreatedPayloadSchema, { teamId: TEAM, name: 'Platform' }],
+    [
+      'team_renamed',
+      organizationTeamRenamedPayloadSchema,
+      { teamId: TEAM, name: 'Core', oldName: 'Platform' },
+    ],
+    ['team_deleted', organizationTeamDeletedPayloadSchema, { teamId: TEAM, name: 'Core' }],
+    [
+      'invitation_canceled',
+      organizationInvitationCanceledPayloadSchema,
+      { invitationId: TEAM, email: 'invitee@example.com', role: null },
+    ],
+  ])('organizations.%s keeps the actor and accepts an event without one', (_, schema, payload) => {
+    expect(schema.parse(payload)).toEqual(payload);
+    expect(schema.parse({ ...payload, actorId: USER })).toEqual({ ...payload, actorId: USER });
+    expect(schema.safeParse({ ...payload, actorId: 'not-a-uuid' }).success).toBe(false);
   });
 
   it.each([

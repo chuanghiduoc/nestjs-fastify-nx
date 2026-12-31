@@ -38,8 +38,6 @@ export type AuthPaths = Record<string, unknown>;
 
 const JSON_MEDIA_TYPE = 'application/json';
 const GET_SESSION_PATH = '/get-session';
-const DELETE_ORGANIZATION_PATH = '/organization/delete';
-const ORGANIZATION_SCHEMA = { $ref: '#/components/schemas/Organization' } as const;
 const NULLABLE_RESULTS = [
   ['post', '/organization/set-active'],
   ['post', '/organization/set-active-team'],
@@ -60,7 +58,6 @@ export function correctAuthSpec(
       allOf: [{ $ref: schema['$ref'] }],
     }));
   }
-  replaceResult(operationAt(paths, DELETE_ORGANIZATION_PATH, 'post'), () => ORGANIZATION_SCHEMA);
   for (const [method, path, schema] of ORGANIZATION_RESULTS) {
     addResult(operationAt(paths, path, method), schema);
   }

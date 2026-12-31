@@ -31,6 +31,7 @@ export {
   sentryEnvShape,
   mailEnvShape,
   outboxRelayEnvShape,
+  organizationDeletionEnvShape,
   outboxPurgeEnvShape,
   refineDatabasePoolBounds,
   refineOutboxRetryBounds,

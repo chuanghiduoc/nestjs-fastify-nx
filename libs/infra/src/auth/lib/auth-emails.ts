@@ -1,24 +1,14 @@
-import type { I18nService } from 'nestjs-i18n';
-import { resolveRequestLocale, translateOrFallback } from '@nestjs-fastify-nx/infra/i18n';
+import { resolveRequestLocale } from '@nestjs-fastify-nx/infra/i18n';
 import { I18N_KEYS } from '@nestjs-fastify-nx/contracts';
-import { EMAIL_TEMPLATES, type EmailTemplate } from '@nestjs-fastify-nx/shared';
-
-export interface AuthMailDispatcher {
-  send(opts: {
-    to: string;
-    subject: string;
-    body: string;
-    templateId?: EmailTemplate;
-  }): Promise<void>;
-}
+import { EMAIL_TEMPLATES } from '@nestjs-fastify-nx/shared';
+import {
+  escapeHtml,
+  type EmailKeys,
+  type TransactionalEmail,
+  type TransactionalEmails,
+} from './transactional-emails';
 
 export const EMAIL_VERIFICATION_EXPIRES_IN_HOURS = 24;
-
-interface AuthEmailsContext {
-  readonly mail: AuthMailDispatcher;
-  readonly i18n: I18nService;
-  readonly frontendBase: string;
-}
 
 interface TokenEmail {
   readonly user: { readonly name: string; readonly email: string };
@@ -34,22 +24,8 @@ interface InvitationEmail {
   readonly invitation: { readonly expiresAt: Date };
 }
 
-type EmailKeys = Record<string, string> & {
-  subject: string;
-  greeting: string;
-  greeting_named: string;
-};
-
-interface AuthEmail<T extends EmailKeys> {
-  readonly to: string;
-  readonly keys: T;
-  readonly subjectArgs?: Record<string, unknown>;
-  readonly templateId: EmailTemplate;
-  readonly paragraphs: readonly EmailParagraphSpec<T>[];
-}
-
 export class AuthEmails {
-  constructor(private readonly context: AuthEmailsContext) {}
+  constructor(private readonly emails: TransactionalEmails) {}
 
   sendPasswordReset({ user, token }: TokenEmail, request?: Request): Promise<void> {
     return this.send(request, {
@@ -59,7 +35,7 @@ export class AuthEmails {
       paragraphs: [
         { kind: 'greeting', name: user.name },
         { kind: 'text', key: 'lead' },
-        { kind: 'link', link: this.tokenLink('/reset', token) },
+        { kind: 'link', link: this.emails.tokenLink('/reset', token) },
         { kind: 'text', key: 'ignore' },
       ],
     });
@@ -73,7 +49,7 @@ export class AuthEmails {
       paragraphs: [
         { kind: 'greeting', name: user.name },
         { kind: 'text', key: 'lead' },
-        { kind: 'link', link: this.tokenLink('/verify-email', token) },
+        { kind: 'link', link: this.emails.tokenLink('/verify-email', token) },
         {
           kind: 'text',
           key: 'expiry',
@@ -95,7 +71,7 @@ export class AuthEmails {
         { kind: 'greeting', name: user.name },
         { kind: 'text', key: 'lead' },
         { kind: 'text', key: 'target', args: { newEmail: escapeHtml(newEmail) } },
-        { kind: 'link', link: this.tokenLink('/verify-email', token) },
+        { kind: 'link', link: this.emails.tokenLink('/verify-email', token) },
         { kind: 'text', key: 'not_you' },
       ],
     });
@@ -110,7 +86,7 @@ export class AuthEmails {
         { kind: 'greeting', name: user.name },
         { kind: 'text', key: 'warning' },
         { kind: 'text', key: 'confirm' },
-        { kind: 'link', link: this.tokenLink('/delete-account', token) },
+        { kind: 'link', link: this.emails.tokenLink('/delete-account', token) },
         { kind: 'text', key: 'not_you' },
       ],
     });
@@ -137,104 +113,17 @@ export class AuthEmails {
         { kind: 'text', key: 'accept' },
         {
           kind: 'link',
-          link: `${this.context.frontendBase}/accept-invitation?id=${encodeURIComponent(data.id)}`,
+          link: this.emails.pageLink('/accept-invitation', { id: data.id }),
         },
         { kind: 'text', key: 'expiry', args: { expiresAt: invitation.expiresAt.toISOString() } },
       ],
     });
   }
 
-  private tokenLink(path: string, token: string): string {
-    return `${this.context.frontendBase}${path}?token=${encodeURIComponent(token)}`;
-  }
-
-  private async send<T extends EmailKeys>(
+  private send<T extends EmailKeys>(
     request: Request | undefined,
-    { to, keys, subjectArgs, templateId, paragraphs }: AuthEmail<T>,
+    email: TransactionalEmail<T>,
   ): Promise<void> {
-    const { mail, i18n } = this.context;
-    const lang = resolveRequestLocale(request);
-    const body = await renderAuthEmail(i18n, lang, keys, paragraphs);
-    const subject = await translateOrFallback(i18n, keys.subject, { lang, args: subjectArgs });
-    await mail.send({ to, subject, body, templateId });
+    return this.emails.send(resolveRequestLocale(request), email);
   }
-}
-
-// One layout for every transactional email: the five templates differ only in their paragraphs,
-// so the markup, the inline style and the escaping rule are maintained in one place.
-function emailLayout(paragraphs: readonly string[]): string {
-  const body = paragraphs.map((paragraph) => `<p>${paragraph}</p>`).join('\n');
-  return `<!doctype html><html><body style="font-family:system-ui,sans-serif;line-height:1.5">
-${body}
-</body></html>`;
-}
-
-// Links are the only interpolation that is a URL rather than translated copy.
-function linkParagraph(link: string): string {
-  const escaped = escapeHtml(assertHttpLink(link));
-  return `<a href="${escaped}">${escaped}</a>`;
-}
-
-function greeting(
-  i18n: I18nService,
-  lang: string,
-  keys: EmailKeys,
-  name?: string,
-): Promise<string> {
-  if (!name) return translateOrFallback(i18n, keys.greeting, { lang });
-  return translateOrFallback(i18n, keys.greeting_named, { lang, args: { name: escapeHtml(name) } });
-}
-
-type EmailParagraphSpec<T> =
-  | { kind: 'greeting'; name?: string }
-  | { kind: 'link'; link: string }
-  | { kind: 'text'; key: keyof T & string; args?: Record<string, unknown> };
-
-async function renderAuthEmail<T extends EmailKeys>(
-  i18n: I18nService,
-  lang: string,
-  keys: T,
-  specs: readonly EmailParagraphSpec<T>[],
-): Promise<string> {
-  const paragraphs = await Promise.all(
-    specs.map((spec) => {
-      switch (spec.kind) {
-        case 'greeting':
-          return greeting(i18n, lang, keys, spec.name);
-        case 'link':
-          return Promise.resolve(linkParagraph(spec.link));
-        case 'text':
-          return translateOrFallback(i18n, keys[spec.key], { lang, args: spec.args });
-      }
-    }),
-  );
-  return emailLayout(paragraphs);
-}
-
-const EMAIL_LINK_PROTOCOLS = new Set(['http:', 'https:']);
-
-export function assertHttpLink(link: string): string {
-  let protocol: string;
-  try {
-    protocol = new URL(link).protocol;
-  } catch {
-    throw new Error('Refusing to embed an unparseable link in an email — check FRONTEND_BASE_URL');
-  }
-  if (!EMAIL_LINK_PROTOCOLS.has(protocol)) {
-    throw new Error(
-      `Refusing to embed a "${protocol}" link in an email — check FRONTEND_BASE_URL (http/https only)`,
-    );
-  }
-  return link;
-}
-
-// Escapes the five characters that can break out of HTML text or a quoted attribute. Scheme safety
-// for hrefs is assertHttpLink's job, not this function's.
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }

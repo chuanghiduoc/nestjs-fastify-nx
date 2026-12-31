@@ -92,23 +92,6 @@ describe('Organization invariants', () => {
     expect(await ownerCount(ctx, owner.organizationId)).toBe(1);
   });
 
-  it('lets an owner delete an organization that still has other members', async () => {
-    const owner = await signUp(ctx, 'closing-owner');
-    const colleague = await signUp(ctx, 'closing-colleague');
-    await join(ctx, owner, colleague, SYSTEM_ROLES.ADMIN);
-
-    await request(ctx.app.getHttpServer())
-      .post('/api/auth/organization/delete')
-      .set('Cookie', owner.cookie)
-      .send({ organizationId: owner.organizationId })
-      .expect(200);
-
-    const organization = await ctx.prisma.db.orm.public.Organization.where({
-      id: owner.organizationId,
-    }).first();
-    expect(organization).toBeNull();
-  });
-
   it('keeps an owner for the other members when two owners leave at the same time', async () => {
     const first = await signUp(ctx, 'leaving-a');
     const second = await signUp(ctx, 'leaving-b');

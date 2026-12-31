@@ -46,6 +46,8 @@ export const ERROR_CODES = {
   ORGANIZATION_ROLE_IN_USE: 'organization_role_in_use',
   ORGANIZATION_ROLE_EXCEEDS_GRANT: 'organization_role_exceeds_grant',
   ORGANIZATION_OWNER_REQUIRED: 'organization_owner_required',
+  ORGANIZATION_DELETION_SCHEDULED: 'organization_deletion_scheduled',
+  ORGANIZATION_DELETION_TOKEN_INVALID: 'organization_deletion_token_invalid',
   TEAM_NOT_FOUND: 'team_not_found',
   TEAM_NAME_TAKEN: 'team_name_taken',
   INVITATION_NOT_FOUND: 'invitation_not_found',

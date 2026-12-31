@@ -368,6 +368,23 @@ const DOCS: readonly ErrorTypeDoc[] = [
       'Give another member the owner role, or remove the other members, then delete the account.',
   },
   {
+    code: ERROR_CODES.ORGANIZATION_DELETION_SCHEDULED,
+    status: 409,
+    title: 'Organization deletion already scheduled',
+    meaning: 'A member already confirmed the deletion of the organization, and it has a date.',
+    resolution:
+      'Read the date with `GET /api/v1/organizations/current/deletion`. To change it, cancel the deletion and ask again.',
+  },
+  {
+    code: ERROR_CODES.ORGANIZATION_DELETION_TOKEN_INVALID,
+    status: 422,
+    title: 'Organization deletion link not valid',
+    meaning:
+      'The token is wrong, expired, already used or replaced by a later one, or it belongs to another member or organization. The answer does not say which.',
+    resolution:
+      'Use the link of the last email with the account and the active organization that asked for it, or ask again.',
+  },
+  {
     code: ERROR_CODES.TEAM_NOT_FOUND,
     status: 404,
     title: 'Team not found',

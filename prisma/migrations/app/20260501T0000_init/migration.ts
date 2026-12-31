@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node
 import { readFileSync } from 'node:fs';
-import type { Contract as End } from '../../snapshots/7c180acd3c732387a347ea3a8ff8dbdde4a8f931ae8f3f534b6273aaf3309f58/contract';
-import endContract from '../../snapshots/7c180acd3c732387a347ea3a8ff8dbdde4a8f931ae8f3f534b6273aaf3309f58/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/4f0cc033f1fb3b50b95f61b6b9c2e149108f7cab8217d47e1f96beaca0e3921b/contract';
+import endContract from '../../snapshots/4f0cc033f1fb3b50b95f61b6b9c2e149108f7cab8217d47e1f96beaca0e3921b/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -251,6 +251,33 @@ export default class M extends Migration<never, End> {
           col('userId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
         ],
         constraints: [primaryKey(['id'])],
+      }),
+      this.createTable({
+        schema: 'public',
+        table: 'organization_deletions',
+        columns: [
+          col('createdAt', 'timestamptz(3)', {
+            notNull: true,
+            default: fn(sql`now()`),
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('deleteAfter', 'timestamptz(3)', {
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('organizationId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
+          col('requesterId', 'uuid', { codecRef: { codecId: 'pg/uuid@1' } }),
+          col('tokenExpiresAt', 'timestamptz(3)', {
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('tokenHash', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+        ],
+        constraints: [
+          primaryKey(['organizationId'], { name: 'organization_deletions_pkey' }),
+          checkExpression(
+            'organization_deletions_state_rule_1803332f',
+            sql`(("tokenHash" IS NULL) = ("deleteAfter" IS NOT NULL))`,
+          ),
+        ],
       }),
       this.createTable({
         schema: 'public',
@@ -850,6 +877,12 @@ export default class M extends Migration<never, End> {
       }),
       this.createIndex({
         schema: 'public',
+        table: 'organization_deletions',
+        index: 'organization_deletions_requesterId_idx',
+        columns: ['requesterId'],
+      }),
+      this.createIndex({
+        schema: 'public',
         table: 'outbox_events',
         index: 'outbox_events_pending_idx_abe62eb0',
         columns: ['createdAt', 'id'],
@@ -1103,6 +1136,28 @@ export default class M extends Migration<never, End> {
       }),
       this.addForeignKey({
         schema: 'public',
+        table: 'organization_deletions',
+        foreignKey: {
+          name: 'organization_deletions_organizationId_fkey',
+          columns: ['organizationId'],
+          references: { schema: 'public', table: 'organizations', columns: ['id'] },
+          onDelete: 'cascade',
+          onUpdate: 'cascade',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'organization_deletions',
+        foreignKey: {
+          name: 'organization_deletions_requesterId_fkey',
+          columns: ['requesterId'],
+          references: { schema: 'public', table: 'users', columns: ['id'] },
+          onDelete: 'setNull',
+          onUpdate: 'cascade',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
         table: 'organization_roles',
         foreignKey: {
           name: 'organization_roles_organizationId_fkey',
@@ -1213,6 +1268,7 @@ export default class M extends Migration<never, End> {
       }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'feature_flags' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'notifications' }),
+      this.enableRowLevelSecurity({ schema: 'public', table: 'organization_deletions' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'stored_files' }),
       this.createRlsPolicy({
         schema: 'public',
@@ -1262,6 +1318,42 @@ export default class M extends Migration<never, End> {
         policy: {
           naming: { kind: 'wire', prefix: 'notifications_tenant_isolation', hash: 'fcadf2c1' },
           tableName: 'notifications',
+          namespaceId: 'public',
+          operation: 'all',
+          roles: ['public'],
+          using: sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`,
+          withCheck: sql`"organizationId" = NULLIF(current_setting('app.current_org_id', true), '')::uuid`,
+          permissive: true,
+        },
+      }),
+      this.createRlsPolicy({
+        schema: 'public',
+        table: 'organization_deletions',
+        policy: {
+          naming: {
+            kind: 'wire',
+            prefix: 'organization_deletions_system_access',
+            hash: '06c17170',
+          },
+          tableName: 'organization_deletions',
+          namespaceId: 'public',
+          operation: 'all',
+          roles: ['system_access'],
+          using: sql`true`,
+          withCheck: sql`true`,
+          permissive: true,
+        },
+      }),
+      this.createRlsPolicy({
+        schema: 'public',
+        table: 'organization_deletions',
+        policy: {
+          naming: {
+            kind: 'wire',
+            prefix: 'organization_deletions_tenant_isolation',
+            hash: 'fcadf2c1',
+          },
+          tableName: 'organization_deletions',
           namespaceId: 'public',
           operation: 'all',
           roles: ['public'],

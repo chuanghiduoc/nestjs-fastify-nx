@@ -10,13 +10,15 @@ import {
   safeErrorSummary,
   type EmailNotificationPayload,
 } from '@nestjs-fastify-nx/shared';
-import type { AuthMailDispatcher } from './auth-emails';
+import type { AuthMailDispatcher } from './transactional-emails';
 
 const JOB_ID_FINGERPRINT_LENGTH = 32;
 const SENT_AUTH_EMAIL_RETENTION = { age: 60 * 60 };
 const FAILED_AUTH_EMAIL_RETENTION = { age: 48 * 60 * 60 };
 
 const logger = new Logger('AuthMailDispatcher');
+
+export class EmailNotQueuedError extends Error {}
 
 export function createAuthMailDispatcher(
   emailQueue: Queue<EmailNotificationPayload>,
@@ -56,7 +58,7 @@ export function createAuthMailDispatcher(
         'Auth email was not queued; the recipient will not receive it',
       );
       Sentry.captureException(refusal.error, { tags: { queue: emailQueue.name, template } });
-      throw new Error(`Auth email was not queued: ${reason}`);
+      throw new EmailNotQueuedError(`Auth email was not queued: ${reason}`);
     },
   };
 }

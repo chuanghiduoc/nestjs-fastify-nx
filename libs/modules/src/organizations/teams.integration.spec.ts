@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthorizationModule } from '@nestjs-fastify-nx/infra/authorization';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
-import { generateId } from '@nestjs-fastify-nx/shared';
+import { DOMAIN_EVENTS, generateId } from '@nestjs-fastify-nx/shared';
 import { createModuleHarness, type ModuleHarness } from '@nestjs-fastify-nx/testing';
 import { UsersModule } from '../users/users.module';
 import { CreateTeamCommand } from './application/commands/create-team';
@@ -59,6 +59,23 @@ describe('teams', () => {
     return id;
   }
   const storedTeam = (id: string) => harness.owner.db.orm.public.Team.where({ id }).first();
+
+  it('report who created, renamed and deleted them', async () => {
+    await harness.asUser(OWNER, async () => {
+      const { id } = await create('Platform');
+      await rename(id, 'Core');
+      await remove(id);
+    });
+
+    const reported = await harness.reportedEvents('organizations');
+    expect(reported.slice(-3)).toMatchObject(
+      [
+        DOMAIN_EVENTS.ORGANIZATIONS_TEAM_CREATED,
+        DOMAIN_EVENTS.ORGANIZATIONS_TEAM_RENAMED,
+        DOMAIN_EVENTS.ORGANIZATIONS_TEAM_DELETED,
+      ].map((eventType) => ({ eventType, payload: { actorId: OWNER } })),
+    );
+  });
 
   describe('create', () => {
     it('stores a team without members', async () => {

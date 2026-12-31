@@ -3,6 +3,7 @@ import {
   PrismaService,
   containsPattern,
   isUniqueViolation,
+  type TransactionClient,
 } from '@nestjs-fastify-nx/infra/database';
 import { takePage } from '@nestjs-fastify-nx/shared';
 import { Team, type TeamProps } from '../../domain/entities/team.entity';
@@ -55,29 +56,41 @@ export class PrismaTeamRepository implements TeamRepositoryPort {
 
   async create(team: Team): Promise<void> {
     try {
-      await this.prisma.writeTarget().orm.public.Team.create({
-        id: team.id,
-        organizationId: team.organizationId,
-        name: team.name,
-        createdAt: team.createdAt,
-      });
+      await this.prisma.transaction((client) =>
+        client.orm.public.Team.create({
+          id: team.id,
+          organizationId: team.organizationId,
+          name: team.name,
+          createdAt: team.createdAt,
+        }),
+      );
     } catch (err) {
       throw this.translate(err);
     }
   }
 
   async update(team: Team): Promise<TeamUpdateOutcome> {
-    const client = this.prisma.writeTarget();
     try {
-      const count = await client.orm.public.Team.where({
-        id: team.id,
-        organizationId: team.organizationId,
-        version: team.version,
-      }).updateAndCount({ name: team.name });
-      if (count > 0) return 'updated';
+      return await this.prisma.transaction((client) => this.updateVersion(client, team));
     } catch (err) {
       throw this.translate(err);
     }
+  }
+
+  async delete(organizationId: string, id: string): Promise<boolean> {
+    const count = await this.prisma.transaction((client) =>
+      client.orm.public.Team.where({ id, organizationId }).deleteAndCount(),
+    );
+    return count > 0;
+  }
+
+  private async updateVersion(client: TransactionClient, team: Team): Promise<TeamUpdateOutcome> {
+    const count = await client.orm.public.Team.where({
+      id: team.id,
+      organizationId: team.organizationId,
+      version: team.version,
+    }).updateAndCount({ name: team.name });
+    if (count > 0) return 'updated';
 
     const current = await client.orm.public.Team.where({
       id: team.id,
@@ -86,14 +99,6 @@ export class PrismaTeamRepository implements TeamRepositoryPort {
       .select('id')
       .first();
     return current ? 'stale' : 'not_found';
-  }
-
-  async delete(organizationId: string, id: string): Promise<boolean> {
-    const count = await this.prisma
-      .writeTarget()
-      .orm.public.Team.where({ id, organizationId })
-      .deleteAndCount();
-    return count > 0;
   }
 
   private translate(err: unknown): unknown {
