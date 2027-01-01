@@ -56,6 +56,7 @@
     "invitation_not_found": "Invitation not found",
     "invitation_not_pending": "Only a pending invitation can be canceled",
     "role_exceeds_grant": "The role includes a permission that you do not hold",
+    "member_exceeds_grant": "The member has a permission that you do not hold",
     "member_role_not_defined": "A role in this membership is no longer defined in the organization",
     "owner_required": "Transfer ownership of every organization that still has other members before deleting this account",
     "invalid_team_name": "Team name must be between 1 and 100 characters",

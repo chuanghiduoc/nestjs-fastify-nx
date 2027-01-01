@@ -223,7 +223,7 @@ describe('Organizations E2E', () => {
         .send({ email: inviteeEmail, role: 'member' })
         .expect(200);
 
-      await request(ctx.app.getHttpServer())
+      const inviteeSignUp = await request(ctx.app.getHttpServer())
         .post('/api/auth/sign-up/email')
         .send({ email: inviteeEmail, password: 'password1234', name: 'Invitee' })
         .expect(200);
@@ -234,6 +234,7 @@ describe('Organizations E2E', () => {
       // were never invited to, so the test verifies the mailbox instead of disabling the check.
       await request(ctx.app.getHttpServer())
         .get('/api/auth/verify-email')
+        .set('Cookie', cookieHeaderFromSetCookies(inviteeSignUp.headers['set-cookie']))
         .query({ token: await verificationTokenFor(inviteeEmail) })
         .expect(200);
 

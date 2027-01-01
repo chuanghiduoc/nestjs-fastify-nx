@@ -118,7 +118,7 @@ unknown method on an existing path answers `404`, not `405`: this is the default
 | --------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
 | `api_key_scope_exceeds_grant`                                   | 422    | A key cannot hold a permission that its issuer does not hold                                                     |
 | `api_key_scope_not_available`                                   | 422    | A key can hold only the scopes of `@AllowApiKey()` routes (`API_KEY_SCOPES`). The check of the issuer runs first |
-| `organization_role_exceeds_grant`                               | 403    | A caller cannot create, change or give a role with a permission that they do not hold                            |
+| `organization_role_exceeds_grant`                               | 403    | A caller cannot use a role, or act on a member, with a permission that they do not hold                          |
 | `organization_role_limit_reached`, `feature_flag_limit_reached` | 409    | One request reads all of them. The limits are 100 roles and 500 flags for each organization                      |
 | `organization_role_in_use`                                      | 409    | Deletion would remove the permissions of members without an audit record                                         |
 | `organization_storage_full`                                     | 409    | The files of an organization reached `UPLOAD_MAX_ORGANIZATION_BYTES`                                             |

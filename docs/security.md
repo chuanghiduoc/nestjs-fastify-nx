@@ -165,6 +165,10 @@ The `app` and `migration` images come from one `Dockerfile`:
 ## Session revocation windows
 
 - **A password reset revokes every session.** A password change revokes the other sessions.
+- **A password reset removes the second factor and the social accounts only if the address is not verified.** Read
+  [An email link needs the session of its account](authentication-flow.md#an-email-link-needs-the-session-of-its-account).
+- **A link that verifies an address for the first time revokes the other sessions** of the account. The session that
+  opened the link stays.
 - **HTTP:** a revocation is immediate, because each request reads the session row. Do not turn on the cookie cache of
   Better Auth: the guard of the organization routes reads the row, but the endpoint would read the cookie. A
   caller could pass the guard as the owner of one organization and write to another.

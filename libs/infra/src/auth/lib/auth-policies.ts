@@ -31,11 +31,23 @@ export interface OrganizationRoleReference {
   readonly name?: string;
 }
 
+export type OrganizationMemberReference = { readonly id: string } | { readonly email: string };
+
+export interface MemberRoleChange {
+  readonly member: OrganizationMemberReference;
+  readonly roles: readonly string[];
+}
+
 export interface OrganizationPolicy {
   assertCanRead(reader: OrganizationReader, permissions: readonly Permission[]): Promise<void>;
   assertCanInvite(actor: OrganizationActor, invitation: InvitationRequest): Promise<void>;
-  assertCanAssignRoles(actor: OrganizationActor, roles: readonly string[]): Promise<void>;
+  assertCanChangeMemberRole(actor: OrganizationActor, change: MemberRoleChange): Promise<void>;
+  assertCanRemoveMember(
+    actor: OrganizationActor,
+    member: OrganizationMemberReference,
+  ): Promise<void>;
   assertCanCreateRole(actor: OrganizationActor): Promise<void>;
+  assertCanUpdateRole(actor: OrganizationActor, role: OrganizationRoleReference): Promise<void>;
   assertCanRetireRole(actor: OrganizationActor, role: OrganizationRoleReference): Promise<void>;
   assertCanAcceptInvitation(inviter: OrganizationActor, rawRole: string): Promise<void>;
   serializeMemberRemoval(actor: OrganizationActor): Promise<void>;

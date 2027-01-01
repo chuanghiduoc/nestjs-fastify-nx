@@ -56,6 +56,7 @@
     "invitation_not_found": "Không tìm thấy lời mời",
     "invitation_not_pending": "Chỉ có thể huỷ lời mời đang ở trạng thái chờ",
     "role_exceeds_grant": "Vai trò có quyền mà bạn không nắm giữ",
+    "member_exceeds_grant": "Thành viên này có quyền mà bạn không nắm giữ",
     "member_role_not_defined": "Thành viên này có vai trò không còn được định nghĩa trong tổ chức",
     "owner_required": "Hãy chuyển quyền sở hữu mọi tổ chức còn thành viên khác trước khi xoá tài khoản này",
     "invalid_team_name": "Tên nhóm phải có từ 1 đến 100 ký tự",

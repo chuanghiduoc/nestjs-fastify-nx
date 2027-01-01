@@ -5,6 +5,8 @@ import {
   createMigratedTestDatabase,
   DatabaseCleaner,
   apiRoleUrl,
+  startBehindLock,
+  withDatabase,
 } from '@nestjs-fastify-nx/testing';
 import type { TestDatabase } from '@nestjs-fastify-nx/testing';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
@@ -148,7 +150,7 @@ describe('Better Auth organization role policy (integration)', () => {
     it('lets member:remove remove a member', async () => {
       await defineRole('offboarder', [PERMISSIONS.MEMBER_REMOVE]);
       const offboarder = await join('offboarder@policy.test', 'offboarder');
-      const leaver = await join('leaver@policy.test', SYSTEM_ROLES.MEMBER);
+      const leaver = await join('leaver@policy.test', 'offboarder');
 
       await auth.api.removeMember({
         headers: offboarder.headers,
@@ -167,7 +169,7 @@ describe('Better Auth organization role policy (integration)', () => {
     it('refuses both actions to a custom role without the permissions', async () => {
       await defineRole('auditor', [PERMISSIONS.AUDIT_LOG_READ]);
       const auditor = await join('auditor@policy.test', 'auditor');
-      const colleague = await join('colleague@policy.test', SYSTEM_ROLES.MEMBER);
+      const colleague = await join('colleague@policy.test', 'auditor');
 
       await expect(invite(auditor, 'auditor')).rejects.toMatchObject({ statusCode: 403 });
       await expect(
@@ -328,6 +330,90 @@ describe('Better Auth organization role policy (integration)', () => {
       await invite(administrator, SYSTEM_ROLES.ADMIN);
 
       expect(await pendingInvitations()).toHaveLength(1);
+    });
+  });
+
+  describe('a stored role above the grants of the actor', () => {
+    const exceedsGrant = {
+      statusCode: 403,
+      body: { code: ERROR_CODES.ORGANIZATION_ROLE_EXCEEDS_GRANT },
+    };
+    const auditorStatements = groupPermissionsByResource([PERMISSIONS.AUDIT_LOG_READ]);
+    let actor: Account;
+
+    const storedRole = (role: string) =>
+      admin.db.orm.public.OrganizationRole.where({ organizationId, role });
+    const deleteRole = (roleName: string) =>
+      auth.api.deleteOrgRole({ headers: actor.headers, body: { roleName, organizationId } });
+    const weaken = (roleName: string) =>
+      auth.api.updateOrgRole({
+        headers: actor.headers,
+        body: { roleName, organizationId, data: { permission: auditorStatements } },
+      });
+
+    beforeEach(async () => {
+      await admin.db.orm.public.OrganizationRole.create({
+        organizationId,
+        role: 'role-keeper',
+        permission: JSON.stringify({ ...auditorStatements, ac: ['read', 'update', 'delete'] }),
+      });
+      actor = await join('keeper@policy.test', 'role-keeper');
+      await defineRole('remover', [PERMISSIONS.AUDIT_LOG_READ, PERMISSIONS.MEMBER_REMOVE]);
+    });
+
+    it.each([
+      { change: 'deleted', run: () => deleteRole('remover') },
+      { change: 'given fewer permissions', run: () => weaken('remover') },
+      {
+        change: 'given fewer permissions by its id',
+        run: async () => {
+          const { id: roleId } = await storedRole('remover').firstOrThrow();
+          return auth.api.updateOrgRole({
+            headers: actor.headers,
+            body: { roleId, organizationId, data: { permission: auditorStatements } },
+          });
+        },
+      },
+      {
+        change: 'renamed',
+        run: () =>
+          auth.api.updateOrgRole({
+            headers: actor.headers,
+            body: { roleName: 'remover', organizationId, data: { roleName: 'helper' } },
+          }),
+      },
+    ])('cannot be $change', async ({ run }) => {
+      const before = await storedRole('remover').firstOrThrow();
+
+      await expect(run()).rejects.toMatchObject(exceedsGrant);
+      expect(await storedRole('remover').first()).toEqual(before);
+    });
+
+    it('does not stop a change of a role within the grants', async () => {
+      await defineRole('auditor', [PERMISSIONS.AUDIT_LOG_READ]);
+
+      await weaken('auditor');
+      await deleteRole('auditor');
+
+      expect(await storedRole('auditor').first()).toBeNull();
+    });
+
+    it.each([
+      { change: 'deletion', run: deleteRole },
+      { change: 'change', run: weaken },
+    ])('counts with the permissions that commit during a $change', async ({ run }) => {
+      await defineRole('auditor', [PERMISSIONS.AUDIT_LOG_READ]);
+      const permission = JSON.stringify(groupPermissionsByResource([PERMISSIONS.MEMBER_REMOVE]));
+
+      const { outcome } = await admin.transaction(async (tx) => {
+        await tx.orm.public.OrganizationRole.where({ organizationId, role: 'auditor' }).updateFirst(
+          { permission },
+        );
+        return withDatabase(database.url, (db) => startBehindLock(db, () => run('auditor')));
+      });
+
+      await expect(outcome).rejects.toMatchObject(exceedsGrant);
+      expect(await storedRole('auditor').first()).toMatchObject({ permission });
     });
   });
 
