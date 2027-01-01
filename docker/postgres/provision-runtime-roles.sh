@@ -91,6 +91,9 @@ GRANT SELECT ("id", "expiresAt") ON TABLE "sessions", "verifications" TO :"sched
 GRANT SELECT ("organizationId") ON TABLE "members" TO :"scheduler_user";
 GRANT SELECT, UPDATE, DELETE ON TABLE "stored_files" TO :"scheduler_user";
 GRANT SELECT, DELETE ON TABLE "organizations" TO :"scheduler_user";
+GRANT SELECT ("organizationId", "deleteAfter"), INSERT ("organizationId", "deleteAfter"),
+  UPDATE ("requesterId", "tokenHash", "tokenExpiresAt", "deleteAfter")
+  ON TABLE "organization_deletions" TO :"scheduler_user";
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "outbox_events" TO :"scheduler_user";
 GRANT SELECT, INSERT ON TABLE "audit_logs" TO :"scheduler_user";
 GRANT SELECT, INSERT, DELETE ON TABLE "notifications" TO :"scheduler_user";

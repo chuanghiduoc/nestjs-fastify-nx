@@ -33,6 +33,7 @@ describe('the database roles of the apps (integration)', () => {
   it.each([
     ['users', 'email'],
     ['sessions', 'token'],
+    ['organization_deletions', 'tokenHash'],
     ['verifications', 'identifier'],
     ['verifications', 'value'],
     ['members', 'userId'],

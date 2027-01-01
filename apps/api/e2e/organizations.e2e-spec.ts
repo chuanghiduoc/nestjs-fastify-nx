@@ -132,21 +132,8 @@ describe('Organizations E2E', () => {
       });
     });
 
-    // Deleting an organization cascades its members. Emitting one member_removed per member would
-    // bury the single organizations.deleted event that actually describes what happened.
-    it('returns the documented results of set-active and delete', async () => {
+    it('returns null when the active organization and team are cleared', async () => {
       const server = ctx.app.getHttpServer();
-      const active = await request(server)
-        .get('/api/auth/organization/get-full-organization')
-        .set('Cookie', cookie)
-        .expect(200);
-
-      const deleted = await request(server)
-        .post('/api/auth/organization/delete')
-        .set('Cookie', cookie)
-        .send({ organizationId: active.body.id })
-        .expect(200);
-      expect(deleted.body).toMatchObject({ id: active.body.id, slug: active.body.slug });
 
       for (const path of ['set-active', 'set-active-team']) {
         const cleared = await request(server)
@@ -166,6 +153,8 @@ describe('Organizations E2E', () => {
         .expect(405);
     });
 
+    // Deleting an organization cascades its members. Emitting one member_removed per member would
+    // bury the single organizations.deleted event that actually describes what happened.
     it('emits only organizations.deleted when the organization itself is removed', async () => {
       await withAdmin(async (admin) => {
         await admin.query('DELETE FROM organizations');

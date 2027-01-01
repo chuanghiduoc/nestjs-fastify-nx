@@ -123,6 +123,7 @@ operations answer `403 email_not_verified`:
 - Change the address of the account.
 - Issue an API key.
 - Ask for the deletion of the account, because the confirmation goes to that other person.
+- Ask for the deletion of the organization, for the same reason.
 
 Better Auth also answers `403` when the account accepts or rejects an invitation. The plugin routes are in
 `VERIFIED_EMAIL_PATHS` (`better-auth.config.ts`). The client must show a "verify your address" step before these
@@ -197,6 +198,52 @@ time. A second request answers `401 INVALID_TOKEN`, and the user must start agai
 - The scheduler purges the record with the other expired verifications.
 - A project that went to production before this index must add it in its own migration, because
   `prisma db migrate` does not apply a changed `init`.
+
+### Delete an organization
+
+`POST /api/auth/organization/delete` answers 404. The routes are under
+`/api/v1/organizations/current/deletion` and use the active organization of the session. All of them need
+`organization:delete`, except the read, which needs `organization:read`.
+
+| Step    | Request                     | Result                                                                                                                        |
+| ------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Ask     | `POST`                      | `202`. The caller gets a mail with a link, valid for 24 hours. `409 organization_deletion_scheduled` if a date already exists |
+| Confirm | `POST confirm` with `token` | `200` with `deleteAfter`: now plus `ORGANIZATION_DELETION_GRACE_DAYS`                                                         |
+| Read    | `GET`                       | `deleteAfter`, or `null` when nothing is scheduled. A request that is not confirmed is `null`                                 |
+| Cancel  | `DELETE`                    | `204`, also when nothing is scheduled. It also makes the mailed link invalid                                                  |
+
+- An organization has one request. A later request replaces it, also when another member sends it, and the earlier
+  link stops working.
+- Only the member who asked can confirm, with the same active organization. A wrong, expired, used or foreign token
+  gets `422 organization_deletion_token_invalid`.
+- If the queue refuses the mail, the answer is `503`. The user can ask again.
+- The scheduler deletes the organization in the first daily run (02:40 UTC) after `deleteAfter`. Its files go in the
+  next orphan purge.
+- A cancel and the daily run lock the same row. Either the cancel wins and nothing is deleted, or the run wins and
+  the cancel finds nothing.
+- The schedule keeps its date when the member who confirmed it leaves or deletes the account, also when that was the
+  last member.
+- `organizations.deletion_scheduled` and `organizations.deletion_canceled` name the actor and `deleteAfter`, and go
+  to the audit log. A deletion that the scheduler scheduled has no actor.
+
+**An organization without members is also deleted only after the grace period.** Each day at 02:20 UTC, the scheduler
+schedules the deletion of each organization that is older than one day, has no members and has no date. It replaces a
+request that nobody confirmed. No user can cancel it, because nobody is a member. An operator can: read
+[Stop or check the deletion of an organization](./runbook.md#13-stop-or-check-the-deletion-of-an-organization).
+
+**The grace period changes nothing for the members.** They keep full access, no feature is suspended, and they get no
+mail. The client can read `deleteAfter` and show a banner.
+
+A project that went to production before this table must create it in its own migration, because `prisma db migrate`
+does not apply a changed `init`. Then upgrade in this order:
+
+1. Run the migration, then `db-grants`: the scheduler needs its new grants.
+2. Deploy the worker. A worker of an earlier version does not know the template `organization-deletion`. If the mail
+   fails there, its dead-letter queue keeps the link.
+3. Deploy the scheduler, and make sure that no scheduler of the earlier version runs at 02:20 UTC. That version
+   deletes the organizations without members at once and ignores `deleteAfter`. A rollback of the scheduler has the
+   same effect.
+4. Deploy the api.
 
 ### A session that cannot be read
 

@@ -18,6 +18,7 @@ import {
 import { ERROR_CODES, fieldProblem, I18N_KEYS } from '@nestjs-fastify-nx/contracts';
 import { createDatabase, type Database } from './database-client';
 import { queryLogging } from './query-logging';
+import { ACTOR_SETTING } from './transaction-actor';
 import type { DatabaseQueries, PrismaClient, TransactionClient } from './prisma-types';
 
 const TENANT_SETTING = 'app.current_org_id';
@@ -171,6 +172,24 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown, Trans
     );
   }
 
+  private async bindTenantAndActor(
+    client: TransactionClient,
+    organizationId = '',
+    actorId = '',
+  ): Promise<void> {
+    if (!organizationId && !actorId) return;
+    await client.execute(
+      client.raw
+        .sql`SELECT set_config(${TENANT_SETTING}, ${organizationId}, true), set_config(${ACTOR_SETTING}, ${actorId}, true)`
+        .affectedCount()
+        .build(),
+    );
+  }
+
+  private get actorId(): string | undefined {
+    return this.cls?.isActive() ? this.cls.get(REQUEST_CONTEXT_KEYS.userId) : undefined;
+  }
+
   // Always on primary — replicas can't coordinate interactive transactions (write serialization).
   async transaction<R>(
     fn: (client: TransactionClient) => PromiseLike<R>,
@@ -184,9 +203,9 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown, Trans
         'Nested prisma.transaction() is not supported — writeTarget() and runTenantScoped() join the open transaction',
       );
     }
-    const { organizationId } = this;
+    const { organizationId, actorId } = this;
     return this.db.transaction(async (client) => {
-      if (organizationId) await this.bindTenant(client, organizationId);
+      await this.bindTenantAndActor(client, organizationId, actorId);
       return this.transactionContext.run({ client, organizationId }, () => fn(client));
     }, options);
   }

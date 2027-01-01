@@ -59,6 +59,8 @@
     "member_exceeds_grant": "Thành viên này có quyền mà bạn không nắm giữ",
     "member_role_not_defined": "Thành viên này có vai trò không còn được định nghĩa trong tổ chức",
     "owner_required": "Hãy chuyển quyền sở hữu mọi tổ chức còn thành viên khác trước khi xoá tài khoản này",
+    "deletion_scheduled": "Tổ chức này đã được lên lịch xoá",
+    "deletion_token_invalid": "Liên kết xác nhận không hợp lệ. Hãy yêu cầu một liên kết mới.",
     "invalid_team_name": "Tên nhóm phải có từ 1 đến 100 ký tự",
     "invitation_single_team_only": "Mỗi lời mời chỉ nhận một nhóm",
     "invitation_not_grantable": "Người gửi lời mời không còn quyền trao vai trò này. Hãy xin một lời mời mới."

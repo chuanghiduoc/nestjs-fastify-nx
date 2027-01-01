@@ -85,7 +85,22 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
   }
 
   async update(role: OrganizationRole): Promise<RoleUpdateOutcome> {
-    const client = this.prisma.writeTarget();
+    return this.prisma.transaction((client) => this.updateVersion(client, role));
+  }
+
+  async deleteUnlessHeld(role: OrganizationRole): Promise<RoleDeletionOutcome> {
+    try {
+      return await this.prisma.transaction((client) => this.deleteWhenUnheld(client, role));
+    } catch (err) {
+      if (isConstraintViolation(err, HELD_ROLE_CONSTRAINT)) return 'in_use';
+      throw err;
+    }
+  }
+
+  private async updateVersion(
+    client: TransactionClient,
+    role: OrganizationRole,
+  ): Promise<RoleUpdateOutcome> {
     const count = await client.orm.public.OrganizationRole.where({
       id: role.id,
       organizationId: role.organizationId,
@@ -101,15 +116,6 @@ export class PrismaOrganizationRoleRepository implements OrganizationRoleReposit
       .select('id')
       .first();
     return current ? 'stale' : 'not_found';
-  }
-
-  async deleteUnlessHeld(role: OrganizationRole): Promise<RoleDeletionOutcome> {
-    try {
-      return await this.prisma.transaction((client) => this.deleteWhenUnheld(client, role));
-    } catch (err) {
-      if (isConstraintViolation(err, HELD_ROLE_CONSTRAINT)) return 'in_use';
-      throw err;
-    }
   }
 
   private async insertWithinLimit(

@@ -107,12 +107,13 @@ Queue producers have a two-second connection, socket and command timeout. While 
 
 Read [Authentication flow](authentication-flow.md) for the design.
 
-| Variable             | Default | Notes                                                                                                                                                                      |
-| -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BETTER_AUTH_SECRET` | —       | **Prod.** Min 32 chars. Signs cookies and sessions                                                                                                                         |
-| `BETTER_AUTH_URL`    | —       | **Prod.** Public api origin, for the cookie scope and the trusted origins                                                                                                  |
-| `FRONTEND_BASE_URL`  | —       | **Prod.** SPA origin with the pages `/reset`, `/verify-email` and `/delete-account`. They read `?token=` and post it to `/api/auth/*`. Dev falls back to `BETTER_AUTH_URL` |
-| `CORS_ORIGINS`       | —       | **Prod.** Comma-separated origins for CORS, Socket.IO and cross-site requests that change state                                                                            |
+| Variable                           | Default | Notes                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`               | —       | **Prod.** Min 32 chars. Signs cookies and sessions                                                                                                                                                                                                                                                                                                                |
+| `BETTER_AUTH_URL`                  | —       | **Prod.** Public api origin, for the cookie scope and the trusted origins                                                                                                                                                                                                                                                                                         |
+| `FRONTEND_BASE_URL`                | —       | **Prod.** SPA origin with the pages of the [email flows](architecture.md#tokenized-email-flows-password-reset-email-verify-account-delete): `/reset`, `/verify-email`, `/delete-account` and `/delete-organization`. Also `/accept-invitation`, which [contributor-gotchas.md](contributor-gotchas.md#better-auth) describes. Dev falls back to `BETTER_AUTH_URL` |
+| `ORGANIZATION_DELETION_GRACE_DAYS` | `7`     | Days between the schedule of an organization deletion and the deletion (1–90). The api reads it for a confirmed deletion, the scheduler for an organization without members: set the same value in `.env.api` and `.env.scheduler`. A change does not move a date that is already set                                                                             |
+| `CORS_ORIGINS`                     | —       | **Prod.** Comma-separated origins for CORS, Socket.IO and cross-site requests that change state                                                                                                                                                                                                                                                                   |
 
 ### Social login (OAuth)
 
@@ -279,32 +280,34 @@ An SMTP session has 10 seconds to connect and start TLS; then the attempt fails 
 
 A run deletes at most `*_BATCH_SIZE` × `*_MAX_BATCHES` rows.
 
-| Variable                               | Default | Notes                                                                          |
-| -------------------------------------- | ------- | ------------------------------------------------------------------------------ |
-| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions to keep (dropped at 04:30 UTC)                 |
-| `DLQ_ALERT_THRESHOLD`                  | `10`    | Jobs per dead-letter queue before an alert                                     |
-| `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change of an inactive user                          |
-| `USER_PURGE_BATCH_SIZE`                | `500`   |                                                                                |
-| `USER_PURGE_MAX_BATCHES`               | `200`   |                                                                                |
-| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Page size of all file cleanup jobs                                             |
-| `STORED_FILE_FINALIZING_STALE_MINUTES` | `90`    | Age of an abandoned `FINALIZING` row. Minimum `90`                             |
-| `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | `VERIFYING` age that logs an error. The row goes only if its object is missing |
-| `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | How long a `REJECTED` row stays                                                |
-| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before a file of a deleted organization is removed                       |
-| `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window of a soft-deleted file                                         |
-| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Pages per run of the purge and of the orphan sweep                             |
-| `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Days after `expiresAt`                                                         |
-| `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  |                                                                                |
-| `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   |                                                                                |
-| `SESSION_PURGE_GRACE_DAYS`             | `1`     | Days after `expiresAt`                                                         |
-| `SESSION_PURGE_BATCH_SIZE`             | `1000`  |                                                                                |
-| `SESSION_PURGE_MAX_BATCHES`            | `200`   |                                                                                |
-| `NOTIFICATION_PURGE_RETENTION_DAYS`    | `90`    | Age of a read notification                                                     |
-| `NOTIFICATION_PURGE_BATCH_SIZE`        | `1000`  |                                                                                |
-| `NOTIFICATION_PURGE_MAX_BATCHES`       | `100`   |                                                                                |
-| `INVITATION_PURGE_RETENTION_DAYS`      | `30`    | Days after `expiresAt`                                                         |
-| `INVITATION_PURGE_BATCH_SIZE`          | `500`   |                                                                                |
-| `INVITATION_PURGE_MAX_BATCHES`         | `100`   |                                                                                |
+| Variable                               | Default | Notes                                                                                                              |
+| -------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `AUDIT_LOG_RETENTION_MONTHS`           | `12`    | Monthly `audit_logs` partitions to keep (dropped at 04:30 UTC)                                                     |
+| `DLQ_ALERT_THRESHOLD`                  | `10`    | Jobs per dead-letter queue before an alert                                                                         |
+| `INACTIVE_USER_RETENTION_DAYS`         | `90`    | Days since the last status change of an inactive user                                                              |
+| `USER_PURGE_BATCH_SIZE`                | `500`   |                                                                                                                    |
+| `USER_PURGE_MAX_BATCHES`               | `200`   |                                                                                                                    |
+| `STORED_FILE_CLEANUP_BATCH_SIZE`       | `500`   | Page size of all file cleanup jobs                                                                                 |
+| `STORED_FILE_FINALIZING_STALE_MINUTES` | `90`    | Age of an abandoned `FINALIZING` row. Minimum `90`                                                                 |
+| `STORED_FILE_VERIFYING_STALE_HOURS`    | `24`    | `VERIFYING` age that logs an error. The row goes only if its object is missing                                     |
+| `STORED_FILE_REJECTED_RETAIN_HOURS`    | `72`    | How long a `REJECTED` row stays                                                                                    |
+| `STORED_FILE_ORPHAN_GRACE_MINUTES`     | `60`    | Grace before a file of a deleted organization is removed                                                           |
+| `STORED_FILE_PURGE_AFTER_DAYS`         | `30`    | Recovery window of a soft-deleted file                                                                             |
+| `STORED_FILE_PURGE_MAX_BATCHES`        | `200`   | Pages per run of the purge and of the orphan sweep                                                                 |
+| `VERIFICATION_PURGE_GRACE_DAYS`        | `1`     | Days after `expiresAt`                                                                                             |
+| `VERIFICATION_PURGE_BATCH_SIZE`        | `1000`  |                                                                                                                    |
+| `VERIFICATION_PURGE_MAX_BATCHES`       | `200`   |                                                                                                                    |
+| `SESSION_PURGE_GRACE_DAYS`             | `1`     | Days after `expiresAt`                                                                                             |
+| `SESSION_PURGE_BATCH_SIZE`             | `1000`  |                                                                                                                    |
+| `SESSION_PURGE_MAX_BATCHES`            | `200`   |                                                                                                                    |
+| `NOTIFICATION_PURGE_RETENTION_DAYS`    | `90`    | Age of a read notification                                                                                         |
+| `NOTIFICATION_PURGE_BATCH_SIZE`        | `1000`  |                                                                                                                    |
+| `NOTIFICATION_PURGE_MAX_BATCHES`       | `100`   |                                                                                                                    |
+| `INVITATION_PURGE_RETENTION_DAYS`      | `30`    | Days after `expiresAt`                                                                                             |
+| `INVITATION_PURGE_BATCH_SIZE`          | `500`   |                                                                                                                    |
+| `INVITATION_PURGE_MAX_BATCHES`         | `100`   |                                                                                                                    |
+| `ORGANIZATION_PURGE_BATCH_SIZE`        | `100`   | For the job that schedules the deletion of organizations without members, and for the job that deletes on the date |
+| `ORGANIZATION_PURGE_MAX_BATCHES`       | `100`   | The same two jobs                                                                                                  |
 
 ## Bull Board
 

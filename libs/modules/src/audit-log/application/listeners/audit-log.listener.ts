@@ -43,21 +43,22 @@ export class AuditLogListener {
   }
 
   // On this stream `aggregateId` is the organization and the payload names the affected member.
-  // The database triggers that write these events do not know the actor, so userId stays null.
+  // The payload has no actor when the system or an API key made the change, or when the row is older
+  // than this field. userId is then null.
   @OnEvent(AUDITED_EVENT_STREAMS.ORGANIZATIONS, {
     async: true,
     promisify: true,
     suppressErrors: false,
   })
   async handleOrganizationEvent(event: DomainEvent): Promise<void> {
-    const { userId: memberUserId, ...metadata } = event.payload;
+    const { userId: memberUserId, actorId, ...metadata } = event.payload;
     const affectedUserId = typeof memberUserId === 'string' ? memberUserId : null;
 
     await this.commandBus.execute(
       new RecordAuditLogCommand({
         eventId: event.eventId,
         organizationId: event.organizationId ?? event.aggregateId,
-        userId: null,
+        userId: typeof actorId === 'string' ? actorId : null,
         action: event.eventType,
         resource: 'organization',
         metadata: {

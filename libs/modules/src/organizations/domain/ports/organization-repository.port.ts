@@ -13,5 +13,4 @@ export interface OrganizationSummary {
 
 export interface OrganizationRepositoryPort {
   findSummary(organizationId: string): Promise<OrganizationSummary | null>;
-  deleteMemberless(minAgeDays: number, limit: number): Promise<number>;
 }

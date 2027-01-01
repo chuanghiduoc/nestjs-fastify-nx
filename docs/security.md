@@ -145,6 +145,37 @@ For a leaked key, see the [Runbook](runbook.md#10-compromised-or-leaked-api-key)
 - `verifications` stores a hash of a mailed token, so a copy of the table has no usable reset link.
 - The identity token of a social sign-in is not stored.
 
+### Deletion of an organization
+
+One request cannot delete an organization. Two controls protect it: a link by mail, and a grace period.
+
+**What the link stops.** A thief who holds only the session cookie of an owner cannot confirm with that session.
+
+**What the link does not stop.** The same thief can invite an own account as owner. That account then asks for the
+deletion and receives the link. It can also remove the victim, who gets no mail about any of this. In this case, only
+the grace period and the audit log protect the organization:
+
+- Each way to delete an organization has the grace period, also when the last member leaves.
+- The audit log records each new owner, each removed member and each scheduled deletion, with the account that did
+  it, or none for the scheduler. For a new owner, this is the account that accepted the invitation. The account that
+  invited is in `invitations."inviterId"`. The scheduler deletes that row 30 days after the invitation expires, and it
+  goes earlier with the account of the inviter. The api shows the audit log only to members, so a removed owner must
+  ask an operator.
+- An owner who is still a member can cancel and remove the other account. If only the thief or nobody
+  is left, an operator can stop the deletion: read the [Runbook](runbook.md#13-stop-or-check-the-deletion-of-an-organization).
+
+The rules:
+
+- The caller needs `organization:delete` and a verified address, and must open a link that goes to that address.
+- `organization_deletions` stores only the SHA-256 digest of the token. The token is valid for 24 hours and works
+  one time. Each refusal has the same answer.
+- After the confirmation, or after the scheduler finds it without members, the organization stays for
+  `ORGANIZATION_DELETION_GRACE_DAYS`. A member with `organization:delete` can cancel in that time.
+- An API key cannot use these routes.
+- The limit on the requests that send the mail is 5 per hour for each client IP.
+
+For the steps, read [Delete an organization](authentication-flow.md#delete-an-organization).
+
 ## Container hardening reference
 
 The `app` and `migration` images come from one `Dockerfile`:

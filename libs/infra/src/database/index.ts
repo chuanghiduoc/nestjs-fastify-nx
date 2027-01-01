@@ -2,6 +2,7 @@ export { DatabaseModule } from './lib/database.module';
 export { DatabaseMaintenanceModule } from './lib/database-maintenance.module';
 export { DatabaseHeartbeatService } from './lib/database-heartbeat.service';
 export { DatabaseVacuumService } from './lib/database-vacuum.service';
+export { bindTransactionActor } from './lib/transaction-actor';
 export { holdTransactionLock } from './lib/transaction-lock';
 export { PrismaService } from './lib/prisma.service';
 export { RowSecurityCheckService } from './lib/row-security-check.service';

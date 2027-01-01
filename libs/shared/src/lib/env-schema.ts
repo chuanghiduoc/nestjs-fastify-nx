@@ -118,6 +118,12 @@ export function mailEnvShape() {
   };
 }
 
+export function organizationDeletionEnvShape() {
+  return {
+    ORGANIZATION_DELETION_GRACE_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+  };
+}
+
 export function outboxRelayEnvShape() {
   return {
     OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(1_000),

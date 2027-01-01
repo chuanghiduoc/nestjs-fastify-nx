@@ -18,6 +18,8 @@ export const DOMAIN_EVENTS = {
   ORGANIZATIONS_TEAM_RENAMED: 'organizations.team_renamed',
   ORGANIZATIONS_TEAM_DELETED: 'organizations.team_deleted',
   ORGANIZATIONS_INVITATION_CANCELED: 'organizations.invitation_canceled',
+  ORGANIZATIONS_DELETION_SCHEDULED: 'organizations.deletion_scheduled',
+  ORGANIZATIONS_DELETION_CANCELED: 'organizations.deletion_canceled',
   FEATURE_FLAGS_CREATED: 'feature_flags.created',
   FEATURE_FLAGS_UPDATED: 'feature_flags.updated',
   FEATURE_FLAGS_DELETED: 'feature_flags.deleted',
@@ -33,6 +35,8 @@ export type DomainEventType = (typeof DOMAIN_EVENTS)[keyof typeof DOMAIN_EVENTS]
 export const PUBLISHER_DOMAIN_EVENTS: ReadonlySet<string> = new Set([
   DOMAIN_EVENTS.USERS_BANNED,
   DOMAIN_EVENTS.USERS_UNBANNED,
+  DOMAIN_EVENTS.ORGANIZATIONS_DELETION_SCHEDULED,
+  DOMAIN_EVENTS.ORGANIZATIONS_DELETION_CANCELED,
   DOMAIN_EVENTS.FEATURE_FLAGS_CREATED,
   DOMAIN_EVENTS.FEATURE_FLAGS_UPDATED,
   DOMAIN_EVENTS.FEATURE_FLAGS_DELETED,

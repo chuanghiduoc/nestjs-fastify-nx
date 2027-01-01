@@ -131,21 +131,44 @@ describe('organization roles', () => {
     });
   });
 
-  it('report each change', async () => {
-    await create('sales');
-    await update('sales', { permissions: READ_FILES });
-    await remove('sales');
+  it('report who changed the permissions, from what and to what', async () => {
+    await harness.asUser(OWNER, async () => {
+      await create('sales');
+      await update('sales', { permissions: READ_FILES });
+      await remove('sales');
+    });
 
     const changes = (await harness.reportedEvents('organizations'))
       .filter(({ eventType }) => eventType === DOMAIN_EVENTS.ORGANIZATIONS_ROLE_CHANGED)
       .map(({ payload }) => organizationRoleChangedPayloadSchema.parse(payload));
 
-    expect(changes).toHaveLength(3);
-    expect(changes).toEqual(
-      expect.arrayContaining(
-        (['INSERT', 'UPDATE', 'DELETE'] as const).map((action) => ({ role: 'sales', action })),
-      ),
-    );
+    const change = { role: 'sales', actorId: OWNER };
+    const [readLogs, readFiles] = [READ_LOGS, READ_FILES].map(statementsOf);
+    expect(changes).toEqual([
+      { ...change, action: 'INSERT', permissions: readLogs },
+      {
+        ...change,
+        action: 'UPDATE',
+        permissions: readFiles,
+        previousPermissions: readLogs,
+      },
+      { ...change, action: 'DELETE', previousPermissions: readFiles },
+    ]);
+  });
+
+  it('report the previous name after a rename, and no actor for the system', async () => {
+    await seedRole('sales');
+    await storedRole('sales').updateFirst({ role: 'support' });
+
+    const { payload } = (await harness.reportedEvents('organizations')).at(-1) ?? {};
+    const permissions = statementsOf(READ_LOGS);
+    expect(organizationRoleChangedPayloadSchema.parse(payload)).toEqual({
+      role: 'support',
+      action: 'UPDATE',
+      previousRole: 'sales',
+      permissions,
+      previousPermissions: permissions,
+    });
   });
 
   describe('create', () => {
@@ -494,6 +517,7 @@ describe('organization roles', () => {
 
   it.each([
     { change: 'create', run: () => create('support') },
+    { change: 'update', run: () => update('sales') },
     { change: 'delete', run: () => remove('sales') },
   ])('refuse to $change inside the transaction of another operation', async ({ run }) => {
     await seedRole('sales');

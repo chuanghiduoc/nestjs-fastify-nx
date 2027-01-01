@@ -20,10 +20,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type {
+  ConfirmOrganizationDeletionDto,
   CreateOrganizationRoleDto,
   CreateTeamDto,
   InvitationsList200,
   InvitationsListParams,
+  OrganizationDeletionResponseDto,
   OrganizationResponseDto,
   OrganizationRoleResponseDto,
   OrganizationRolesList200,
@@ -158,6 +160,50 @@ export const getOrganizations = () => {
       method: 'DELETE',
     });
   };
+  /**
+   * A request that nobody confirmed yet is not a scheduled deletion.
+   * @summary Read the scheduled deletion of the active organization
+   */
+  const organizationDeletionRead = () => {
+    return customAxiosInstance<OrganizationDeletionResponseDto>({
+      url: `/api/v1/organizations/current/deletion`,
+      method: 'GET',
+    });
+  };
+  /**
+   * Mails a confirmation link to the caller, whose email address must be verified. The link is valid for 24 hours and replaces an earlier one. Nothing is scheduled before the confirmation.
+   * @summary Ask to delete the active organization
+   */
+  const organizationDeletionRequest = () => {
+    return customAxiosInstance<void>({
+      url: `/api/v1/organizations/current/deletion`,
+      method: 'POST',
+    });
+  };
+  /**
+   * Removes a scheduled deletion and a request that is not confirmed. Without one, it does nothing.
+   * @summary Cancel the deletion of the active organization
+   */
+  const organizationDeletionCancel = () => {
+    return customAxiosInstance<void>({
+      url: `/api/v1/organizations/current/deletion`,
+      method: 'DELETE',
+    });
+  };
+  /**
+   * Schedules the deletion after the grace period. Only the member who asked can confirm, with the same active organization. The token works one time.
+   * @summary Confirm the deletion of the active organization
+   */
+  const organizationDeletionConfirm = (
+    confirmOrganizationDeletionDto: ConfirmOrganizationDeletionDto,
+  ) => {
+    return customAxiosInstance<OrganizationDeletionResponseDto>({
+      url: `/api/v1/organizations/current/deletion/confirm`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: confirmOrganizationDeletionDto,
+    });
+  };
   return {
     organizationsCurrent,
     organizationRolesList,
@@ -170,6 +216,10 @@ export const getOrganizations = () => {
     teamsRemove,
     invitationsList,
     invitationsCancel,
+    organizationDeletionRead,
+    organizationDeletionRequest,
+    organizationDeletionCancel,
+    organizationDeletionConfirm,
   };
 };
 export type OrganizationsCurrentResult = NonNullable<
@@ -204,4 +254,16 @@ export type InvitationsListResult = NonNullable<
 >;
 export type InvitationsCancelResult = NonNullable<
   Awaited<ReturnType<ReturnType<typeof getOrganizations>['invitationsCancel']>>
+>;
+export type OrganizationDeletionReadResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getOrganizations>['organizationDeletionRead']>>
+>;
+export type OrganizationDeletionRequestResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getOrganizations>['organizationDeletionRequest']>>
+>;
+export type OrganizationDeletionCancelResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getOrganizations>['organizationDeletionCancel']>>
+>;
+export type OrganizationDeletionConfirmResult = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof getOrganizations>['organizationDeletionConfirm']>>
 >;

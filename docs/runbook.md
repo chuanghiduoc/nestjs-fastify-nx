@@ -129,8 +129,9 @@ docker compose logs scheduler --tail=500 | grep -i "audit\|outbox"
 ```
 
 ```sql
--- Events without an audit row. Correct for users.* only: an organizations.* row has "userId" NULL and
--- keeps the affected member in metadata->>'memberUserId'.
+-- Events without an audit row. Correct for users.* only: in an organizations.* row, "userId" is the person
+-- who made the change, and NULL for an API key, the system or a row from before the actor was recorded.
+-- The affected member is in metadata->>'memberUserId'.
 SELECT o."eventType", o."aggregateId", o."processedAt", o."lastError"
 FROM outbox_events o
 WHERE o."eventType" LIKE 'users.%'
@@ -266,6 +267,11 @@ role `system_access`. In the new migration, before the other operations, use `ra
 `roles.sql`, `DROP POLICY IF EXISTS system_access` on each table with row-level security, and the
 `audit_logs_system_access` statement of `init.sql`. Run `db-grants` immediately after the migration: until then,
 the scheduler sees no rows of these tables.
+
+**New organization events have no actor in the audit log.** The database has the trigger functions of an earlier
+`init`. In the new migration, use `rawSql()` to run the `outbox_actor` function and each
+`emit_organization_*_outbox` function of `init.sql`. The apps work with the old and the new functions. Audit
+rows that exist do not change.
 
 **Functions and triggers.** `prisma db verify` does not see the objects of `init.sql`. Run this query on the
 live database and on a scratch database of the same PostgreSQL major version with the current migrations.
@@ -594,3 +600,71 @@ does not work on a Swarm stack. This entry makes a backup each day at 02:15 host
   archiving (pgBackRest, wal-g).
 - Copy each dump off-host, with its own retention. Do not use the storage of the app.
 - Test a restore into a scratch database regularly.
+
+## 13. Stop or check the deletion of an organization
+
+**Symptom:** A customer reports that the organization has a deletion date, or that nobody in it can cancel the
+deletion.
+
+Two daily jobs of the scheduler (UTC) work on organizations. Only the second one deletes:
+
+| Job                                       | Time  | What it does                                                                                                                                                                |
+| ----------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Memberless-organization deletion schedule | 02:20 | Sets `"deleteAfter"` to now plus `ORGANIZATION_DELETION_GRACE_DAYS` for each organization that is older than one day, has no members and has no date. It never moves a date |
+| Scheduled-organization purge              | 02:40 | Deletes the organizations whose `"deleteAfter"` passed, oldest date first. It does not look at the members                                                                  |
+
+Each job handles at most 10,000 organizations in one run (`ORGANIZATION_PURGE_BATCH_SIZE` ×
+`ORGANIZATION_PURGE_MAX_BATCHES`). At the limit, it logs a warning that ends with `reached its limit`, and the next
+daily run continues. A deletion can then be later than its date.
+
+**Diagnostic:**
+
+```sql
+SELECT d."organizationId", o.name, d."requesterId", d."deleteAfter",
+       (SELECT count(*) FROM members m WHERE m."organizationId" = o.id) AS members
+FROM organization_deletions d JOIN organizations o ON o.id = d."organizationId"
+WHERE d."deleteAfter" IS NOT NULL ORDER BY d."deleteAfter";
+```
+
+The audit log shows who confirmed it, under `organizations.deletion_scheduled`. If `"userId"` is NULL there, the
+scheduler scheduled it because the organization had no members. To see who left or was removed before, read the
+`organizations.member_removed` rows of the same organization.
+
+**Action:**
+
+1. Ask a member with `organization:delete` to send `DELETE /api/v1/organizations/current/deletion`.
+2. If the organization has members but nobody can, first make sure that the person speaks for the organization. Then cancel by hand. This writes no
+   audit event:
+
+   ```sql
+   DELETE FROM organization_deletions WHERE "organizationId" = '<org-uuid>';
+   ```
+
+   `DELETE 0` means that nothing was scheduled, or that the purge already ran.
+
+3. If the organization has no members, also give it an owner again, in the same transaction. If you only delete the
+   row, the next run at 02:20 schedules the deletion again. If you only add the owner, the purge still deletes the
+   organization on the date, unless the new owner cancels.
+
+   ```sql
+   BEGIN;
+   INSERT INTO members ("organizationId", "userId", role) VALUES ('<org-uuid>', '<user-uuid>', 'owner');
+   DELETE FROM organization_deletions WHERE "organizationId" = '<org-uuid>';
+   COMMIT;
+   ```
+
+   The new owner selects the organization with `POST /api/auth/organization/set-active`. The pending invitations and
+   the API keys do not come back: when the last member left, the database deleted the invitations and revoked the
+   keys.
+
+4. If the session of an owner was stolen, also revoke the sessions of that account, and check the members and the
+   roles that were added before.
+
+**The purge fails for one organization.** The job deletes each organization in its own transaction. It logs
+`Scheduled deletion of an organization failed` with the `organizationId`, continues with the next one, and ends with
+`Scheduled-organization purge failed`. A run tries each organization one time, so a failure does not stop the
+organizations with a later date. The next daily run tries the failed one again. Correct the cause in the log,
+for example a statement timeout on an organization with many rows.
+
+**Escalation:** After the purge, only a [backup](#12-backups) has the data. The files go at 03:50 UTC, so stop the
+scheduler before that time if you must keep them.

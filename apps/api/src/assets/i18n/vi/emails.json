@@ -37,5 +37,15 @@
     "role": "Bạn sẽ tham gia với vai trò: {role}",
     "accept": "Chấp nhận lời mời qua liên kết dưới đây:",
     "expiry": "Lời mời sẽ hết hạn vào {expiresAt}. Nếu bạn không mong đợi email này, hãy bỏ qua nó."
+  },
+  "organization_deletion": {
+    "subject": "Xác nhận xóa tổ chức {organization}",
+    "greeting": "Chào bạn,",
+    "greeting_named": "Chào {name},",
+    "warning": "Chúng tôi nhận được yêu cầu xóa tổ chức {organization} cùng toàn bộ thành viên, tệp và cài đặt.",
+    "grace": "Nếu bạn xác nhận, tổ chức sẽ bị xóa sau {days} ngày kể từ lúc xác nhận. Trong thời gian đó, tổ chức vẫn hoạt động bình thường và thành viên có quyền xóa tổ chức có thể hủy việc xóa. Sau đó, không ai khôi phục được.",
+    "confirm": "Để tiếp tục, vui lòng xác nhận qua liên kết:",
+    "expiry": "Liên kết chỉ dùng được một lần và hết hạn sau {hours} giờ.",
+    "not_you": "Nếu đây không phải bạn, đừng mở liên kết. Hãy đổi mật khẩu ngay lập tức."
   }
 }

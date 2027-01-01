@@ -80,6 +80,9 @@ Tenant endpoints check an organization permission. Only the back-office endpoint
 | `POST`                  | `/api/v1/upload`, `/batch`, `/presign`, `/confirm` | `file:create`                     |
 | `GET`                   | `/api/v1/admin/users`                              | `member:read`                     |
 | `GET`                   | `/api/v1/organizations/current`                    | `organization:read`               |
+| `GET`                   | `/api/v1/organizations/current/deletion`           | `organization:read`               |
+| `POST`/`DELETE`         | `/api/v1/organizations/current/deletion`           | `organization:delete`             |
+| `POST`                  | `/api/v1/organizations/current/deletion/confirm`   | `organization:delete`             |
 | `GET`/`POST`            | `/api/v1/organizations/current/roles`              | `role:read` / `role:create`       |
 | `PATCH`/`DELETE`        | `/api/v1/organizations/current/roles/{role}`       | `role:update` / `role:delete`     |
 | `GET`/`POST`            | `/api/v1/organizations/current/teams`              | `team:read` / `team:create`       |

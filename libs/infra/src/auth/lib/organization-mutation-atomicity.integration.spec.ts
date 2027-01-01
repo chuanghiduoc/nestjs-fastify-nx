@@ -37,7 +37,6 @@ const FAILURE_SWITCH = `
     RETURN COALESCE(NEW, OLD);
   END $$;
   CREATE TRIGGER a_fixture BEFORE INSERT ON members FOR EACH ROW EXECUTE FUNCTION fixture_fail();
-  CREATE TRIGGER a_fixture BEFORE DELETE ON organizations FOR EACH ROW EXECUTE FUNCTION fixture_fail();
   CREATE TRIGGER a_fixture BEFORE DELETE ON team_members FOR EACH ROW EXECUTE FUNCTION fixture_fail();
   CREATE TRIGGER a_fixture BEFORE DELETE ON teams FOR EACH ROW EXECUTE FUNCTION fixture_fail();
 `;
@@ -60,12 +59,7 @@ interface Scene {
 
 interface Mutation {
   readonly path: string;
-  readonly endpoint:
-    | 'createOrganization'
-    | 'deleteOrganization'
-    | 'leaveOrganization'
-    | 'removeMember'
-    | 'removeTeam';
+  readonly endpoint: 'createOrganization' | 'leaveOrganization' | 'removeMember' | 'removeTeam';
   readonly caller: 'owner' | 'colleague';
   readonly failsOn: readonly [table: string, operation: 'DELETE' | 'INSERT'];
   body(scene: Scene): Record<string, string>;
@@ -78,13 +72,6 @@ const MUTATIONS: readonly Mutation[] = [
     caller: 'owner',
     failsOn: ['members', 'INSERT'],
     body: ({ organizationId }) => ({ name: 'Created', slug: `created-${organizationId}` }),
-  },
-  {
-    path: 'delete',
-    endpoint: 'deleteOrganization',
-    caller: 'owner',
-    failsOn: ['organizations', 'DELETE'],
-    body: ({ organizationId }) => ({ organizationId }),
   },
   {
     path: 'remove-member',
