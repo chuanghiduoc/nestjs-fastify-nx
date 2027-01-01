@@ -9,6 +9,7 @@ import { composeServiceImage } from '@nestjs-fastify-nx/testing';
 import { DeadLetterModule, dlqNameFor } from './dead-letter.module';
 import { DeadLetterMonitorService } from './dead-letter-monitor.service';
 import { dlqJobIdFor, type DeadLetterEnvelope } from './dead-letter-router';
+import { QueueConsumers } from './queue-consumers';
 import { RedisQueueModule } from './redis-queue.module';
 
 const EMAIL = QUEUE_NAMES.EMAIL_NOTIFICATION;
@@ -44,6 +45,7 @@ describe('dead letters and producers on a real Redis', () => {
       providers: [DeadLetterMonitorService],
     }).compile();
     await moduleRef.init();
+    moduleRef.get(QueueConsumers, { strict: false }).start(vi.fn());
     email = moduleRef.get<Queue>(getQueueToken(EMAIL), { strict: false });
     emailDlq = moduleRef.get<Queue>(getQueueToken(dlqNameFor(EMAIL)), { strict: false });
     monitor = moduleRef.get(DeadLetterMonitorService);

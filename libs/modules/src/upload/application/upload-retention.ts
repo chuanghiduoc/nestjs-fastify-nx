@@ -13,7 +13,7 @@ export interface UploadRetention {
   readonly verifyingStaleMs: number;
   readonly rejectedRetainMs: number;
   // Grace floor so the orphan scan never claims a row still being written by an in-flight confirm()
-  // whose owner was hard-deleted mid-flight — that would delete a row while confirm() finalizes the
+  // whose organization was deleted mid-flight — that would delete a row while confirm() finalizes the
   // object, orphaning a committed object and 500-ing the request.
   readonly orphanGraceMs: number;
   // Recovery window for a user-initiated delete: the row and its object survive this long after

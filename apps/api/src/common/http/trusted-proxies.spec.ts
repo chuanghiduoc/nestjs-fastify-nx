@@ -46,6 +46,10 @@ describe('resolveTrustedProxies', () => {
     expect(resolveTrustedProxies('10.0.0.0/8, loopback')).toEqual(['10.0.0.0/8', 'loopback']);
   });
 
+  it.each(['none', 'NONE', 'none, 10.0.0.0/8'])('trusts no proxy for %s', (raw) => {
+    expect(resolveTrustedProxies(raw)).toEqual([]);
+  });
+
   // Fail closed: an unparseable list must not reach proxy-addr, so the adapter boots trusting
   // nothing and ConfigModule reports the invalid value instead of proxy-addr throwing.
   it('returns an empty list when any entry is malformed', () => {

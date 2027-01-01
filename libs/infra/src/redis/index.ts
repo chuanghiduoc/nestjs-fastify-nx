@@ -3,6 +3,7 @@ export {
   RedisQueueCommandsModule,
   REDIS_QUEUE_CLIENT,
 } from './lib/redis-queue.module';
+export { QueueConsumers, QueueProcessor, type ReportJobFailure } from './lib/queue-consumers';
 export { QUEUE_COMMAND_OPTIONS, QUEUE_PRODUCER_OPTIONS } from './lib/queue-connection';
 export { DeadLetterModule, dlqNameFor } from './lib/dead-letter.module';
 export { DeadLetterMonitorModule } from './lib/dead-letter-monitor.module';

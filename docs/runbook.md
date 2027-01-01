@@ -83,6 +83,9 @@ See [Domain events hang or time out](./troubleshooting.md#domain-events-hang-or-
 | `QueueFailuresRising`     | More than 0.1 failed jobs per second for 5 minutes |
 | `DeadLetterQueueNotEmpty` | `bullmq_dlq_depth` is above zero for 5 minutes     |
 
+With `SENTRY_DSN` set on the worker, each job that failed for good also makes one Sentry event with the tags
+`queue`, `jobName` and `jobId`. Search for the `jobId` in Bull Board.
+
 **Diagnostic:** The keys start with `REDIS_QUEUE_PREFIX` (default `bull`).
 
 ```bash
@@ -380,11 +383,11 @@ client can leave it after the POST.
 
 **Cleanup jobs** (scheduler, UTC):
 
-| Job                 | Time   | Removes                                                                                                                                                   |
-| ------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stored-file cleanup | Hourly | Stale and rejected files                                                                                                                                  |
-| Orphan purge        | 03:50  | The files of a deleted organization or user, up to `STORED_FILE_PURGE_MAX_BATCHES` pages. The next run continues, and tries files in a malware scan again |
-| Retention purge     | 04:20  | Soft-deleted files                                                                                                                                        |
+| Job                 | Time   | Removes                                                                                                                                           |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stored-file cleanup | Hourly | Stale and rejected files                                                                                                                          |
+| Orphan purge        | 03:50  | The files of a deleted organization, up to `STORED_FILE_PURGE_MAX_BATCHES` pages. The next run continues, and tries files in a malware scan again |
+| Retention purge     | 04:20  | Soft-deleted files                                                                                                                                |
 
 The bucket lifecycle rule removes abandoned objects in `uploads/`. `garage-init` applies it on each boot
 (`docker/garage/provision.sh`). On another provider, apply it yourself:
@@ -424,6 +427,9 @@ No metric exists: compare the object count in the provider console with the rows
 | ---------- | -------------------------------------------------------------------------------- |
 | 03:15      | Processed rows older than `OUTBOX_RETENTION_DAYS` (7)                            |
 | 03:50      | Parked rows older than `OUTBOX_PARKED_RETENTION_DAYS` (30). It logs each of them |
+
+A cron run that throws logs `<label> failed` in the scheduler. With `SENTRY_DSN` set there, it also makes one Sentry
+event with the tag `cron`.
 
 **Diagnostic:**
 

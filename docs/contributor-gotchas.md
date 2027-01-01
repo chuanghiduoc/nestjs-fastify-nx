@@ -125,7 +125,10 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
 
 `auth-rate-limits.ts` limits `/api/auth/*` with `@fastify/rate-limit`. The routes, variables and defaults are in [environment.md](./environment.md#rate-limiting--request-body-limits). These properties are deliberate:
 
-- **Two network limits**: STRICT for `STRICT_RATE_LIMITED_AUTH_PATHS` (`AUTH_IP_RATE_LIMIT_MAX`), LOOSE for the other routes (`AUTH_SESSION_RATE_LIMIT_MAX`). The key is the IPv4 address or the IPv6 /64.
+- **STRICT counts each network, LOOSE counts each session.** STRICT is for `STRICT_RATE_LIMITED_AUTH_PATHS` (`AUTH_IP_RATE_LIMIT_MAX`). LOOSE is for the other routes (`AUTH_SESSION_RATE_LIMIT_MAX`): its key is a hash of the session token, or the network without a token. A network is the IPv4 address or the IPv6 /64.
+- **A LOOSE token counts only if Better Auth signed it.** `readSessionToken` runs the bearer hook and the signed-cookie reader of Better Auth, with its secret. Do not parse the token by hand: a gateway that adds its own JWT would put all users in one bucket, and a second spelling of a token would get a second budget.
+- **One client can hold many signed tokens**, because each sign-in gives one and sign-out does not end the signature. `AUTH_SESSION_NETWORK_RATE_LIMIT_MAX` is the ceiling of a network over all LOOSE routes. A new route that sends mail, or that checks a credential without a session, goes in `NETWORK_LIMITED_LOOSE_AUTH_PATHS`, which ignores the token.
+- **The ceiling runs first and uses `createRateLimit()`, not `rateLimit()`.** `@fastify/rate-limit` runs `rateLimit()` one time for each request, so a second one on a route does nothing. `createRateLimit()` puts no route in its Redis key, so its key generator needs its own prefix. A refusal by the other limit gives the request back to the ceiling, or one looping client blocks its whole office.
 - **One account bucket for each route and address** (`AUTH_RATE_LIMIT_MAX`), for `MAILBOX_LIMITED_PATHS`. It is in shared Redis, so a change of IP does not help. The address is `email`, or `newEmail` on `change-email`.
 - **Match the resolved route** (`req.routeOptions?.url`), not `req.url`. Percent-encoding (`/sign-in/%65mail`) or a trailing slash bypasses a string check.
 - **Keep the network limiter in `onRequest` and the account bucket in `preHandler`.** A blocked network then cannot lock more accounts.
@@ -184,6 +187,17 @@ The relay (`OutboxRelayService`):
 
 - **A custom `jobId` must not contain `:`.** BullMQ throws `Custom Id cannot contain :`, often only in a `failed` handler or a background log line. Use `<purpose>__<discriminator>`, for example `dlq__${originalJobId}`.
 - **Put the `correlationId` of the request on `job.data`** (`ClsService.get(REQUEST_CONTEXT_KEYS.correlationId)`). Jobs from the outbox have the `eventId` in the `jobId` instead. Auth emails have none.
+- **Never start a queue consumer before the application has bootstrapped.** `CqrsModule` registers the handlers in
+  `onApplicationBootstrap`. A worker that starts in `onModuleInit`, the default of `@nestjs/bullmq`, takes the waiting
+  jobs too early, and each of them loses an attempt to `No handler found for the command`.
+  - `RedisQueueModule` sets `manualRegistration`. The `AppModule` class of the api and of the worker calls
+    `QueueConsumers.start()` in `onApplicationBootstrap`, which Nest runs last. Do not move the call to a provider or
+    to another module.
+  - An app that gets its first `@Processor` or `@QueueEventsListener` needs the same call. Without it, the class
+    receives nothing and no error appears.
+  - A processor extends `QueueProcessor` and returns its validated `concurrency`. The decorator option is only a
+    seed: it is read before `ConfigModule` parses `.env`. In `onApplicationBootstrap` of a processor, `this.worker`
+    does not exist yet.
 - **Run each cron job through `LeaderJobRunner.run(label, job)`.** `@nestjs/schedule` does not stop overlapping runs. The runner skips the job when this replica is not the leader or when the label still runs. Each job needs its own label. `cron-jobs.spec.ts` checks this.
   - `HeartbeatTask` is not a job: it probes the database pool of its replica, so it runs on each one.
   - On shutdown, the runner waits up to 20 s for the running jobs.

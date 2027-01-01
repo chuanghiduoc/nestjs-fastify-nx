@@ -37,34 +37,12 @@ export class PrismaStoredFileMaintenanceRepository implements StoredFileMaintena
     return files as ReclaimableFile[];
   }
 
-  // `stored_files.userId` intentionally has no FK (see schema comment) so the scheduler can still
-  // see and delete S3 objects after the owning user row is hard-deleted. Detecting those orphans
+  // `stored_files.organizationId` intentionally has no FK (see schema comment) so the scheduler
+  // can still see and delete S3 objects after the organization row is deleted. Detecting those orphans
   // requires an anti-join over the whole table, which can't use the (status, updatedAt) index —
   // so unlike `findStale()` above this runs once daily rather than hourly, trading a longer
   // worst-case window before a dangling S3 object is reclaimed (non-urgent — storage cost only,
   // no correctness impact) for 24x less scan work.
-  async findWithoutUser({ before, after, limit }: FileScan): Promise<ReclaimableFile[]> {
-    const files = await this.prisma.runTenantScoped(
-      (client) => {
-        const { id, key, bucket, status, updatedAt } = client.sql.public.stored_files.columns;
-        return client.query(
-          client.raw.sql`
-        SELECT sf.id, sf.key, sf.bucket, sf.status, sf."updatedAt"
-          FROM stored_files sf
-          LEFT JOIN users u ON u.id = sf."userId"
-         WHERE u.id IS NULL AND sf."updatedAt" < ${timestamp(before)}
-           AND (sf."updatedAt", sf.id) > (${timestamp(after.at)}, ${after.id}::uuid)
-         ORDER BY sf."updatedAt", sf.id
-         LIMIT ${limit}`
-            .returnsRow({ id, key, bucket, status, updatedAt })
-            .build(),
-        );
-      },
-      { readOnly: false },
-    );
-    return files as ReclaimableFile[];
-  }
-
   async findWithoutOrganization({ before, after, limit }: FileScan): Promise<ReclaimableFile[]> {
     const files = await this.prisma.runTenantScoped(
       (client) => {

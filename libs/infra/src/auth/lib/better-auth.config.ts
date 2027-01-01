@@ -14,7 +14,7 @@ import {
 } from 'better-auth/api';
 import { prismaAdapter } from '@prisma/orm-better-auth';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { bearer, openAPI, organization, twoFactor } from 'better-auth/plugins';
+import { openAPI, organization, twoFactor } from 'better-auth/plugins';
 import type { DatabaseQueries, PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
 import {
@@ -33,6 +33,7 @@ import { readSessionInOneQuery } from './session-lookup-adapter';
 import { readMemberDates } from './member-date-adapter';
 import type { BetterAuthPolicies, OrganizationPolicy } from './auth-policies';
 import { SESSION_COOKIE_BASE, usesSecureCookies } from './session-cookie';
+import { sessionBearer } from './session-token';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { guardOrganizationRequest } from './organization-request-guard';
 import { translateCustomRoles } from './organization-role-adapter';
@@ -346,16 +347,11 @@ function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntim
 }
 
 function authPlugins(runtime: AuthRuntime) {
-  // bearer() lets non-browser clients (WebSocket, mobile, service-to-service) authenticate with
+  // sessionBearer lets non-browser clients (WebSocket, mobile, service-to-service) authenticate with
   // `Authorization: Bearer <session-token>`. Better Auth verifies the token signature and maps it
   // to the correctly-named session cookie (incl. the __Secure- prefix under useSecureCookies),
   // which a hand-rolled synthetic cookie can't do reliably.
-  return [
-    openAPI(),
-    twoFactor(),
-    bearer({ requireSignature: true }),
-    organizationPlugin(runtime),
-  ] as const;
+  return [openAPI(), twoFactor(), sessionBearer, organizationPlugin(runtime)] as const;
 }
 
 function passwordOptions({ mutation, emails, authContext }: AuthRuntime) {

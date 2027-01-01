@@ -9,6 +9,12 @@ vi.mock('@sentry/nestjs', () => ({
 }));
 vi.mock('@sentry/profiling-node', () => ({ nodeProfilingIntegration: vi.fn(() => 'profiling') }));
 
+function integrationsOf(options?: Parameters<typeof Sentry.init>[0]) {
+  const { integrations } = options ?? {};
+  if (typeof integrations !== 'function') throw new Error('integrations is not a function');
+  return integrations([{ name: 'Dedupe' }, { name: 'Http' }]);
+}
+
 describe('startSentry', () => {
   const originalEnv = { ...process.env };
 
@@ -65,9 +71,9 @@ describe('startSentry', () => {
     const [profiled, unprofiled] = vi.mocked(Sentry.init).mock.calls.map(([options]) => options);
     expect(profiled?.profileSessionSampleRate).toBe(0.1);
     expect(profiled?.profileLifecycle).toBe('trace');
-    expect(profiled?.integrations).toEqual(['profiling']);
+    expect(integrationsOf(profiled)).toEqual([{ name: 'Dedupe' }, { name: 'Http' }, 'profiling']);
     expect(unprofiled?.profileSessionSampleRate).toBe(0);
-    expect(unprofiled?.integrations).toBeUndefined();
+    expect(integrationsOf(unprofiled)).toEqual([{ name: 'Dedupe' }, { name: 'Http' }]);
   });
 
   it('keeps personal and payload data out of every event', () => {

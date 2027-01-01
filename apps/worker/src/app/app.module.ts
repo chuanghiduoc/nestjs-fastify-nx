@@ -4,7 +4,11 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { ClsModule } from 'nestjs-cls';
 import { LoggerModule } from 'nestjs-pino';
 import { CqrsInstrumentationInitializer } from '@nestjs-fastify-nx/core';
-import { DeadLetterModule, RedisQueueCommandsModule } from '@nestjs-fastify-nx/infra/redis';
+import {
+  DeadLetterModule,
+  QueueConsumers,
+  RedisQueueCommandsModule,
+} from '@nestjs-fastify-nx/infra/redis';
 import { StorageModule } from '@nestjs-fastify-nx/infra/storage';
 import { DatabaseModule, RowSecurityCheckService } from '@nestjs-fastify-nx/infra/database';
 import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
@@ -12,6 +16,7 @@ import {
   LivenessProbeService,
   TracingShutdown,
   buildPinoLoggerConfig,
+  reportFailure,
 } from '@nestjs-fastify-nx/infra/observability';
 import { UploadVerificationModule } from '@nestjs-fastify-nx/modules/upload';
 import { EmailNotificationProcessor } from './processors/email-notification.processor';
@@ -51,4 +56,10 @@ import { validateWorkerConfig } from '../config/env.validation';
     },
   ],
 })
-export class AppModule {}
+export class AppModule {
+  constructor(private readonly queues: QueueConsumers) {}
+
+  onApplicationBootstrap(): void {
+    this.queues.start(reportFailure);
+  }
+}

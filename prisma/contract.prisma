@@ -234,8 +234,9 @@ model OrganizationRole {
   @@map("organization_roles")
 }
 
-// Durable ownership and lifecycle state for finalized uploads. `userId` deliberately has no
-// foreign key: the scheduler must still see and delete S3 objects after a user row is purged.
+// Durable ownership and lifecycle state for finalized uploads. A file belongs to its organization.
+// `userId` and `organizationId` deliberately have no foreign key: a file outlives its uploader, and
+// the scheduler must still see and delete S3 objects after an organization row is purged.
 model StoredFile {
   id             Uuid    @id
   organizationId Uuid

@@ -17,6 +17,7 @@ const baseProdEnv = {
   BULL_BOARD_PASSWORD: 'strong-pw',
   REDIS_CACHE_PASSWORD: 'cache-pw',
   REDIS_QUEUE_PASSWORD: 'queue-pw',
+  TRUST_PROXY_CIDRS: 'none',
 };
 
 describe('validateConfig', () => {
@@ -104,6 +105,46 @@ describe('validateConfig', () => {
     expect(() => validateConfig({ ...baseDevEnv, TRUST_PROXY_CIDRS: 'not-an-ip' })).toThrow(
       /TRUST_PROXY_CIDRS/,
     );
+  });
+
+  it.each(['none', 'NONE', ' None '])('reads TRUST_PROXY_CIDRS=%j as no proxy', (value) => {
+    const env = { ...baseProdEnv, TRUST_PROXY_CIDRS: value };
+    expect(validateConfig(env).TRUST_PROXY_CIDRS).toEqual([]);
+  });
+
+  it('rejects none next to another TRUST_PROXY_CIDRS entry', () => {
+    expect(() => validateConfig({ ...baseDevEnv, TRUST_PROXY_CIDRS: 'none,10.0.0.0/8' })).toThrow(
+      /TRUST_PROXY_CIDRS/,
+    );
+  });
+
+  it.each([undefined, '', ' , '])(
+    'rejects TRUST_PROXY_CIDRS=%j in production, which does not say if a proxy exists',
+    (value) => {
+      expect(() => validateConfig({ ...baseProdEnv, TRUST_PROXY_CIDRS: value })).toThrow(
+        /TRUST_PROXY_CIDRS/,
+      );
+    },
+  );
+
+  it('rejects a network ceiling below the limit of one session', () => {
+    const env = { ...baseDevEnv, AUTH_SESSION_RATE_LIMIT_MAX: '601' };
+    expect(() => validateConfig({ ...env, AUTH_SESSION_NETWORK_RATE_LIMIT_MAX: '600' })).toThrow(
+      /AUTH_SESSION_NETWORK_RATE_LIMIT_MAX/,
+    );
+    expect(
+      validateConfig({ ...env, AUTH_SESSION_NETWORK_RATE_LIMIT_MAX: '601' })
+        .AUTH_SESSION_NETWORK_RATE_LIMIT_MAX,
+    ).toBe(601);
+  });
+
+  it.each([
+    [undefined, 600],
+    ['60', 600],
+    ['1000', 1000],
+  ])('raises an unset network ceiling to the session limit %s when needed', (max, ceiling) => {
+    const env = { ...baseDevEnv, AUTH_SESSION_RATE_LIMIT_MAX: max };
+    expect(validateConfig(env).AUTH_SESSION_NETWORK_RATE_LIMIT_MAX).toBe(ceiling);
   });
 
   it('rejects a non-postgres DATABASE_URL in production', () => {

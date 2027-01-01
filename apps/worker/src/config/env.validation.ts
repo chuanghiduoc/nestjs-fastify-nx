@@ -45,8 +45,8 @@ const workerEnvSchema = z
     ...mailEnvShape(),
 
     // Per-queue worker concurrency. The `@Processor` decorator seeds it at module load — i.e. before
-    // ConfigModule parses .env — so each processor re-applies the validated value onto its BullMQ
-    // Worker at bootstrap (see ApplyWorkerConcurrency). Increase before scaling WORKER_REPLICAS:
+    // ConfigModule parses .env — so `QueueConsumers` applies the validated value to each BullMQ
+    // Worker when it starts them. Increase before scaling WORKER_REPLICAS:
     // concurrency × replicas is the effective parallelism.
     WORKER_EMAIL_CONCURRENCY: z.coerce.number().int().min(1).max(500).default(5),
     WORKER_UPLOAD_CONCURRENCY: z.coerce.number().int().min(1).max(500).default(5),

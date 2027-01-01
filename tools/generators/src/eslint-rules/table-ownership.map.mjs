@@ -37,7 +37,6 @@ export const TABLES_WITHOUT_RLS = {
 const GUARD_SPEC = 'libs/infra/src/auth/lib/better-auth.guard.integration.spec.ts';
 const SESSION_LOOKUP_SPEC = 'libs/infra/src/auth/lib/session-lookup-adapter.integration.spec.ts';
 const PBAC_SPEC = 'libs/infra/src/authorization/lib/postgres-pbac.adapter.integration.spec.ts';
-const FILE_MAINTENANCE_SPEC = 'libs/modules/src/upload/upload-maintenance.integration.spec.ts';
 
 export const TABLE_GRANTS = [
   {
@@ -49,15 +48,9 @@ export const TABLE_GRANTS = [
   },
   {
     accessor: 'modules/upload',
-    model: 'User',
-    reason: 'The orphan sweep anti-joins users to find files whose uploader no longer exists.',
-    test: FILE_MAINTENANCE_SPEC,
-  },
-  {
-    accessor: 'modules/upload',
     model: 'Organization',
     reason: 'The orphan sweep anti-joins organizations to find files of deleted tenants.',
-    test: FILE_MAINTENANCE_SPEC,
+    test: 'libs/modules/src/upload/upload-maintenance.integration.spec.ts',
   },
   {
     accessor: 'infra/auth',
