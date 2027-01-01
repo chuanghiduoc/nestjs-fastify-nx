@@ -1,5 +1,9 @@
 import { PERMISSIONS, parseMemberRoles, type Permission } from '@nestjs-fastify-nx/shared';
-import type { OrganizationPolicy, OrganizationReader } from './auth-policies';
+import type {
+  OrganizationMemberReference,
+  OrganizationPolicy,
+  OrganizationReader,
+} from './auth-policies';
 
 interface OrganizationRequest {
   readonly path: string;
@@ -37,6 +41,12 @@ function requestedRoles(value: unknown): string[] {
     .filter((entry): entry is string => typeof entry === 'string')
     .flatMap(parseMemberRoles);
   return [...new Set(names)];
+}
+
+function removedMember(memberIdOrEmail: string): OrganizationMemberReference {
+  return memberIdOrEmail.includes('@')
+    ? { email: memberIdOrEmail.toLowerCase() }
+    : { id: memberIdOrEmail };
 }
 
 const ACTIVE_MEMBER_ROLE_PATH = '/organization/get-active-member-role';
@@ -101,13 +111,21 @@ export async function guardOrganizationRequest(
         teamIds: asList(body['teamId']),
       });
       return;
-    case '/organization/update-member-role':
-      await policy.assertCanAssignRoles(actor, roles);
+    case '/organization/update-member-role': {
+      const memberId = asText(body['memberId']);
+      if (memberId === undefined) return;
+      await policy.assertCanChangeMemberRole(actor, { member: { id: memberId }, roles });
       return;
+    }
     case '/organization/leave':
-    case '/organization/remove-member':
       await policy.serializeMemberRemoval(actor);
       return;
+    case '/organization/remove-member': {
+      const memberIdOrEmail = asText(body['memberIdOrEmail']);
+      if (memberIdOrEmail === undefined) return;
+      await policy.assertCanRemoveMember(actor, removedMember(memberIdOrEmail));
+      return;
+    }
     case '/organization/create-role':
       await policy.assertCanCreateRole(actor);
       return;
@@ -115,7 +133,10 @@ export async function guardOrganizationRequest(
       await policy.assertCanRetireRole(actor, role);
       return;
     case '/organization/update-role':
-      if (asText(asFields(body['data'])['roleName']) === undefined) return;
+      if (asText(asFields(body['data'])['roleName']) === undefined) {
+        await policy.assertCanUpdateRole(actor, role);
+        return;
+      }
       await policy.assertCanRetireRole(actor, role);
       return;
   }

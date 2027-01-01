@@ -136,7 +136,11 @@ export class OrganizationRolesController {
   @ApiCommonErrors({ notFound: true, conflict: true })
   remove(@CurrentUser() user: AuthenticatedSession, @Param('role') role: string): Promise<void> {
     return this.commandBus.execute(
-      new DeleteOrganizationRoleCommand(requireOrganizationId(user), role),
+      new DeleteOrganizationRoleCommand({
+        organizationId: requireOrganizationId(user),
+        actorUserId: user.userId,
+        role,
+      }),
     );
   }
 }

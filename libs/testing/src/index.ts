@@ -1,7 +1,7 @@
 export { createTestContainers } from './lib/containers/test-containers';
 export type { TestContainers } from './lib/containers/test-containers';
 export { DatabaseCleaner } from './lib/helpers/database-cleaner';
-export { untilLockWaits } from './lib/helpers/lock-race';
+export { startBehindLock, untilLockWaits } from './lib/helpers/lock-race';
 export { rawSqlStub, type StubbedStatement } from './lib/helpers/raw-sql-stub';
 export { withDatabase, type SqlRunner } from './lib/helpers/sql-runner';
 export { deployTestMigrations, verifyTestDatabase } from './lib/helpers/deploy-test-migrations';

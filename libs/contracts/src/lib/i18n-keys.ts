@@ -70,6 +70,7 @@ export const I18N_KEYS = {
       role_limit_reached: 'errors.organizations.role_limit_reached',
       role_in_use: 'errors.organizations.role_in_use',
       role_exceeds_grant: 'errors.organizations.role_exceeds_grant',
+      member_exceeds_grant: 'errors.organizations.member_exceeds_grant',
       member_role_not_defined: 'errors.organizations.member_role_not_defined',
       owner_required: 'errors.organizations.owner_required',
       role_changed_concurrently: 'errors.organizations.role_changed_concurrently',
