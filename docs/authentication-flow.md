@@ -135,6 +135,9 @@ the link, with a cookie or a bearer token. If not, a person could register the a
 the click of the owner would verify the account, and a Google sign-in of the owner would then join it, while the
 first person keeps the password and the session.
 
+The table is for a request without a `callbackURL`. The first link of an address change is an exception: it works
+without a session and sends the second link.
+
 | Request                                                | Answer                 | Client                                         |
 | ------------------------------------------------------ | ---------------------- | ---------------------------------------------- |
 | Valid link, no session                                 | `401`, `UNAUTHORIZED`  | Ask for a sign-in, then send the same token    |

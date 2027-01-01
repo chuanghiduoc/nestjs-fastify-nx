@@ -26,6 +26,15 @@ export const memberExceedsGrant = () =>
     message: 'The member has a permission that you do not hold',
   });
 
+export const callerNotMember = () =>
+  refuse({
+    kind: 'forbidden',
+    code: ERROR_CODES.FORBIDDEN,
+    messageKey: I18N_KEYS.errors.auth.insufficient_permissions,
+    path: 'organizationId',
+    message: 'You are not a member of this organization',
+  });
+
 export const readNotPermitted = () =>
   refuse({
     kind: 'forbidden',

@@ -362,6 +362,25 @@ describe('Better Auth member role guard (integration)', () => {
       expect(await memberRole(organizationId, target.userId)).toBeUndefined();
     });
 
+    it.each<{ change: string; run: (caller: Colleague, target: Colleague) => Promise<unknown> }>([
+      { change: 'removed', run: (caller, target) => remove(caller, target.memberId) },
+      { change: 'removed by email', run: (caller) => remove(caller, TARGET_EMAIL) },
+      {
+        change: 'demoted',
+        run: (caller, target) => assign(caller, target.memberId, ANALYST_ROLE),
+      },
+    ])('cannot be $change by a caller who is not a member yet', async ({ run }) => {
+      const target = await join(TARGET_EMAIL, SYSTEM_ROLES.ADMIN);
+      const other = await createPersonalOrganization('invitee');
+      const invitee = await join(INVITEE_EMAIL, SYSTEM_ROLES.OWNER, other);
+
+      await expect(run(invitee, target)).rejects.toMatchObject({
+        statusCode: 403,
+        body: { code: ERROR_CODES.FORBIDDEN },
+      });
+      expect(await memberRole(organizationId, target.userId)).toBe(SYSTEM_ROLES.ADMIN);
+    });
+
     it.each([
       { target: 'nobody', reference: () => Promise.resolve(generateId()) },
       { target: 'no address of a user', reference: () => Promise.resolve('nobody@roles.test') },
@@ -498,10 +517,12 @@ describe('Better Auth member role guard (integration)', () => {
     it.each([
       {
         departure: 'both leave',
+        statusCode: 400,
         start: (second: { headers: Headers }) => [leave(owner), leave(second)],
       },
       {
         departure: 'both leave, one with an id in capital letters,',
+        statusCode: 400,
         start: (second: { headers: Headers }) => [
           leave(owner),
           leave(second, organizationId.toUpperCase()),
@@ -509,12 +530,13 @@ describe('Better Auth member role guard (integration)', () => {
       },
       {
         departure: 'each removes the other',
+        statusCode: 403,
         start: (second: { headers: Headers }) => [
           remove(owner, SECOND_OWNER_EMAIL),
           remove(second, 'owner@roles.test'),
         ],
       },
-    ])('keeps one of them when $departure at the same time', async ({ start }) => {
+    ])('keeps one of them when $departure at the same time', async ({ start, statusCode }) => {
       const second = await signUp(SECOND_OWNER_EMAIL);
       await admin.db.orm.public.Member.create({
         organizationId,
@@ -526,7 +548,7 @@ describe('Better Auth member role guard (integration)', () => {
 
       expect(outcomes.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
       expect(outcomes.find(({ status }) => status === 'rejected')).toMatchObject({
-        reason: { statusCode: 400 },
+        reason: { statusCode },
       });
       expect(
         (

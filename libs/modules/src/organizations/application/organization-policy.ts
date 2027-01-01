@@ -17,8 +17,12 @@ import {
   type Permission,
 } from '@nestjs-fastify-nx/shared';
 import { MAX_ROLES_PER_ORGANIZATION } from '../domain/entities/organization-role.entity';
-import type { OrganizationPolicyRepositoryPort } from '../domain/ports/organization-policy-repository.port';
+import type {
+  OrganizationPolicyRepositoryPort,
+  StoredRolePermissions,
+} from '../domain/ports/organization-policy-repository.port';
 import {
+  callerNotMember,
   invitationNotGrantable,
   memberExceedsGrant,
   memberRoleNotDefined,
@@ -34,6 +38,18 @@ function customRolesOf(roles: readonly string[]): string[] {
   return roles.filter((role) => !isSystemRole(role));
 }
 
+function grantsOf(
+  roles: readonly string[],
+  stored: readonly StoredRolePermissions[],
+): ReadonlySet<string> {
+  return new Set([
+    ...roles.filter(isSystemRole).flatMap(grantsOfSystemRole),
+    ...stored
+      .filter(({ role }) => roles.includes(role))
+      .flatMap(({ permission }) => grantsOfCustomRole(permission)),
+  ]);
+}
+
 export class MembershipOrganizationPolicy implements OrganizationPolicy {
   constructor(private readonly repository: OrganizationPolicyRepositoryPort) {}
 
@@ -44,13 +60,13 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     if (!reader.organizationId && !reader.organizationSlug) return;
     const membership = await this.repository.findMembership(reader);
     if (!membership) throw readNotPermitted();
-    const held = await this.grantsOf(membership.organizationId, parseMemberRoles(membership.role));
+    const roles = parseMemberRoles(membership.role);
+    const held = grantsOf(roles, await this.storedRoles(membership.organizationId, roles));
     if (!permissions.every((permission) => held.has(permission))) throw readNotPermitted();
   }
 
   async assertCanInvite(actor: OrganizationActor, invitation: InvitationRequest): Promise<void> {
-    const actorRoles = await this.rolesOf(actor);
-    if (actorRoles.length === 0) return;
+    const actorRoles = await this.rolesOfMember(actor);
     if (invitation.teamIds.length > 1) throw singleTeamOnly();
     const { organizationId } = actor;
     const { email, roles } = invitation;
@@ -62,9 +78,8 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     actor: OrganizationActor,
     { member, roles }: MemberRoleChange,
   ): Promise<void> {
-    if ((await this.rolesOf(actor)).length === 0) return;
     await this.assertWithinGrant(actor, member);
-    const actorRoles = await this.rolesOf(actor);
+    const actorRoles = await this.rolesOfMember(actor);
     if (!(await this.canGrant(actor.organizationId, actorRoles, roles))) throw roleExceedsGrant();
   }
 
@@ -72,7 +87,7 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     actor: OrganizationActor,
     member: OrganizationMemberReference,
   ): Promise<void> {
-    if ((await this.rolesOf(actor)).length === 0) return;
+    await this.rolesOfMember(actor);
     await this.repository.lockMemberRemoval(actor.organizationId);
     await this.assertWithinGrant(actor, member);
   }
@@ -144,16 +159,22 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     return parseMemberRoles((await this.repository.findMemberRole(actor)) ?? '');
   }
 
+  private async rolesOfMember(actor: OrganizationActor): Promise<string[]> {
+    const roles = await this.rolesOf(actor);
+    if (roles.length === 0) throw callerNotMember();
+    return roles;
+  }
+
   private async assertWithinGrant(
     actor: OrganizationActor,
     reference: OrganizationMemberReference,
   ): Promise<void> {
-    const rolesBeforeLock = await this.rolesOf(actor);
-    if (rolesBeforeLock.length === 0 || rolesBeforeLock.includes(SYSTEM_ROLES.OWNER)) return;
+    const rolesBeforeLock = await this.rolesOfMember(actor);
+    if (rolesBeforeLock.includes(SYSTEM_ROLES.OWNER)) return;
     const { organizationId, userId } = actor;
     const member = await this.repository.lockMember(organizationId, reference);
     if (member === null || member.userId === userId) return;
-    const actorRoles = await this.rolesOf(actor);
+    const actorRoles = await this.rolesOfMember(actor);
     if (!(await this.canGrant(organizationId, actorRoles, parseMemberRoles(member.role)))) {
       throw memberExceedsGrant();
     }
@@ -164,8 +185,7 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     reference: OrganizationRoleReference,
   ): Promise<string | null> {
     const { organizationId } = actor;
-    const actorRoles = await this.rolesOf(actor);
-    if (actorRoles.length === 0) return null;
+    await this.rolesOfMember(actor);
     const role = await this.repository.lockRole(organizationId, reference);
     if (role === null) return null;
     await this.assertHoldsRole(actor, role);
@@ -187,23 +207,17 @@ export class MembershipOrganizationPolicy implements OrganizationPolicy {
     requestedRoles: readonly string[],
   ): Promise<boolean> {
     if (actorRoles.includes(SYSTEM_ROLES.OWNER)) return true;
-    const held = await this.grantsOf(organizationId, actorRoles);
-    const requested = await this.grantsOf(organizationId, requestedRoles);
-    return [...requested].every((grant) => held.has(grant));
+    const stored = await this.storedRoles(organizationId, [...actorRoles, ...requestedRoles]);
+    const held = grantsOf(actorRoles, stored);
+    return [...grantsOf(requestedRoles, stored)].every((grant) => held.has(grant));
   }
 
-  private async grantsOf(
+  private async storedRoles(
     organizationId: string,
     roles: readonly string[],
-  ): Promise<ReadonlySet<string>> {
+  ): Promise<StoredRolePermissions[]> {
     const customRoles = customRolesOf(roles);
-    const custom =
-      customRoles.length > 0
-        ? await this.repository.findRolePermissions(organizationId, customRoles)
-        : [];
-    return new Set([
-      ...roles.filter(isSystemRole).flatMap(grantsOfSystemRole),
-      ...custom.flatMap(grantsOfCustomRole),
-    ]);
+    if (customRoles.length === 0) return [];
+    return this.repository.findRolePermissions(organizationId, customRoles);
   }
 }

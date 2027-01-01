@@ -89,6 +89,7 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
   - The permission `member:remove` or `member:update` alone is thus not sufficient: a custom role that removes plain members must also hold the permissions of `member`.
   - `removedMember` in `organization-request-guard.ts` reads `memberIdOrEmail` as Better Auth does: an email if the value contains `@`, changed to lowercase, else an id. `lockMember` then searches with that value. If the two searches differ, a caller can bypass the check. Known limit: a member who joins in the milliseconds between the two searches is not checked when the request names an email.
   - `lockMember` locks the row before the check, so that a promotion that commits at the same time counts. Read the role of the caller again after the lock, because the caller can lose it during the wait. Lock only the target, after the lock of `lockMemberRemoval`. An owner needs no check and takes no row lock.
+  - Refuse a caller who is not a member, and do not leave it to Better Auth: it reads the membership again later, and an invitation that the caller accepts in between would skip the check.
   - `PATCH` and `DELETE /api/v1/organizations/current/roles/{role}` call `assertHoldsRole` of the same policy. Do not replace it with `permissionsFor()`: that list has no statements that only Better Auth uses, such as `ac:update`.
 - **A read of the plugin needs the permission of the API.** The plugin checks only the membership. `ORGANIZATION_READS` adds the permission. When Better Auth adds a GET endpoint, `organization-request-guard.spec.ts` fails until you list it.
 - **An invitation loses its effect when the inviter can no longer give its role.** `assertCanAcceptInvitation` answers `invitation_not_grantable`. Another member must invite again.
@@ -104,7 +105,7 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
   - A test fixture must create the role row first. The system role names in the SQL must match `SYSTEM_ROLES`.
 - **An organization with other members keeps an owner.** The deferred `members_owner_retained` refuses a commit without one, also after the cascade of a deleted user. Account deletion answers `409 organization_owner_required`.
   - When the last member goes, it cancels the pending invitations and revokes the API keys, without an `api_keys.revoked` event.
-  - It permits an organization without members, so it cannot stop two owners who leave at the same time. Keep the advisory lock of `lockMemberRemoval`: the second request then answers 400. A lock on the `organizations` row can deadlock.
+  - It permits an organization without members, so it cannot stop two owners who leave at the same time. Keep the advisory lock of `lockMemberRemoval`: the second request then answers 400, or 403 if the first one removed its caller. A lock on the `organizations` row can deadlock.
 - **`api_keys_issuer_is_member` refuses a key of an issuer who is not a member.** Keep it an `AFTER` trigger whose name sorts after the foreign keys, or it can deadlock with an account deletion. A fixture needs a member as `createdById`.
 
 ## Better Auth

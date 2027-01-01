@@ -15,6 +15,7 @@ import type {
   MembershipReference,
   OrganizationPolicyRepositoryPort,
   RoleReference,
+  StoredRolePermissions,
 } from '../../domain/ports/organization-policy-repository.port';
 import { lockAndCountRoles } from './lock-and-count-roles.query';
 
@@ -55,12 +56,14 @@ export class PrismaOrganizationPolicyRepository implements OrganizationPolicyRep
       .first();
   }
 
-  async findRolePermissions(organizationId: string, roles: readonly string[]): Promise<string[]> {
-    const rows = await this.client.orm.public.OrganizationRole.where({ organizationId })
+  async findRolePermissions(
+    organizationId: string,
+    roles: readonly string[],
+  ): Promise<StoredRolePermissions[]> {
+    return this.client.orm.public.OrganizationRole.where({ organizationId })
       .where((row) => row.role.in([...roles]))
-      .select('permission')
+      .select('role', 'permission')
       .all();
-    return rows.map(({ permission }) => permission);
   }
 
   async countRoles(organizationId: string, roles: readonly string[]): Promise<number> {
