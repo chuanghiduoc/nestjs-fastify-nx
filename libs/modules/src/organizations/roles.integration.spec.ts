@@ -74,7 +74,8 @@ describe('organization roles', () => {
     harness.execute(new CreateOrganizationRoleCommand(requestOf(role, request)));
   const update = (role: string, request: RoleRequest = {}) =>
     harness.execute(new UpdateOrganizationRoleCommand(requestOf(role, request)));
-  const remove = (role: string) => harness.execute(new DeleteOrganizationRoleCommand(ORG, role));
+  const remove = (role: string, actorUserId = OWNER) =>
+    harness.execute(new DeleteOrganizationRoleCommand({ organizationId: ORG, actorUserId, role }));
   const listCustom = async (organizationId = ORG) => {
     const { data } = await harness.query(new ListOrganizationRolesQuery(organizationId));
     return data.filter(({ system }) => !system);
@@ -279,12 +280,22 @@ describe('organization roles', () => {
     });
 
     it('refuses permissions that the actor does not have', async () => {
-      await seedRole('sales');
+      await create('sales', { permissions: READ_FILES });
       const viewer = await seedMember({ role: SYSTEM_ROLES.VIEWER });
 
       await expect(
         update('sales', { actorUserId: viewer, permissions: [PERMISSIONS.MEMBER_REMOVE] }),
       ).rejects.toMatchObject({ kind: 'forbidden' });
+      expect(await listCustom()).toMatchObject([{ permissions: READ_FILES }]);
+    });
+
+    it('refuses a role with a permission that the actor does not have', async () => {
+      await seedRole('sales');
+      const viewer = await seedMember({ role: SYSTEM_ROLES.VIEWER });
+
+      await expect(
+        update('sales', { actorUserId: viewer, permissions: [PERMISSIONS.MEMBER_READ] }),
+      ).rejects.toMatchObject({ kind: 'forbidden', code: 'organization_role_exceeds_grant' });
       expect(await listCustom()).toMatchObject([{ permissions: READ_LOGS }]);
     });
 
@@ -361,6 +372,29 @@ describe('organization roles', () => {
       });
     });
 
+    it('refuses a role with a permission that the actor does not have', async () => {
+      await seedRole('sales');
+      const viewer = await seedMember({ role: SYSTEM_ROLES.VIEWER });
+
+      await expect(remove('sales', viewer)).rejects.toMatchObject({
+        kind: 'forbidden',
+        code: 'organization_role_exceeds_grant',
+      });
+      expect(await listCustom()).toHaveLength(1);
+    });
+
+    it('answers a conflict that can be retried when another request changes the role first', async () => {
+      await seedRole('sales');
+
+      const outcome = harness.loseRaceTo(
+        () => storedRole('sales').updateFirst({ permission: statementsOf(READ_FILES) }),
+        () => remove('sales'),
+      );
+
+      await expect(outcome).rejects.toMatchObject({ kind: 'conflict', permanent: false });
+      expect(await listCustom()).toMatchObject([{ permissions: READ_FILES }]);
+    });
+
     it.each(['sales', 'sales lead'])('refuses "%s" while a member has it', async (role) => {
       await seedRole(role);
       await holdRoles(`owner, ${role}`);
@@ -408,6 +442,25 @@ describe('organization roles', () => {
       expect(await listCustom()).toHaveLength(1);
     });
 
+    it('keeps a role that another request creates again with the same name', async () => {
+      await seedRole('sales');
+
+      const outcome = harness.loseRaceTo(
+        async () => {
+          await storedRole('sales').deleteFirst();
+          await harness.owner.writeTarget().orm.public.OrganizationRole.create({
+            organizationId: ORG,
+            role: 'sales',
+            permission: statementsOf(READ_FILES),
+          });
+        },
+        () => remove('sales'),
+      );
+
+      await expect(outcome).rejects.toMatchObject({ kind: 'not_found' });
+      expect(await listCustom()).toMatchObject([{ permissions: READ_FILES }]);
+    });
+
     it('answers not_found when another request deletes the role first', async () => {
       await seedRole('sales');
 
@@ -417,6 +470,48 @@ describe('organization roles', () => {
       );
 
       await expect(outcome).rejects.toMatchObject({ kind: 'not_found' });
+    });
+  });
+
+  describe('with statements that only Better Auth uses', () => {
+    const AUTH_STATEMENTS = '{"ac":["create","read","update","delete"],"audit_log":["read"]}';
+    const exceedsGrant = { kind: 'forbidden', code: 'organization_role_exceeds_grant' };
+    let admin: string;
+
+    beforeEach(async () => {
+      await harness.owner.db.orm.public.OrganizationRole.create({
+        organizationId: ORG,
+        role: 'keeper',
+        permission: AUTH_STATEMENTS,
+      });
+      admin = await seedMember({ role: SYSTEM_ROLES.ADMIN });
+    });
+
+    describe.each([
+      { state: 'a member holds', prepare: () => seedMember({ role: 'keeper' }) },
+      { state: 'nobody holds', prepare: () => Promise.resolve() },
+    ])('that $state', ({ prepare }) => {
+      beforeEach(prepare);
+
+      it.each([
+        { change: 'changed', run: () => update('keeper', { actorUserId: admin }) },
+        { change: 'deleted', run: () => remove('keeper', admin) },
+      ])('cannot be $change by an administrator', async ({ run }) => {
+        await expect(run()).rejects.toMatchObject(exceedsGrant);
+        expect(await storedRole('keeper').first()).toMatchObject({ permission: AUTH_STATEMENTS });
+      });
+    });
+
+    it('can be changed by an owner', async () => {
+      await expect(update('keeper', { permissions: READ_FILES })).resolves.toMatchObject({
+        permissions: READ_FILES,
+      });
+    });
+
+    it('can be deleted by an owner', async () => {
+      await remove('keeper');
+
+      expect(await listCustom()).toEqual([]);
     });
   });
 

@@ -1,6 +1,7 @@
 import { Injectable, Module, OnApplicationShutdown } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { DiscoveryModule } from '@nestjs/core';
 import { redisReconnectStrategy } from '@nestjs-fastify-nx/shared';
 import Redis from 'ioredis';
 import { closeQuietly } from './close-quietly';
@@ -10,6 +11,7 @@ import {
   queueRedisBackend,
   type RedisQueueEnv,
 } from './queue-connection';
+import { QueueConsumers } from './queue-consumers';
 
 /**
  * DI token for the shared ioredis client connected to the BullMQ Redis
@@ -44,7 +46,10 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
 
 @Module({
   imports: [
+    DiscoveryModule,
+    BullModule.registerQueue(),
     BullModule.forRootAsync({
+      extraOptions: { manualRegistration: true },
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService<RedisQueueEnv, true>) => ({
@@ -66,7 +71,8 @@ export class RedisQueueClientProvider implements OnApplicationShutdown {
       }),
     }),
   ],
-  exports: [BullModule],
+  providers: [QueueConsumers],
+  exports: [BullModule, QueueConsumers],
 })
 export class RedisQueueModule {}
 

@@ -116,7 +116,7 @@ Change the decision only for one of these reasons:
 Declare a read in `TABLE_GRANTS` only in these two cases. In all other cases, use a port or an event.
 
 - **A guard resolves the caller.** `BetterAuthGuard` and `PostgresPbacAdapter` read the membership and the role before a context has control.
-- **One SQL statement must join, filter or sort across two tables.** Examples: the member list searches by name or email, and the orphan sweep finds files without a user.
+- **One SQL statement must join, filter or sort across two tables.** Examples: the member list searches by name or email, and the orphan sweep finds files without an organization.
 
 ### What lint cannot see
 

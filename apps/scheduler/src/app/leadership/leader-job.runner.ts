@@ -1,9 +1,12 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { withTimeout } from '@nestjs-fastify-nx/shared';
 import { SchedulerLeaderService } from './scheduler-leader.service';
 
 const SHUTDOWN_DRAIN_TIMEOUT_MS = 20_000;
+
+export const REPORT_CRON_FAILURE = Symbol('REPORT_CRON_FAILURE');
+export type ReportCronFailure = (error: unknown, tags: { cron: string }) => void;
 
 @Injectable()
 export class LeaderJobRunner implements OnModuleDestroy {
@@ -17,6 +20,7 @@ export class LeaderJobRunner implements OnModuleDestroy {
   constructor(
     private readonly leadership: SchedulerLeaderService,
     private readonly prisma: PrismaService,
+    @Inject(REPORT_CRON_FAILURE) private readonly reportFailure: ReportCronFailure,
   ) {}
 
   async run(label: string, job: () => Promise<unknown>): Promise<void> {
@@ -48,6 +52,7 @@ export class LeaderJobRunner implements OnModuleDestroy {
       await this.prisma.runAsSystem(job);
     } catch (err) {
       this.logger.error({ err }, `${label} failed`);
+      this.reportFailure(err, { cron: label });
     }
   }
 }

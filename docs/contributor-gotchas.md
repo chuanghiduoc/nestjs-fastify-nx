@@ -85,6 +85,12 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
 - **Two engines must stay in step**: the access-control plugin of Better Auth for `/api/auth/organization/*`, and `PostgresPbacAdapter` for `/api/v1/*`. Both derive from `SYSTEM_ROLE_PERMISSIONS` and use `groupPermissionsByResource` and `parsePermissionStatements`. Never implement that JSON shape again. `organization-access-control-parity.spec.ts` checks them.
   - Better Auth says `invitation:create` and `member:delete` for `member:invite` and `member:remove`. For another permission with a different name, add it to `AUTH_ACTIONS`.
 - **A caller cannot give a role that holds more than the caller.** `guardOrganizationRequest` answers 403 `organization_role_exceeds_grant`. The rules are in `modules/organizations` (`application/organization-policy.ts`). The policy receives the client of the auth mutation so that its locks stay in that transaction: do not give it `PrismaService`.
+- **A caller cannot act on a member or a stored role that holds more than the caller.** The same 403 stops the removal or the role change of such a member, and the change or the deletion of such a role. This check never stops an owner, or a caller on their own membership. The necessary permission and the limit on the new role still apply there.
+  - The permission `member:remove` or `member:update` alone is thus not sufficient: a custom role that removes plain members must also hold the permissions of `member`.
+  - `removedMember` in `organization-request-guard.ts` reads `memberIdOrEmail` as Better Auth does: an email if the value contains `@`, changed to lowercase, else an id. `lockMember` then searches with that value. If the two searches differ, a caller can bypass the check. Known limit: a member who joins in the milliseconds between the two searches is not checked when the request names an email.
+  - `lockMember` locks the row before the check, so that a promotion that commits at the same time counts. Read the role of the caller again after the lock, because the caller can lose it during the wait. Lock only the target, after the lock of `lockMemberRemoval`. An owner needs no check and takes no row lock.
+  - Refuse a caller who is not a member, and do not leave it to Better Auth: it reads the membership again later, and an invitation that the caller accepts in between would skip the check.
+  - `PATCH` and `DELETE /api/v1/organizations/current/roles/{role}` call `assertHoldsRole` of the same policy. Do not replace it with `permissionsFor()`: that list has no statements that only Better Auth uses, such as `ac:update`.
 - **A read of the plugin needs the permission of the API.** The plugin checks only the membership. `ORGANIZATION_READS` adds the permission. When Better Auth adds a GET endpoint, `organization-request-guard.spec.ts` fails until you list it.
 - **An invitation loses its effect when the inviter can no longer give its role.** `assertCanAcceptInvitation` answers `invitation_not_grantable`. Another member must invite again.
 - **`resend: true` on `invite-member` creates a new invitation** from the current inviter with the requested role. It keeps the team of the pending one when the request names no `teamId`.
@@ -99,7 +105,7 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
   - A test fixture must create the role row first. The system role names in the SQL must match `SYSTEM_ROLES`.
 - **An organization with other members keeps an owner.** The deferred `members_owner_retained` refuses a commit without one, also after the cascade of a deleted user. Account deletion answers `409 organization_owner_required`.
   - When the last member goes, it deletes the pending invitations and revokes the API keys, without an `api_keys.revoked` event.
-  - It permits an organization without members, so it cannot stop two owners who leave at the same time. Keep the advisory lock of `serializeMemberRemoval`: the second request then answers 400. A lock on the `organizations` row can deadlock.
+  - It permits an organization without members, so it cannot stop two owners who leave at the same time. Keep the advisory lock of `lockMemberRemoval`: the second request then answers 400, or 403 if the first one removed its caller. A lock on the `organizations` row can deadlock.
 - **`api_keys_issuer_is_member` refuses a key of an issuer who is not a member.** Keep it an `AFTER` trigger whose name sorts after the foreign keys, or it can deadlock with an account deletion. A fixture needs a member as `createdById`.
 
 ## Better Auth
@@ -111,6 +117,7 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
 - **The front end owns the pages of the email flows, and the API validates.** Links point at `FRONTEND_BASE_URL`, which is required in production. The pages are in [architecture.md](./architecture.md#tokenized-email-flows-password-reset-email-verify-account-delete). An invitation links to `/accept-invitation?id=<invitationId>`, and the page sends `POST /api/auth/organization/accept-invitation { invitationId }`.
 - **`POST /api/auth/organization/delete` answers 404 on purpose.** With it, a stolen cookie deletes an organization in one request. Do not turn it on again: the routes under `/api/v1/organizations/current/deletion` need a mailed link and wait for a grace period. Read [Delete an organization](./authentication-flow.md#delete-an-organization).
 - **An invitation needs a verified mailbox.** The ids come from the database, so Better Auth treats them as guessable. Do not "fix" the 403 with `requireEmailVerificationOnInvitation: false`: verify the mailbox. Sign-in does not wait for the verification.
+- **A verification link needs the session of its account** (`email-change-link.ts`). Do not remove the 401 to make the link work on each device: a person can register the address of another person, and the click of the owner then verifies the account of that person. Read [Authentication](./authentication-flow.md#an-email-link-needs-the-session-of-its-account).
 - **A failed enqueue of an auth email does not show in the response.** Better Auth swallows the error of most callbacks and answers 200. Only `send-verification-email` answers 500.
   - Send each email with a secret link through `TransactionalEmails` from `@nestjs-fastify-nx/infra/auth`. It holds the layout, escapes the greeting name and the link, and uses `createAuthMailDispatcher`. **Escape each value in `args` with `escapeHtml`**, but not `subjectArgs`: a subject is plain text. Add the template to `SECRET_LINK_EMAIL_TEMPLATES`, or the dead-letter queue keeps the link.
   - `createAuthMailDispatcher` logs `Auth email was not queued` and reports to Sentry. Never call `nodemailer` from the API.
@@ -120,7 +127,10 @@ Failure modes that are easy to cause and hard to see in a code review. Each entr
 
 `auth-rate-limits.ts` limits `/api/auth/*` with `@fastify/rate-limit`. The routes, variables and defaults are in [environment.md](./environment.md#rate-limiting--request-body-limits). These properties are deliberate:
 
-- **Two network limits**: STRICT for `STRICT_RATE_LIMITED_AUTH_PATHS` (`AUTH_IP_RATE_LIMIT_MAX`), LOOSE for the other routes (`AUTH_SESSION_RATE_LIMIT_MAX`). The key is the IPv4 address or the IPv6 /64.
+- **STRICT counts each network, LOOSE counts each session.** STRICT is for `STRICT_RATE_LIMITED_AUTH_PATHS` (`AUTH_IP_RATE_LIMIT_MAX`). LOOSE is for the other routes (`AUTH_SESSION_RATE_LIMIT_MAX`): its key is a hash of the session token, or the network without a token. A network is the IPv4 address or the IPv6 /64.
+- **A LOOSE token counts only if Better Auth signed it.** `readSessionToken` runs the bearer hook and the signed-cookie reader of Better Auth, with its secret. Do not parse the token by hand: a gateway that adds its own JWT would put all users in one bucket, and a second spelling of a token would get a second budget.
+- **One client can hold many signed tokens**, because each sign-in gives one and sign-out does not end the signature. `AUTH_SESSION_NETWORK_RATE_LIMIT_MAX` is the ceiling of a network over all LOOSE routes. A new route that sends mail, or that checks a credential without a session, goes in `NETWORK_LIMITED_LOOSE_AUTH_PATHS`, which ignores the token.
+- **The ceiling runs first and uses `createRateLimit()`, not `rateLimit()`.** `@fastify/rate-limit` runs `rateLimit()` one time for each request, so a second one on a route does nothing. `createRateLimit()` puts no route in its Redis key, so its key generator needs its own prefix. A refusal by the other limit gives the request back to the ceiling, or one looping client blocks its whole office.
 - **One account bucket for each route and address** (`AUTH_RATE_LIMIT_MAX`), for `MAILBOX_LIMITED_PATHS`. It is in shared Redis, so a change of IP does not help. The address is `email`, or `newEmail` on `change-email`.
 - **Match the resolved route** (`req.routeOptions?.url`), not `req.url`. Percent-encoding (`/sign-in/%65mail`) or a trailing slash bypasses a string check.
 - **Keep the network limiter in `onRequest` and the account bucket in `preHandler`.** A blocked network then cannot lock more accounts.
@@ -182,6 +192,17 @@ The relay (`OutboxRelayService`):
 
 - **A custom `jobId` must not contain `:`.** BullMQ throws `Custom Id cannot contain :`, often only in a `failed` handler or a background log line. Use `<purpose>__<discriminator>`, for example `dlq__${originalJobId}`.
 - **Put the `correlationId` of the request on `job.data`** (`ClsService.get(REQUEST_CONTEXT_KEYS.correlationId)`). Jobs from the outbox have the `eventId` in the `jobId` instead. Auth emails have none.
+- **Never start a queue consumer before the application has bootstrapped.** `CqrsModule` registers the handlers in
+  `onApplicationBootstrap`. A worker that starts in `onModuleInit`, the default of `@nestjs/bullmq`, takes the waiting
+  jobs too early, and each of them loses an attempt to `No handler found for the command`.
+  - `RedisQueueModule` sets `manualRegistration`. The `AppModule` class of the api and of the worker calls
+    `QueueConsumers.start()` in `onApplicationBootstrap`, which Nest runs last. Do not move the call to a provider or
+    to another module.
+  - An app that gets its first `@Processor` or `@QueueEventsListener` needs the same call. Without it, the class
+    receives nothing and no error appears.
+  - A processor extends `QueueProcessor` and returns its validated `concurrency`. The decorator option is only a
+    seed: it is read before `ConfigModule` parses `.env`. In `onApplicationBootstrap` of a processor, `this.worker`
+    does not exist yet.
 - **Run each cron job through `LeaderJobRunner.run(label, job)`.** `@nestjs/schedule` does not stop overlapping runs. The runner skips the job when this replica is not the leader or when the label still runs. Each job needs its own label. `cron-jobs.spec.ts` checks this.
   - `HeartbeatTask` is not a job: it probes the database pool of its replica, so it runs on each one.
   - On shutdown, the runner waits up to 20 s for the running jobs.

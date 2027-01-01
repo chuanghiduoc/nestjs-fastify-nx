@@ -136,8 +136,15 @@ The link in the email is `${FRONTEND_BASE_URL}<page>?token=<t>`.
 | Account deletion      | `/delete-account`      | `POST /api/auth/delete-user` with `token`                          |
 | Organization deletion | `/delete-organization` | `POST /api/v1/organizations/current/deletion/confirm` with `token` |
 
-- `/reset` shows a form. The other pages need only a confirm button.
-- On failure, show the error of the API. On success, go to sign-in.
+- `/reset` shows a form. `/delete-account` and `/delete-organization` need only a confirm button. `/verify-email`
+  needs a confirm button and a sign-in step.
+- On failure, show the error of the API. After `/reset` and `/delete-account`, go to sign-in. After `/verify-email`,
+  the person is already signed in: continue in the application. One link to this page is different: the first link of
+  an address change works without a session and only sends a second message to the new address. Ask the person to
+  open that message.
+- `/verify-email` needs the session of the account. If the API answers `401` with the code `UNAUTHORIZED`, ask
+  the person to sign in, then send the same token again. Read
+  [An email link needs the session of its account](./authentication-flow.md#an-email-link-needs-the-session-of-its-account).
 - `/delete-organization` needs the session of the member who asked, with the same active organization. On
   success, show the `deleteAfter` of the response instead. Read
   [Delete an organization](./authentication-flow.md#delete-an-organization).
@@ -149,8 +156,9 @@ The link in the email is `${FRONTEND_BASE_URL}<page>?token=<t>`.
 
 ### Auth rate limit
 
-`@fastify/rate-limit` limits each `/api/auth/*` route by client network. The routes that name an
-address also have a bucket for each account. For the routes and the variables, read
+`@fastify/rate-limit` limits the credential routes, and the routes that send mail or need no session, by client
+network. It limits the other `/api/auth/*` routes by session. The routes that name an address also have a bucket
+for each account. For the routes and the variables, read
 [Rate Limiting](./environment.md#rate-limiting--request-body-limits).
 
 - Register the limiter before the Better Auth handler. That handler calls `reply.hijack()`, which skips

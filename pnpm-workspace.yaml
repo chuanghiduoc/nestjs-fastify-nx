@@ -67,10 +67,21 @@ overrides:
   # GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-qxr8-q827-836c (moderate). minimatch has no fix
   # below 11.0.8, and glob 13 has none. Move glob 10 together with minimatch: glob 10 reads the parsed
   # pattern of minimatch 9, and with minimatch 11 it returns an empty result without an error.
-  # rimraf, archiver-utils, test-exclude and Jest call only `glob`, `globSync` and `glob.sync`, which
-  # glob 14 keeps. fork-ts-checker-webpack-plugin calls only `minimatch()`, which minimatch 11 keeps.
-  'glob@10': '>=14.0.6 <15'
-  'glob@13': '>=14.0.6 <15'
+  # GHSA-ph72-6qx5-m2gq (moderate), GHSA-w4g8-mp59-hhc3 (low). glob 14 has no fix. @fastify/static,
+  # @vercel/nft, test-exclude and Jest call only `glob` and `glob.sync`, which glob 15 keeps.
+  # The upload filter of @sentry/bundler-plugins 11.29 breaks with glob 15 (`isDirectory is not a
+  # function`). No build here uses that plugin. Before you add it, make sure that it supports glob 15.
+  # fork-ts-checker-webpack-plugin calls only `minimatch()`, which minimatch 11 keeps.
+  'glob@10': '>=15.0.14 <16'
+  'glob@13': '>=15.0.14 <16'
+  'glob@14': '>=15.0.14 <16'
+  # GHSA-69rp-mmxg-f33g (moderate). nx pins an exact version.
+  'nx>@isaacs/nonrecursive-glob-match': '>=1.1.11 <2'
+  # GHSA-2xrw-5p2q-h55j (high). orval pins an exact version.
+  'orval>js-yaml': '>=4.3.3 <5'
+  # GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w, GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high).
+  # @nestjs/graphql pins an exact version.
+  '@nestjs/graphql>ws': '>=8.23.4 <9'
   'minimatch@9': '>=11.0.10 <12'
   'minimatch@10': '>=11.0.10 <12'
   'minimatch@11': '>=11.0.10 <12'

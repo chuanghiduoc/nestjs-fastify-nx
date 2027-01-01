@@ -9,7 +9,7 @@ import { VerificationRetentionService } from '@nestjs-fastify-nx/infra/auth';
 import { DatabaseVacuumService, PrismaService } from '@nestjs-fastify-nx/infra/database';
 import { OutboxRetentionService } from '@nestjs-fastify-nx/infra/messaging';
 import { DeadLetterMonitorService } from '@nestjs-fastify-nx/infra/redis';
-import { LeaderJobRunner } from '../leadership/leader-job.runner';
+import { LeaderJobRunner, REPORT_CRON_FAILURE } from '../leadership/leader-job.runner';
 import { SchedulerLeaderService } from '../leadership/scheduler-leader.service';
 import { CleanupTask } from './cleanup.task';
 
@@ -64,6 +64,7 @@ describe('scheduled jobs', () => {
         LeaderJobRunner,
         { provide: SchedulerLeaderService, useValue: { isLeader: () => true } },
         { provide: PrismaService, useValue: { runAsSystem } },
+        { provide: REPORT_CRON_FAILURE, useValue: vi.fn() },
         { provide: CommandBus, useValue: { execute: done } },
         {
           provide: OutboxRetentionService,
@@ -102,6 +103,7 @@ describe('scheduled jobs', () => {
     const jobs = new LeaderJobRunner(
       { isLeader: () => true } as unknown as SchedulerLeaderService,
       { runAsSystem: (job: () => Promise<unknown>) => job() } as unknown as PrismaService,
+      vi.fn(),
     );
     vi.spyOn(jobs['logger'], 'error').mockImplementation(() => undefined);
     const cleanup = new CleanupTask(

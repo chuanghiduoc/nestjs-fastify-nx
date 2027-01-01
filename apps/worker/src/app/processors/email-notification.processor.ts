@@ -1,5 +1,5 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Inject, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Processor } from '@nestjs/bullmq';
+import { Inject, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UnrecoverableError, type Job } from 'bullmq';
 import type Redis from 'ioredis';
@@ -11,14 +11,13 @@ import {
   positiveIntEnv,
   type EmailNotificationPayload,
 } from '@nestjs-fastify-nx/shared';
-import { REDIS_QUEUE_CLIENT } from '@nestjs-fastify-nx/infra/redis';
+import { QueueProcessor, REDIS_QUEUE_CLIENT } from '@nestjs-fastify-nx/infra/redis';
 import type { WorkerEnvConfig } from '../../config/env.validation';
 import { MailAdapter } from '@nestjs-fastify-nx/infra/mail';
-import { applyWorkerConcurrency } from './apply-worker-concurrency';
 
 // Decorator options are evaluated while the import graph loads — i.e. BEFORE ConfigModule parses
-// .env — so these are a seed value only. `applyWorkerConcurrency` re-applies the validated
-// WORKER_EMAIL_CONCURRENCY at bootstrap. The limiter has no BullMQ setter (it is baked into the
+// .env — so these are a seed value only. `QueueConsumers` applies the validated
+// `concurrency` of the processor when it starts the Worker. The limiter has no BullMQ setter (it is baked into the
 // Worker at construction), so it stays load-time-only and must come from the real process env.
 const EMAIL_CONCURRENCY = positiveIntEnv('WORKER_EMAIL_CONCURRENCY', 5);
 const EMAIL_LIMITER_MAX = positiveIntEnv('WORKER_EMAIL_LIMITER_MAX', 100);
@@ -41,7 +40,7 @@ function redactEmail(addr: string): string {
   concurrency: EMAIL_CONCURRENCY,
   limiter: { max: EMAIL_LIMITER_MAX, duration: EMAIL_LIMITER_DURATION_MS },
 })
-export class EmailNotificationProcessor extends WorkerHost implements OnApplicationBootstrap {
+export class EmailNotificationProcessor extends QueueProcessor {
   private readonly logger = new Logger(EmailNotificationProcessor.name);
 
   constructor(
@@ -52,12 +51,8 @@ export class EmailNotificationProcessor extends WorkerHost implements OnApplicat
     super();
   }
 
-  onApplicationBootstrap(): void {
-    applyWorkerConcurrency(
-      this,
-      this.config.get('WORKER_EMAIL_CONCURRENCY', { infer: true }),
-      this.logger,
-    );
+  get concurrency(): number {
+    return this.config.get('WORKER_EMAIL_CONCURRENCY', { infer: true });
   }
 
   async process(job: Job<EmailNotificationPayload>): Promise<void> {

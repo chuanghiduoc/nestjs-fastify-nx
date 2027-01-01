@@ -69,7 +69,7 @@ export const getUpload = () => {
     return customAxiosInstance<StoredFileDto>({ url: `/api/v1/upload/${id}`, method: 'GET' });
   };
   /**
-   * Marks the file deleted and hides it from every read immediately. A download URL that was signed before stays valid until it expires. The retention purge reclaims it after STORED_FILE_PURGE_AFTER_DAYS. Files rejected by verification or orphaned by deletion of the owning user or organization follow their separate cleanup policies. A repeated call answers 404 and does not change the deletion time.
+   * Marks the file deleted and hides it from every read immediately. A download URL that was signed before stays valid until it expires. The retention purge reclaims it after STORED_FILE_PURGE_AFTER_DAYS. Files rejected by verification or orphaned by deletion of the organization follow their separate cleanup policies. A repeated call answers 404 and does not change the deletion time.
    * @summary Soft-delete an uploaded file.
    */
   const uploadDeleteFile = (id: string) => {

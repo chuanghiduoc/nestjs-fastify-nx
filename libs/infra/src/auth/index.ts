@@ -13,7 +13,9 @@ export type {
   AuthSessionPolicy,
   BetterAuthPolicies,
   InvitationRequest,
+  MemberRoleChange,
   OrganizationActor,
+  OrganizationMemberReference,
   OrganizationPolicy,
   OrganizationPolicyFactory,
   OrganizationReader,
@@ -31,6 +33,7 @@ export { requireOrganizationId } from './lib/require-organization';
 export { requireVerifiedEmail } from './lib/require-verified-email';
 export { emailOfPasswordReset } from './lib/password-reset-owner';
 export { isSessionTokenCookie, sessionCookieName, usesSecureCookies } from './lib/session-cookie';
+export { readSessionToken } from './lib/session-token';
 export { ApiKeyGuard } from './lib/api-key.guard';
 export { AllowApiKey, ALLOW_API_KEY_KEY } from './lib/allow-api-key.decorator';
 export type { AuthenticatedApiKey } from './lib/api-key.types';

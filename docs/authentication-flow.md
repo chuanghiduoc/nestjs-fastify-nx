@@ -87,8 +87,11 @@ Each user decides. It needs an authenticator app and an account with a password.
   second factor again.
 - Better Auth makes a session for the password and deletes it before it asks for the code. Thus the audit log
   can show `users.logged_in` and `users.logged_out` for a sign-in that did not finish.
-- A user who lost the app and the backup codes cannot sign in. Check who the person is, then run this as the
-  database admin:
+- A password reset by email removes the second factor of an account **without a verified address**, because the
+  person who set it up did not prove that the address is theirs. An account with a verified address keeps it:
+  access to the mailbox alone must not remove the second factor.
+- A user with a verified address who lost the app and the backup codes cannot sign in. Check who the person is,
+  then run this as the database admin:
 
 ```sql
 BEGIN;
@@ -126,6 +129,56 @@ Better Auth also answers `403` when the account accepts or rejects an invitation
 `VERIFIED_EMAIL_PATHS` (`better-auth.config.ts`). The client must show a "verify your address" step before these
 operations.
 
+### An email link needs the session of its account
+
+`GET /api/auth/verify-email` verifies or changes an address only for a caller who is signed in to the account of
+the link, with a cookie or a bearer token. If not, a person could register the address of another person and wait:
+the click of the owner would verify the account, and a Google sign-in of the owner would then join it, while the
+first person keeps the password and the session.
+
+The table is for a request without a `callbackURL`. The first link of an address change is an exception: it works
+without a session and sends the second link.
+
+| Request                                                | Answer                 | Client                                         |
+| ------------------------------------------------------ | ---------------------- | ---------------------------------------------- |
+| Valid link, no session                                 | `401`, `UNAUTHORIZED`  | Ask for a sign-in, then send the same token    |
+| Valid link, session of a different account             | `401`, `INVALID_USER`  | Ask for a sign-in with the account of the link |
+| Verification link opened again, session of its account | `200`                  | Show the address as verified                   |
+| Used address change link, session of its account       | `401`, `INVALID_TOKEN` | Start the change again                         |
+| Bad or forged link                                     | `401`, `INVALID_TOKEN` | Ask for a new link                             |
+| Expired link                                           | `401`, `TOKEN_EXPIRED` | Ask for a new link                             |
+
+- The API checks the session first: a used link without a session also answers `UNAUTHORIZED`. The first link of an
+  address change needs no session, so it answers `INVALID_TOKEN` when it is opened again.
+- The first two answers change nothing, and the link stays valid until it expires.
+- The answers `UNAUTHORIZED` and `INVALID_USER`, and `INVALID_TOKEN` for a used address change link, are JSON, also
+  if the request has a `callbackURL`. The API gives them before Better Auth checks the origin of `callbackURL`, so a
+  redirect there could send the browser to any site. A bad, forged or expired link redirects to `callbackURL` with
+  `?error=<code>`, and so does the first link of an address change with the session of a different account. The
+  emails of this API carry no `callbackURL`.
+- Trade-off: a person who opens the link on a different device must sign in there first.
+- **The verification ends each other session of the account**, and only the session that opened the link stays. A
+  sign-in of the first person can be in progress during the password reset and get its session after it. Trade-off:
+  the owner must sign in again on their other devices. A link of an address that is already verified, and an address
+  change of a verified account, end no session. If two sessions open the link at the same moment, they can end each
+  other: the address is verified, and the person signs in again.
+- Only the link does this cleanup. A sign-in with a linked provider that confirms the address also verifies it, but it
+  ends no session. A sign-in of the first person that was in progress during the reset can then stay: the owner can
+  revoke it in the session list.
+- The verification also removes the social accounts that are older than the password. A password newer than a social
+  account comes from a reset, and only a social registration in progress during that reset can leave one.
+- The API removes these sessions and accounts before it verifies the address. If one of the two steps fails, the
+  request answers `500`, the address stays unverified and the same link works again. The other sessions can then be
+  gone already.
+- An owner who finds that a different person registered the address resets the password. The reset deletes the
+  sessions, the old password, the second factor and the linked social accounts of that person. The owner then signs
+  in and opens the link. A later sign-in with a provider that confirms the address links it again.
+- The API removes the second factor and the social accounts in one transaction, after it stores the new password.
+  If this fails, the reset answers `500`: the new password is valid, the sessions are deleted, but the second factor
+  and the social accounts stay. The user must ask for a new reset link.
+- One link needs no session: the first link of an address change. It goes to the current address and only sends the
+  second link.
+
 ### An email change link is accepted once
 
 `POST /api/auth/change-email` with `newEmail` starts the change. The first link goes to the current address and
@@ -138,7 +191,7 @@ stores a hash of the signed part of the token in `verifications`. The unique ind
 time. A second request answers `401 INVALID_TOKEN`, and the user must start again.
 
 - A link stays unused if the session cannot be read, if its account is not active, or if the browser is signed in
-  to another account.
+  to another account. The second link also stays unused if there is no session.
 - After these checks, the link is used, even if the next step fails, for example because the mail queue refused
   the message. Read "A reset, verification or invitation email never arrives" in
   [Troubleshooting](./troubleshooting.md).

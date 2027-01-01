@@ -14,17 +14,23 @@ import {
 } from 'better-auth/api';
 import { prismaAdapter } from '@prisma/orm-better-auth';
 import { ERROR_CODES } from '@nestjs-fastify-nx/contracts';
-import { bearer, openAPI, organization, twoFactor } from 'better-auth/plugins';
+import { openAPI, organization, twoFactor } from 'better-auth/plugins';
 import type { DatabaseQueries, PrismaClient } from '@nestjs-fastify-nx/infra/database';
 import type { I18nService } from 'nestjs-i18n';
 import { AuthEmails, EMAIL_VERIFICATION_EXPIRES_IN_HOURS } from './auth-emails';
 import { TransactionalEmails, type AuthMailDispatcher } from './transactional-emails';
-import { claimEmailChangeLink } from './email-change-link';
+import { admitEmailLink, signInFirst, VERIFY_EMAIL_PATH } from './email-change-link';
 import { recordPasswordReset } from './password-reset-owner';
+import {
+  removeAccessBeforeProof,
+  removeUnprovenAccess,
+  type AccountStore,
+} from './unproven-access';
 import { readSessionInOneQuery } from './session-lookup-adapter';
 import { readMemberDates } from './member-date-adapter';
 import type { BetterAuthPolicies, OrganizationPolicy } from './auth-policies';
 import { SESSION_COOKIE_BASE, usesSecureCookies } from './session-cookie';
+import { sessionBearer } from './session-token';
 import { organizationAccessControl, organizationRoles } from './organization-access-control';
 import { guardOrganizationRequest } from './organization-request-guard';
 import { translateCustomRoles } from './organization-role-adapter';
@@ -113,8 +119,8 @@ const DELETE_USER_PATH = '/delete-user';
 type SessionResolutionContext = Parameters<typeof getAuthoritativeSessionFromCtx>[0];
 
 interface RequestSession {
-  user: { id: string; emailVerified: boolean };
-  session: { activeOrganizationId?: string | null };
+  user: { id: string; email: string; emailVerified: boolean };
+  session: { id: string; userId: string; activeOrganizationId?: string | null };
 }
 
 async function resolveRequestSession(
@@ -123,8 +129,7 @@ async function resolveRequestSession(
   if (!ctx.headers?.has('authorization')) {
     const session = await getAuthoritativeSessionFromCtx(ctx);
     const cookie = ctx.headers?.get('cookie');
-    if (session || !cookie?.includes(`${SESSION_COOKIE_BASE}=`))
-      return session as RequestSession | null;
+    if (session || !cookie?.includes(`${SESSION_COOKIE_BASE}=`)) return session;
   }
   const resolved = await dispatchAuthEndpoint(getSession(), {
     context: { ...ctx.context, session: null },
@@ -226,6 +231,7 @@ interface AuthRuntime {
   readonly policies: BetterAuthPolicies;
   readonly organizationPolicy: OrganizationPolicy;
   readonly emails: AuthEmails;
+  readonly authContext: () => Promise<AccountStore>;
 }
 
 async function assertActiveUser(database: DatabaseQueries, userId: string): Promise<void> {
@@ -277,7 +283,7 @@ function requestPolicyHook({ mutation, organizationPolicy }: AuthRuntime) {
       await assertActiveUser(mutation.client, session.user.id);
       await mutation.recordActor(session.user.id);
     }
-    await claimEmailChangeLink(ctx, session?.user.id);
+    await admitEmailLink(ctx, session?.user);
     if (!session) return;
     await withApiErrors(async () => {
       if (VERIFIED_EMAIL_PATHS.has(ctx.path)) requireVerifiedEmail(session.user);
@@ -343,27 +349,55 @@ function organizationPlugin({ mutation, organizationPolicy, emails }: AuthRuntim
 }
 
 function authPlugins(runtime: AuthRuntime) {
-  // bearer() lets non-browser clients (WebSocket, mobile, service-to-service) authenticate with
+  // sessionBearer lets non-browser clients (WebSocket, mobile, service-to-service) authenticate with
   // `Authorization: Bearer <session-token>`. Better Auth verifies the token signature and maps it
   // to the correctly-named session cookie (incl. the __Secure- prefix under useSecureCookies),
   // which a hand-rolled synthetic cookie can't do reliably.
-  return [
-    openAPI(),
-    twoFactor(),
-    bearer({ requireSignature: true }),
-    organizationPlugin(runtime),
-  ] as const;
+  return [openAPI(), twoFactor(), sessionBearer, organizationPlugin(runtime)] as const;
 }
 
-const PASSWORD_OPTIONS = {
-  enabled: true,
-  minPasswordLength: 12,
-  revokeSessionsOnPasswordReset: true,
-  onPasswordReset: recordPasswordReset,
-};
+function passwordOptions({ mutation, emails, authContext }: AuthRuntime) {
+  return {
+    enabled: true,
+    minPasswordLength: 12,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: (data, request) => emails.sendPasswordReset(data, request),
+    onPasswordReset: async ({ user }, request) => {
+      if (!user.emailVerified)
+        await mutation.run(async () => removeUnprovenAccess(await authContext(), user.id));
+      await recordPasswordReset({ user }, request);
+    },
+  } satisfies BetterAuthOptions['emailAndPassword'];
+}
+
+function databaseHooks({ mutation, policies }: AuthRuntime) {
+  return {
+    account: { create: { before: withoutIdToken }, update: { before: withoutIdToken } },
+    session: {
+      create: {
+        before: async (session) => {
+          await assertActiveUser(mutation.client, session.userId);
+          const organizationId = await policies.session.resolveOrganizationId(session.userId);
+          return { data: { ...session, activeOrganizationId: organizationId } };
+        },
+      },
+    },
+    user: {
+      update: {
+        before: async ({ emailVerified }, ctx) => {
+          if (ctx?.path !== VERIFY_EMAIL_PATH || !emailVerified) return;
+          const opener = await resolveRequestSession(ctx);
+          if (!opener) throw signInFirst();
+          if (opener.user.emailVerified) return;
+          await mutation.run(() => removeAccessBeforeProof(ctx.context, opener.session));
+        },
+      },
+    },
+  } satisfies BetterAuthOptions['databaseHooks'];
+}
 
 function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
-  const { mutation, policies, emails } = runtime;
+  const { mutation, emails } = runtime;
   const { appName, secret, baseURL, trustedOrigins, socialProviders } = settings;
   return betterAuth({
     hooks: { before: requestPolicyHook(runtime) },
@@ -375,10 +409,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
       mutation.client,
     ),
     ...(Object.keys(socialProviders).length > 0 ? { socialProviders } : {}),
-    emailAndPassword: {
-      ...PASSWORD_OPTIONS,
-      sendResetPassword: (data, request) => emails.sendPasswordReset(data, request),
-    },
+    emailAndPassword: passwordOptions(runtime),
     emailVerification: {
       expiresIn: EMAIL_VERIFICATION_EXPIRES_IN_HOURS * 60 * 60,
       sendOnSignUp: true,
@@ -387,18 +418,7 @@ function createAuthInstance(runtime: AuthRuntime, settings: AuthSettings) {
     },
     session: SESSION_OPTIONS,
     verification: { storeIdentifier: 'hashed' },
-    databaseHooks: {
-      account: { create: { before: withoutIdToken }, update: { before: withoutIdToken } },
-      session: {
-        create: {
-          before: async (session) => {
-            await assertActiveUser(mutation.client, session.userId);
-            const organizationId = await policies.session.resolveOrganizationId(session.userId);
-            return { data: { ...session, activeOrganizationId: organizationId } };
-          },
-        },
-      },
-    },
+    databaseHooks: databaseHooks(runtime),
     user: userOptions(runtime),
     account: ACCOUNT_OPTIONS,
     trustedOrigins,
@@ -501,8 +521,10 @@ export function createBetterAuth(
     emails: new AuthEmails(
       new TransactionalEmails({ mail, i18n, frontendBase: resolveFrontendBase() }),
     ),
+    authContext: () => auth.$context,
   };
-  return runMutationsInTransactions(createAuthInstance(runtime, readAuthSettings()), runtime);
+  const auth: AuthInstance = createAuthInstance(runtime, readAuthSettings());
+  return runMutationsInTransactions(auth, runtime);
 }
 
 export type BetterAuthInstance = ReturnType<typeof createBetterAuth>;

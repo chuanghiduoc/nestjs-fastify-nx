@@ -269,14 +269,26 @@ describe('upload maintenance', () => {
   });
 
   describe('orphaned uploads', () => {
-    it('are removed after the grace period', async () => {
+    it('stay in their organization when their uploader is gone', async () => {
       const kept = [
-        await seed(),
-        await seed({ userId: generateId(), updatedAt: ago(59 * MINUTE_MS) }),
+        await seed({ userId: generateId() }),
+        await seed({ userId: generateId(), updatedAt: new Date() }),
       ];
+
+      await reclaimOrphaned();
+
+      await expectOnly(kept);
+      expect(await storedFile(kept[0].id)).toMatchObject({ status: READY, deletedAt: null });
+      expect(storage.keys()).toEqual(kept.map(({ key }) => key).sort());
+    });
+
+    it('of a deleted organization are removed after the grace period', async () => {
+      const organizationId = generateId();
+      const kept = [await seed(), await seed({ organizationId, updatedAt: ago(59 * MINUTE_MS) })];
       const updatedAt = ago(61 * MINUTE_MS);
-      await seed({ userId: generateId(), updatedAt });
-      await seed({ organizationId: generateId(), updatedAt, deletedAt: new Date() });
+      await seed({ organizationId, updatedAt });
+      await seed({ organizationId, updatedAt, deletedAt: new Date() });
+      await seed({ organizationId, updatedAt, userId: generateId() });
 
       await reclaimOrphaned();
 
@@ -284,27 +296,13 @@ describe('upload maintenance', () => {
       expect(storage.keys()).toEqual(kept.map(({ key }) => key).sort());
     });
 
-    it('of a deleted organization are removed when the search for users fails', async () => {
-      await seed({ organizationId: generateId() });
-      await harness.sql('REVOKE SELECT ON users FROM scheduler_user');
-      try {
-        await reclaimOrphaned();
-      } finally {
-        await harness.sql('GRANT SELECT ON users TO scheduler_user');
-      }
-
-      await expectOnly([]);
-    });
-
-    describe.each([
-      { deleted: 'user', values: () => ({ userId: generateId() }) },
-      { deleted: 'organization', values: () => ({ organizationId: generateId() }) },
-    ])('of a deleted $deleted', ({ values }) => {
+    describe('of a deleted organization', () => {
+      const organizationId = generateId();
       const seedWaiting = async () => [
-        await seed({ status: VERIFYING, ...values() }),
-        await seed({ status: VERIFYING, ...values() }),
+        await seed({ status: VERIFYING, organizationId }),
+        await seed({ status: VERIFYING, organizationId }),
       ];
-      const seedRemovable = () => seed({ updatedAt: new Date(+LONG_AGO + 1), ...values() });
+      const seedRemovable = () => seed({ updatedAt: new Date(+LONG_AGO + 1), organizationId });
 
       it('are removed page by page in one run', async () => {
         Object.assign(retention, { batchSize: 2 });

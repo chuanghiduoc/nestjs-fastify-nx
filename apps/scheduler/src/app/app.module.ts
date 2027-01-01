@@ -11,6 +11,7 @@ import { DeadLetterMonitorModule } from '@nestjs-fastify-nx/infra/redis';
 import {
   buildPinoLoggerConfig,
   LivenessProbeService,
+  reportFailure,
   TracingShutdown,
 } from '@nestjs-fastify-nx/infra/observability';
 import { UsersListenersModule, UsersMaintenanceModule } from '@nestjs-fastify-nx/modules/users';
@@ -48,7 +49,7 @@ import { UploadVerificationRecoveryTask } from './tasks/upload-verification-reco
     // on this CommandBus. forRoot() registers the command handler across loaded modules.
     CqrsModule.forRoot(),
     DatabaseModule,
-    SchedulerLeadershipModule,
+    SchedulerLeadershipModule.forRoot(reportFailure),
     OutboxRelayModule,
     // Listener-only slices live here so the outbox relay's republished
     // domain events reach @OnEvent handlers in the scheduler process. We

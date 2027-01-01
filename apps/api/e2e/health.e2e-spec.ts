@@ -1,5 +1,8 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
+import { QUEUE_NAMES } from '@nestjs-fastify-nx/shared';
 import { createTestApp, type TestAppContext } from './test-app';
 
 // ENABLE_METRICS is set to 'true' in vite.e2e.config.ts so AppModule's
@@ -131,6 +134,20 @@ describe('Health & Metrics E2E', () => {
       const res = await request(ctx.app.getHttpServer()).get('/metrics').expect(200);
 
       expect(res.text).toContain('process_cpu_seconds_total');
+    });
+
+    it.each(Object.values(QUEUE_NAMES))('counts the job events of %s', async (name) => {
+      const queue = ctx.app.get<Queue>(getQueueToken(name), { strict: false });
+      const job = await queue.add('metrics-probe', {}, { delay: 3_600_000 });
+
+      await vi.waitFor(async () => {
+        const res = await request(ctx.app.getHttpServer()).get('/metrics').expect(200);
+        const series = res.text.split('\n').filter((line) => line.startsWith('bullmq_jobs_total{'));
+        expect(series).toContainEqual(
+          expect.stringMatching(new RegExp(`queue="${name}".*status="delayed"`)),
+        );
+      }, 5_000);
+      await job.remove();
     });
   });
 

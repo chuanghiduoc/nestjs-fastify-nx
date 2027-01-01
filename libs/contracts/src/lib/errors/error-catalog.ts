@@ -355,7 +355,7 @@ const DOCS: readonly ErrorTypeDoc[] = [
     status: 403,
     title: 'Role exceeds grant',
     meaning:
-      'The role includes a permission that the caller does not hold, so the caller cannot create the role, change it to that permission set, or give it to a member.',
+      'A role includes a permission that the caller does not hold. The caller cannot create, change, delete or give such a role, and cannot remove another member who has it or change the role of that member.',
     resolution: 'Use only permissions that you hold, or ask an owner to make the change.',
   },
   {

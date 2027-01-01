@@ -92,7 +92,7 @@ Compose reads `.env` for interpolation. Each process also gets its own mode-0600
 
 Then:
 
-1. Replace the placeholders `BETTER_AUTH_URL`, `FRONTEND_BASE_URL`, `CORS_ORIGINS`, `STORAGE_PUBLIC_ENDPOINT` and `MAIL_*` (worker only).
+1. Replace the placeholders `BETTER_AUTH_URL`, `FRONTEND_BASE_URL`, `CORS_ORIGINS`, `STORAGE_PUBLIC_ENDPOINT` and `MAIL_*` (worker only). Behind a proxy, also replace `TRUST_PROXY_CIDRS=none`.
 2. Set `APP_IMAGE` and `MIGRATION_IMAGE` to image digests.
 3. Deploy. Use the same three commands to upgrade, and stop when one fails:
 
@@ -210,7 +210,7 @@ To upgrade, first run `migration` and `db-grants` with the same three `-f` optio
 - **Proxy or tunnel container on the compose network**: use `api:${PORT}`, and remove `ports:` from the api service.
 - **Direct exposure** (managed load balancer): set `API_BIND_HOST=0.0.0.0`.
 
-Then set `TRUST_PROXY_CIDRS`: read [Client IP behind a proxy](#client-ip-behind-a-proxy).
+Then set `TRUST_PROXY_CIDRS`. The api does not start in production without it: list the proxy, or use `none` if clients connect directly. Read [Client IP behind a proxy](#client-ip-behind-a-proxy).
 
 ### Swarm
 
@@ -312,9 +312,10 @@ The worker and the scheduler refresh `/tmp/worker-alive` and `/tmp/scheduler-ali
 
 ### Client IP behind a proxy
 
-The proxy must append the peer address to `X-Forwarded-For`, or overwrite the header. Set `TRUST_PROXY_CIDRS` to the addresses that the proxy connects from, for example `10.0.1.5`.
+The proxy must append the peer address to `X-Forwarded-For`, or overwrite the header. Set `TRUST_PROXY_CIDRS` to the addresses that the proxy connects from, for example `10.0.1.5`. If no proxy is in front of the api, set it to `none`. Production does not start with an empty value.
 
-- A proxy that is not in the list becomes the client IP of every request.
+- A proxy that is not in the list becomes the client IP of every request, so all its clients share one budget for each IP limit, sign-in included.
+- **A server that renders pages (SSR) and calls the api is a proxy too.** It must send the address of its visitor in `X-Forwarded-For`, and its own address must be in the list. If it forwards only the cookie, all visitors share the [limits of one network](./environment.md#rate-limiting--request-body-limits).
 - If a client can also connect from a listed range, it chooses its own IP and avoids every IP limit.
 
 The metrics allowlist ignores `X-Forwarded-For` and uses the TCP peer address.
